@@ -5,6 +5,14 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.111.0 (117)
+- Capsule overlay restored: 110px was a clamp
+  floor, not frame offset. Window Y never
+  negative (expanded 0 + internal anchor
+  padding, minimised/pancake anchor), NO_LIMITS
+  kept so Y=0 is physical top. No clipped
+  expanded, no disappeared minimised/pancake.
+
 ## 0.110.0 (116)
 - Expanded capsule anchor locked: overlay window
   FLAG_LAYOUT_NO_LIMITS so negative-Y compensation

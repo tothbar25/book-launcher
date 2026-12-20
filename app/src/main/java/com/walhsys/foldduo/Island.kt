@@ -696,8 +696,20 @@ fun capsuleOverlayWindowYDp(expanded: Boolean,
 fun capsuleOverlayWindowYPx(expanded: Boolean,
                             anchorPx: Int,
                             frameOffsetPx: Int): Int =
-    if (expanded) -frameOffsetPx
-    else anchorPx - frameOffsetPx
+    // v111 (Barney 15:39/15:40: expanded clipped
+    // above the top, then capsule gone in overlay):
+    // the 110px was a CLAMP FLOOR, not a frame
+    // offset. Without NO_LIMITS, Y=0/-110 both
+    // clamped frame to status-bar bottom (110);
+    // locY-paramsY read that floor as an offset.
+    // With NO_LIMITS honoured, Y=-110 moved frame
+    // to -110 (double shift, clipped) and
+    // minimised Y=anchor-110 put the whole
+    // window above the screen (disappeared).
+    // Safe window: Y NEVER negative. Expanded
+    // Y=0 + internal anchor padding; minimised/
+    // pancake Y=anchor. frameOffsetPx ignored.
+    if (expanded) 0 else anchorPx.coerceAtLeast(0)
 
 /** v110 (Barney outer screenshots 15:19, expanded
  *  bubbles over Downloads exactly 110px — one

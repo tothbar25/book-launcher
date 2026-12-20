@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 116
+const val CURRENT_VERSION_CODE = 117
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.111.0", 117,
+        "Capsule overlay restored, safe anchor",
+        "\u2022 The capsule over other apps is back in every mode: expanded, minimised and pancake. The overlay window no longer moves above the screen; the expanded bubbles sit at the home anchor inside a safe full-screen window.",
+        "Kapszula-overlay visszaállítva, biztonságos horgony",
+        "\u2022 A kapszula más alkalmazások felett minden módban visszatért: kibontva, kicsinyítve és palacsintaként is. Az overlay ablak többé nem mozdul a képernyő fölé; a kibontott buborékok a kezdőképernyő horgonyán ülnek egy biztonságos teljes képernyős ablakban."),
     ChangelogEntry("0.110.0", 116,
         "Capsule anchor locked, pancake summon, Library frame gap",
         "\u2022 The expanded capsule over other apps now lands on the exact home pixels: the overlay window may finally draw above the status-bar inset instead of being clamped one status bar lower. Minimised and pancake share the same measured anchor.\n" +

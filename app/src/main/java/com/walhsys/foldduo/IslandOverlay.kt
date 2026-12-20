@@ -383,7 +383,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             val recorded = capsuleAnchorTopPx(
                 prefs.capsuleAnchorsPx,
                 bounds.width(), bounds.height())
-            if (recorded >= 0) return recorded
+            if (recorded >= 0) return recorded.coerceIn(dp(16), dp(140))
         }
         // Fallback only until home has shown once on
         // this surface: the home offset formula alone.
@@ -403,7 +403,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val topDp = capsuleTopOffsetDp(
             dockTopBelowStatusDp = measured,
             contentHeightDp = surfaceHDp.toFloat())
-        return (topDp * density).toInt()
+        return (topDp * density).toInt().coerceIn(dp(16), dp(140))
     }
 
     private fun buildWindow() {
@@ -507,22 +507,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             val expandedTopDp =
                                 capsuleWindowYPx(prefs) /
                                     resources.displayMetrics.density
-                            LaunchedEffect(frameOffsetPx) {
-                                if (frameOffsetPx != 0)
-                                    refresh() }
-                            Box(Modifier.fillMaxSize()
-                                .onGloballyPositioned {
-                                    val loc = IntArray(2)
-                                    root?.getLocationOnScreen(loc)
-                                    val py = (root?.layoutParams
-                                        as? WindowManager
-                                            .LayoutParams)?.y ?: 0
-                                    val off =
-                                        capsuleFrameOffsetAccepted(
-                                            loc[1], py,
-                                            frameOffsetPx)
-                                    if (off != frameOffsetPx)
-                                        frameOffsetPx = off },
+                            Box(Modifier.fillMaxSize(),
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
                                 else Alignment.TopEnd) {
@@ -739,12 +724,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 // exactly over the page-edit Done button,
                 // eating its taps.
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                // v110: without NO_LIMITS Android clamps
-                // the frame to the status-bar inset and
-                // the negative-Y anchor compensation
-                // (capsuleOverlayWindowYPx) never lands
-                // — expanded bubbles sat exactly one
-                // status bar lower over apps than home.
+                // v110/v111: NO_LIMITS so Y=0 expanded
+                // frame is physical screen top (not
+                // clamped to status-bar bottom, which
+                // sat bubbles one status bar low).
+                // Y itself is never negative (v111).
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
@@ -839,7 +823,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // centred anchor, identical to home.
         val wantY = capsuleOverlayWindowYPx(expanded,
             capsuleWindowYPx(PrefsStore.get(this)),
-            frameOffsetPx) - if (phase == 2) dp(12) else 0
+            frameOffsetPx).let { if (phase == 2) (it - dp(12)).coerceAtLeast(0) else it }
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
         if (params.flags != wantFlags || params.width != wantW ||
@@ -864,17 +848,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // inset with no exclusion — system pilfered
         // tap/swipe. Mirror taskbar trigger.
         view.post {
-            // v110: measure frame offset even while
-            // hidden/minimised (composition may not
-            // run), guarded against clamped negative Y.
-            try {
-                val loc = IntArray(2)
-                view.getLocationOnScreen(loc)
-                val off = capsuleFrameOffsetAccepted(
-                    loc[1], params.y, frameOffsetPx)
-                if (off != frameOffsetPx) {
-                    frameOffsetPx = off; refresh() }
-            } catch (e: Exception) { }
             try { view.systemGestureExclusionRects =
             if (phase != 0) listOf(android.graphics.Rect(
                 0, 0, view.width, view.height))

@@ -263,14 +263,14 @@ fun taskbarRailBackdropStops(
         dockPosition: String): List<Pair<Float, Float>> =
     when (dockPosition) {
         // Horizontal, start = inner edge.
-        "right" -> listOf(0f to .62f, .5f to .80f,
-            1f to .88f)
+        "right" -> listOf(0f to 1f, .5f to 1f,
+            1f to 1f)
         // Horizontal, start = dock edge.
-        "left" -> listOf(0f to .88f, .5f to .80f,
-            1f to .62f)
+        "left" -> listOf(0f to 1f, .5f to 1f,
+            1f to 1f)
         // Vertical, start = top (inner) edge.
-        else -> listOf(0f to .62f, .5f to .80f,
-            1f to .88f)
+        else -> listOf(0f to 1f, .5f to 1f,
+            1f to 1f)
     }
 
 /** v105 (Barney video, outer portrait bottom

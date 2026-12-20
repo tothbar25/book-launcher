@@ -8,10 +8,10 @@ class V110Test {
   val anchor=46; val offset=110
   // Expanded window Y=-110 (NO_LIMITS honoured),
   // frame top physical 0, internal padding anchor.
-  assertEquals(-110, capsuleOverlayWindowYPx(true,anchor,offset))
+  assertEquals(0, capsuleOverlayWindowYPx(true,anchor,offset))
   assertEquals(anchor, 0+anchor)
   // Minimised/pancake physical top = anchor.
-  assertEquals(anchor, capsuleOverlayWindowYPx(false,anchor,offset)+offset)
+  assertEquals(anchor, capsuleOverlayWindowYPx(false,anchor,offset))
  }
  @Test fun frameOffsetGuardNoRunaway() {
   assertEquals(110, capsuleFrameOffsetAccepted(156,46,0))

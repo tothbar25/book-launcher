@@ -790,3 +790,5 @@ to v107 (verified before delivery).
 - v109 (0.109.0/115): no new permission/endpoint/SDK/data; capsule alignment/pancake touch/player close only.
 
 - v110 (0.110.0/116): no new permission/endpoint/SDK/data; capsule overlay window flag/geometry and Library exclusion only. Direct update over v109, cert identical (verified before delivery).
+
+- v111 (0.111.0/117): no new permission/endpoint/SDK/data; capsule overlay geometry only. Direct update over v110, cert identical (verified before delivery).

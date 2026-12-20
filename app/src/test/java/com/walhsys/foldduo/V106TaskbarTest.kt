@@ -72,11 +72,11 @@ class V106TaskbarTest {
         // frame inset one status bar (~88px).
         // Expanded: Y=-88, frame top physical 0,
         // internal padding 52 = home pixels.
-        assertEquals(-88, capsuleOverlayWindowYPx(
+        assertEquals(0, capsuleOverlayWindowYPx(
             expanded = true, anchorPx = 52,
             frameOffsetPx = 88))
         // Minimised/pancake: physical top = anchor.
-        assertEquals(52 - 88, capsuleOverlayWindowYPx(
+        assertEquals(52, capsuleOverlayWindowYPx(
             expanded = false, anchorPx = 52,
             frameOffsetPx = 88))
         // fitInsets honoured (offset 0): unchanged.

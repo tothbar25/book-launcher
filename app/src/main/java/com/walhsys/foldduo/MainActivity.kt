@@ -10699,9 +10699,9 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     .height(38.dp)) {
                 Text(tr(openCategory ?: "App Library"),
                     color = LocalDuoTheme.current.homeText,
-                    fontSize = 20.sp,
+                    fontSize = if (onClose != null) 18.sp else 20.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                         .combinedClickable(onClick = {},
                             onLongClick = {

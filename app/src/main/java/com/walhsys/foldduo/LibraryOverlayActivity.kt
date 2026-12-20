@@ -125,15 +125,15 @@ fun libraryBackdropAlphaStops(
     when (dockPosition) {
         // Horizontal brush, start = far (left) edge,
         // end = dock (right) edge.
-        "right" -> listOf(0f to .92f, .18f to .97f,
-            .82f to .97f, 1f to .92f)
+        "right" -> listOf(0f to 1f, .18f to 1f,
+            .82f to 1f, 1f to 1f)
         // Start = dock (left) edge, end = far edge.
-        "left" -> listOf(0f to .92f, .18f to .97f,
-            .82f to .97f, 1f to .92f)
+        "left" -> listOf(0f to 1f, .18f to 1f,
+            .82f to 1f, 1f to 1f)
         // Vertical brush, start = top, end = dock
         // (bottom) edge.
-        else -> listOf(0f to .92f, .18f to .97f,
-            .82f to .97f, 1f to .92f)
+        else -> listOf(0f to 1f, .18f to 1f,
+            .82f to 1f, 1f to 1f)
     }
 
 /** v107 (Barney video: Recent files text read
@@ -540,23 +540,6 @@ class LibraryOverlayActivity : ComponentActivity() {
                                         theme.scrimBottom.copy(
                                             alpha = .20f))),
                                 alpha = f)
-                            // Hairline where the sheet
-                            // meets the rail/band.
-                            val edge = when (dockPos) {
-                                "right" -> Offset(
-                                    size.width - .5f, 0f) to
-                                    Offset(size.width - .5f,
-                                        size.height)
-                                "left" -> Offset(.5f, 0f) to
-                                    Offset(.5f, size.height)
-                                else -> Offset(0f,
-                                    size.height - .5f) to
-                                    Offset(size.width,
-                                        size.height - .5f) }
-                            drawLine(theme.border,
-                                edge.first, edge.second,
-                                strokeWidth = 1.dp.toPx(),
-                                alpha = f)
                         }) {
                       // v102: same inset box home uses —
                       // Library frame, pill, X and handle
@@ -754,7 +737,7 @@ class LibraryOverlayActivity : ComponentActivity() {
                                         libraryRetractChipEdgePadDp()
                                             .dp else 0.dp,
                                     bottom = if (sideDock) 0.dp
-                                        else 10.dp)
+                                        else 2.dp)
                                 .size(if (sideDock)
                                         LIBRARY_RETRACT_CHIP_W_DP.dp
                                         else 96.dp,

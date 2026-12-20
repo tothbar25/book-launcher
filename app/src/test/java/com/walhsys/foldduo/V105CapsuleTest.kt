@@ -397,7 +397,7 @@ class V105CapsuleTest {
         // +N is exact pre-v104 plain text (see
         // CapsuleMiniOverflowText); only the timer
         // moves, by this one tunable offset.
-        assertTrue(CAPSULE_MINI_TIMER_Y_OFFSET_DP > 0f)
-        assertTrue(CAPSULE_MINI_TIMER_Y_OFFSET_DP <= 2f)
+        // v108: timer identical to +N, zero offset.
+        assertTrue(CAPSULE_MINI_TIMER_Y_OFFSET_DP == 0f)
     }
 }

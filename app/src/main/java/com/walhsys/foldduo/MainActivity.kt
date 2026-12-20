@@ -8178,7 +8178,20 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // widget composing cleared the gate mid-edit and pull gestures
     // fired. Each widget now owns only its own flag.
     LaunchedEffect(resizeMode, placed.widgetId) {
-        InteractionGuard.updateWidgetEditing(resizeMode, placed.widgetId) }
+        InteractionGuard.updateWidgetEditing(resizeMode, placed.widgetId)
+        if (!resizeMode &&
+                InteractionGuard.editingWidgetId ==
+                    placed.widgetId)
+            InteractionGuard.editingWidgetId = null }
+    // v108: single edit panel — another widget
+    // claiming the panel closes this one.
+    LaunchedEffect(InteractionGuard.editingWidgetId) {
+        if (resizeMode &&
+                InteractionGuard.editingWidgetId !=
+                    placed.widgetId) {
+            resizeMode = false
+            InteractionGuard.updateWidgetEditing(
+                false, placed.widgetId) } }
     // v48 (Barney): widgets are editable ONLY in page-edit
     // mode — leaving page edit closes widget editing too.
     LaunchedEffect(editMode) {
@@ -8330,6 +8343,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // page-edit overlay and the host view's long-press.
     fun openWidgetEdit() {
         onResizeMode()
+        InteractionGuard.editingWidgetId = placed.widgetId
         InteractionGuard.updateWidgetEditing(true, placed.widgetId)
         resizeMode = true
         Haptics.pickup()
@@ -8956,7 +8970,15 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                                 .coerceAtLeast(0))
                         return IntOffset(x, y)
                     }
-                }, properties = PopupProperties(focusable = false)) {
+                }, onDismissRequest = {
+                    // v108 (Barney): tap outside closes
+                    // the edit bubble.
+                    resizeMode = false
+                    InteractionGuard.updateWidgetEditing(
+                        false, placed.widgetId)
+                }, properties = PopupProperties(
+                    focusable = true,
+                    dismissOnClickOutside = true)) {
                 Surface(shape = RoundedCornerShape(28.dp), color = theme.sheet,
                     shadowElevation = 12.dp,
                     modifier = Modifier.widthIn(max = panelMaxDp.dp)

@@ -54,9 +54,10 @@ class V105LibraryTest {
         // swipe can continue into the Library (v104).
         assertTrue(taskbarTriggerTouchable(
             hidden = false, libraryOpen = false))
-        // Library open: strip must not sit touchable
-        // over the Library activity.
-        assertFalse(taskbarTriggerTouchable(
+        // v108: Library open: strip stays touchable
+        // so the overswipe gesture can reverse and
+        // retract in the same gesture.
+        assertTrue(taskbarTriggerTouchable(
             hidden = false, libraryOpen = true))
         // Launcher/keyboard: zero trigger regardless.
         assertFalse(taskbarTriggerTouchable(
@@ -114,29 +115,13 @@ class V105LibraryTest {
     }
 
     @Test fun headerInsetClearsCapsule() {
-        // No capsule: home geometry untouched.
+        // v108: capsule pancakes on the taskbar
+        // Library, so no header/grid inset ever —
+        // title and columns identical every open.
         for (dock in listOf("left", "right", "bottom"))
-            assertEquals(0, libraryHeaderEndInsetDp(
-                dock, capsulePresent = false, rtl = false))
-        // Capsule on the controls' side: shift clear.
-        assertTrue(libraryHeaderEndInsetDp(
-            "right", capsulePresent = true,
-            rtl = false) > 0)
-        assertTrue(libraryHeaderEndInsetDp(
-            "bottom", capsulePresent = true,
-            rtl = false) >
-            libraryHeaderEndInsetDp(
-                "right", capsulePresent = true,
-                rtl = false))
-        // Left dock, LTR: capsule left, controls
-        // right — no inset needed.
-        assertEquals(0, libraryHeaderEndInsetDp(
-            "left", capsulePresent = true, rtl = false))
-        // RTL mirrors the controls to the left.
-        assertTrue(libraryHeaderEndInsetDp(
-            "left", capsulePresent = true, rtl = true) > 0)
-        assertEquals(0, libraryHeaderEndInsetDp(
-            "right", capsulePresent = true, rtl = true))
+            for (rtl in listOf(false, true))
+                assertEquals(0, libraryHeaderEndInsetDp(
+                    dock, capsulePresent = true, rtl = rtl))
     }
 
     @Test fun librarySwipeNeedsDeliberateTravel() {

@@ -225,7 +225,29 @@ fun taskbarBottomBandDp(bottomPadDp: Float): Int =
 
 fun taskbarTriggerTouchable(hidden: Boolean,
                             libraryOpen: Boolean): Boolean =
-    !hidden && !libraryOpen
+    // v108 (Barney): the strip stays touchable
+    // while the Library is open — going
+    // non-touchable mid-gesture cancelled the
+    // overswipe, so swiping back in the same
+    // gesture could never retract. The strip sits
+    // in the rail/nav zone the Library window
+    // excludes, and the shown rail window above
+    // it takes new touches; only the in-flight
+    // gesture keeps reporting here.
+    !hidden
+
+/** v108 (Barney): reversible continuous gesture.
+ *  Overswipe opened the Library (stage 2);
+ *  swiping back below 48dp inward in the same
+ *  gesture retracts to the taskbar (stage 1,
+ *  hysteresis under the 72dp stage line so it
+ *  does not flap); swiping back past the start
+ *  (-18dp) hides the bar (stage 0). Pure. */
+fun taskbarSwipeReverseStage(stage: Int,
+                             inwardDp: Float): Int = when {
+    stage >= 2 && inwardDp < 48f -> 1
+    stage >= 1 && inwardDp < -18f -> 0
+    else -> stage }
 
 /** v105 (Barney: gradual background, taskbar
  *  alone unchanged): rail backdrop alpha stops,
@@ -433,6 +455,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private var imePolling = false
     private var dragHint by mutableStateOf<String?>(null)
     private val autoHide = Runnable { updateShown(false) }
+    // v108: gesture hid the bar right after a
+    // same-gesture Library retract; the Library's
+    // delayed "summon" must not re-show it.
+    private var suppressSummonUntilMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -485,7 +511,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 // the Library is gone.
                 layoutWindow()
                 if (shown) restartAutoHide()
-                else updateShown(true) }, 150)
+                else if (System.currentTimeMillis() >=
+                        suppressSummonUntilMs)
+                    updateShown(true) }, 150)
             // v103: X / app launch from the Library
             // closes everything, bar included.
             "hide" -> handler.post {
@@ -693,9 +721,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         return when (taskbarBackAction(shown, libraryOpen,
                 menuApp != null)) {
             "menu" -> {
+                // v108 (Barney: submenu hard to
+                // close, handle lingered): Back
+                // closes the submenu AND the bar
+                // in one press (Library alongside
+                // keeps its rail).
                 lastBackHandledMs = now
                 menuApp = null; dragHint = null
-                layoutWindow(); restartAutoHide(); true }
+                if (!libraryOpen) updateShown(false)
+                else { layoutWindow(); restartAutoHide() }
+                true }
             "hide" -> {
                 lastBackHandledMs = now
                 updateShown(false); true }
@@ -1321,6 +1356,33 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     updateShown(true)
                                                 if (next >= 2)
                                                     openLibraryOverlay()
+                                            } else {
+                                                // v108: same
+                                                // gesture, swipe
+                                                // back retracts
+                                                // Library ->
+                                                // taskbar ->
+                                                // hidden.
+                                                val rev =
+                                                    taskbarSwipeReverseStage(
+                                                        stage, inwardDp)
+                                                if (rev < stage) {
+                                                    if (stage >= 2 &&
+                                                            rev <= 1 &&
+                                                            libraryOpen) {
+                                                        libraryOpen =
+                                                            false
+                                                        LibraryOverlayState
+                                                            .requestRetract()
+                                                        layoutWindow()
+                                                        restartAutoHide() }
+                                                    if (rev == 0 &&
+                                                            shown) {
+                                                        suppressSummonUntilMs =
+                                                            System.currentTimeMillis() + 800L
+                                                        updateShown(false) }
+                                                    stage = rev
+                                                }
                                             }
                                         })
                                 }
@@ -1740,7 +1802,12 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 val bounds = dockBounds ?: return
                                 if (menuApp != null ||
                                     libraryOpen ||
-                                    railWindow) return
+                                    railWindow ||
+                                    // v108: no lingering
+                                    // handle pill while
+                                    // the bar slides out
+                                    // after submenu close.
+                                    slide > 0.001f) return
                                 val density = resources
                                     .displayMetrics.density
                                 fun px(dp: Float) = dp * density
@@ -2024,11 +2091,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     // the menu, shrinking
                                     // back to the rail).
                                     detectTapGestures {
-                                        val hadMenu =
-                                            menuApp != null
+                                        // v108 (Barney):
+                                        // tap outside the
+                                        // submenu closes it
+                                        // AND the bar — no
+                                        // lingering handle.
+                                        // Library alongside:
+                                        // menu only, rail
+                                        // stays.
                                         menuApp = null
-                                        if (!libraryOpen &&
-                                            !hadMenu)
+                                        dragHint = null
+                                        if (!libraryOpen)
                                             updateShown(false) }
                                 }) {
                               // v105 gradual rail backdrop:
@@ -2204,7 +2277,39 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             bottom = if (sideDock) 0.dp
                                                 else 132.dp)
                                         .border(1.dp, theme.border,
-                                            RoundedCornerShape(22.dp))) {
+                                            RoundedCornerShape(22.dp))
+                                        // v108: swipe the
+                                        // submenu toward its
+                                        // dock edge to close
+                                        // it (and the bar).
+                                        .pointerInput(dockPos) {
+                                            var acc = 0f
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    acc = 0f },
+                                                onDrag = { change,
+                                                        drag ->
+                                                    acc += when (
+                                                        dockPos) {
+                                                        "left" ->
+                                                            -drag.x
+                                                        "right" ->
+                                                            drag.x
+                                                        else ->
+                                                            drag.y }
+                                                    if (acc >
+                                                            48.dp
+                                                                .toPx()) {
+                                                        change
+                                                            .consume()
+                                                        menuApp =
+                                                            null
+                                                        dragHint =
+                                                            null
+                                                        if (!libraryOpen)
+                                                            updateShown(
+                                                                false)
+                                                    } }) }) {
                                     Column(Modifier.padding(8.dp)
                                         .width(210.dp),
                                         verticalArrangement =

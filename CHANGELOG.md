@@ -5,6 +5,41 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.108.0 (114)
+- Taskbar Library header/grid steady every open:
+  capsule pancakes beside taskbar Library (like
+  home Library), no header inset shrinking title
+  ("App Li...") or grid (2<->3 columns). Slide
+  320/300ms.
+- Capsule pancake summon over apps fixed: invisible
+  capsule layer no longer composed at pancake rest
+  eating taps; tap AND inward swipe extend;
+  deliberate summon overrides crossing guard and
+  stays out beside Library during its window.
+- Reversible continuous gesture: overswipe opens
+  Library, swipe back same gesture retracts to
+  taskbar, further back hides (trigger stays
+  touchable while Library open; hysteresis).
+- No SystemUI notifications in capsule at all
+  (com.android.systemui filtered incl.
+  MediaOngoingActivity / "1 more notification").
+- Dismissing capsule card stays at same index:
+  next card slides in (previous if last), per
+  bubble remembered card too; no jump to first.
+- Capsule timer aligns to +N exactly (identical
+  plain-text rendering, no box/offset); +N untouched.
+- Taskbar submenu closes easily: tap outside,
+  Back, or swipe toward dock edge closes submenu
+  and bar together; Library handle pill no longer
+  lingers during slide-out.
+- Widget edit panel: only one at a time (Weekend +
+  Suggested panels stacked overlapping); opening
+  one closes the other, tap outside dismisses.
+- Player X while PiP playing: suppression holds
+  for grace when playback never stopped, capsule
+  does not resurrect seconds later. PiP itself
+  still cannot be closed directly (Android limit).
+
 ## 0.107.0 (113)
 - Expanded capsule hugs dock side again (19dp
   edge inset aligning minimised capsule; v105

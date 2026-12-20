@@ -68,6 +68,12 @@ object LibraryOverlayState {
     var closeTick by mutableStateOf(0)
         private set
     fun requestClose() { closeTick++ }
+    // v108 (Barney): overswipe opened the Library,
+    // swiping back in the SAME gesture (no lift)
+    // retracts it to the taskbar.
+    var retractTick by mutableStateOf(0)
+        private set
+    fun requestRetract() { retractTick++ }
     // v105 (Barney: gradual background): Library
     // open progress 0..1, published from the slide
     // animation so the sheet backdrop AND the
@@ -148,7 +154,7 @@ fun libraryHeaderEndInsetDp(dockPosition: String,
         if (dockPosition == "left") "left" else "right"
     val controlsSide = if (rtl) "left" else "right"
     if (capsuleSide != controlsSide) return 0
-    return if (dockPosition == "bottom") 88 else 52
+    return 0 // v108: capsule pancakes on Library
 }
 
 /** v105 (Barney video, outer portrait bottom
@@ -228,6 +234,9 @@ class LibraryOverlayActivity : ComponentActivity() {
     // launch finishes us directly, so hide the bar.
     @Volatile var leaveAction: String = "hide"
     override fun onDestroy() {
+        // v108: Library surface gone — capsule may
+        // leave the pancake over the app again.
+        IslandState.libraryForeground.value = false
         // v103: rotation/fold recreation is not a
         // leave — don't hide the taskbar mid-recreate.
         if (isChangingConfigurations) {
@@ -267,6 +276,10 @@ class LibraryOverlayActivity : ComponentActivity() {
         // sheet gradient (see drawBehind below),
         // fading in gradually with the slide.
         if (CrashGuard.safeModeArmed(this)) { finish(); return }
+        // v108: taskbar Library is a Library surface:
+        // capsule pancakes beside it (v41 rule)
+        // instead of crowding header/grid.
+        IslandState.libraryForeground.value = true
         RecentApps.init(this)
         val prefs = PrefsStore.get(this)
         if (prefs.setupWizardPending) { finish(); return }
@@ -383,18 +396,9 @@ class LibraryOverlayActivity : ComponentActivity() {
                     // side; closing mirrors it. One
                     // translation, no squash.
                     val slide = remember { Animatable(1f) }
-                    // v107: capsule header inset
-                    // latched at session start.
-                    val capsuleInsetLatched = remember {
-                        prefs.islandOn &&
-                            prefs.islandOverlay &&
-                            IslandState.events.value
-                                .isNotEmpty() &&
-                            !IslandState.overlayPancaked
-                                .value }
                     val scope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
-                        slide.animateTo(0f, tween(280)) }
+                        slide.animateTo(0f, tween(320)) }
                     // v105: publish slide progress so
                     // both backdrops fade gradually
                     // with it (see LibraryOverlayState).
@@ -422,7 +426,7 @@ class LibraryOverlayActivity : ComponentActivity() {
                             // leaving latched.
                             try {
                                 slide.animateTo(1f,
-                                    tween(240)) }
+                                    tween(300)) }
                             finally {
                                 try { startService(Intent(
                                     this@LibraryOverlayActivity,
@@ -442,6 +446,17 @@ class LibraryOverlayActivity : ComponentActivity() {
                             seenCloseTick = closeTick
                             if (!leaving) {
                                 leaving = true; finish() } } }
+                    // v108: same-gesture swipe back
+                    // from the trigger retracts to
+                    // the taskbar (slide, not vanish).
+                    val retractTick =
+                        LibraryOverlayState.retractTick
+                    var seenRetractTick by remember {
+                        mutableStateOf(retractTick) }
+                    LaunchedEffect(retractTick) {
+                        if (retractTick != seenRetractTick) {
+                            seenRetractTick = retractTick
+                            backToTaskbar() } }
                     // v102: back with nothing open
                     // collapses to the taskbar (the way
                     // in), it does not strand the user
@@ -568,17 +583,16 @@ class LibraryOverlayActivity : ComponentActivity() {
                             // present on their side,
                             // plus the retract handle's
                             // own side inset.
-                            endInsetDp = retractInsets.second +
-                                libraryHeaderEndInsetDp(
-                                    dockPos,
-                                    // v107: latched for
-                                    // the session — live
-                                    // capsule state flipping
-                                    // mid-slide jumped the
-                                    // content width +52dp.
-                                    capsulePresent =
-                                        capsuleInsetLatched,
-                                    rtl = I18nState.isRtl),
+                            // v108: NO capsule header
+                            // inset — the capsule
+                            // pancakes on this Library
+                            // surface, so header title
+                            // and grid columns are
+                            // identical every open
+                            // (videos: "App Li..."
+                            // truncated, 2<->3 column
+                            // reflow between opens).
+                            endInsetDp = retractInsets.second,
                             topPadDp = (outerDockTopDp - 60f)
                                 .coerceAtLeast(16f),
                             // v104: no search state here —

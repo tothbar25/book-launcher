@@ -375,6 +375,13 @@ object InteractionGuard {
     // now OWNER-COUNTED: each widget owns its own flag, the gate is on
     // while any owner holds it.
     private val editingOwners = mutableSetOf<Int>()
+    /** v108 (Barney video: Weekend + Suggested edit
+     *  panels stacked overlapping): only ONE widget
+     *  edit panel at a time. Opening a widget's
+     *  panel claims this; every other widget closes
+     *  its panel. Tap outside dismisses (Popup). */
+    var editingWidgetId by
+        androidx.compose.runtime.mutableStateOf<Int?>(null)
     fun updateWidgetEditing(v: Boolean, owner: Int = 0) {
         if (v) editingOwners += owner else editingOwners -= owner
         widgetEditing = editingOwners.isNotEmpty()
@@ -487,6 +494,7 @@ object InteractionGuard {
         claimSince = 0L; editDragClaim = false
         swipingSince = 0L
         editingOwners.clear()
+        editingWidgetId = null
         widgetEditing = false; dragging = false
     }
 }

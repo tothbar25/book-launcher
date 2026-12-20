@@ -27,6 +27,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -558,8 +560,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 expanded = IslandState.mode.value ==
                                     CapsuleMode.Expanded,
                                 onSummon = {
-                                    IslandState.summonOverlay()
-                                    setPhase(1) }) {
+                                    // v108 (Barney: pancake
+                                    // would not come out at
+                                    // all in overlay): a
+                                    // deliberate tap/swipe
+                                    // summon overrides the
+                                    // crossing guard, and
+                                    // phase flips BEFORE the
+                                    // state notify so no
+                                    // refresh can re-pancake
+                                    // it in the same beat.
+                                    leaveLauncherAtMs = 0L
+                                    setPhase(1)
+                                    IslandState.summonOverlay() }) {
                                 Box {
                                     SideIsland(prefs, islandLeft = islandLeft,
                                         animateAppear =
@@ -913,7 +926,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
             expanded = expandedNow,
             callActive = ringingCallNow,
             nowMs = nowMs,
-            showUntilMs = IslandState.overlayShowUntilMs.value)
+            showUntilMs = IslandState.overlayShowUntilMs.value,
+            libraryForeground =
+                IslandState.libraryForeground.value)
         // v44 crossing guard: inside the guard window a
         // computed full phase (repost granting a pop-up
         // window, brief foreground flip) must not
@@ -1038,7 +1053,11 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         contentAlignment = if (islandLeft)
             Alignment.TopStart else Alignment.TopEnd) {
         // Capsule layer: squashes flat towards its edge.
-        Box(Modifier.graphicsLayer {
+        // v108: at pancake rest the invisible
+        // (alpha 0) capsule layer is not composed
+        // at all — its click targets sat over the
+        // pancake strip and ate the summon tap.
+        if (p < 0.99f) Box(Modifier.graphicsLayer {
                 alpha = 1f - p
                 scaleX = 1f - 0.72f * p
                 transformOrigin = TransformOrigin(
@@ -1068,7 +1087,20 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
                 tr("Live Capsule minimised on the screen edge. Tap to show it.") }
             .combinedClickable(onClick = onSummon,
                 onLongClick = {
-                    event?.let { IslandState.dismiss(it) } }),
+                    event?.let { IslandState.dismiss(it) } })
+            // v108 (Barney): swipe inward from the
+            // pancake also extends it, not tap only.
+            .pointerInput(islandLeft) {
+                var inward = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { inward = 0f },
+                    onHorizontalDrag = { change, drag ->
+                        inward += if (islandLeft) drag
+                            else -drag
+                        if (inward > 12.dp.toPx()) {
+                            change.consume()
+                            onSummon() } })
+            },
         contentAlignment = if (islandLeft) Alignment.CenterStart
                            else Alignment.CenterEnd) {
         // v40 (Barney, screenshot 9048): like Samsung's

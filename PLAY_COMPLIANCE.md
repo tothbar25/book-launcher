@@ -777,3 +777,12 @@ on-device behaviour only. Privacy unchanged.
 Direct-update gate: same package, versionCode
 113 > v106 112, pinned keystore, cert identical
 to v106 (verified before delivery).
+
+## v108 (0.108.0, versionCode 114)
+No new permission/endpoint/SDK/data. Capsule
+filtering/selection, pancake gesture, taskbar
+trigger touchability and Library retract are
+on-device behaviour only. Privacy unchanged.
+Direct-update gate: same package, versionCode
+114 > v107 113, pinned keystore, cert identical
+to v107 (verified before delivery).

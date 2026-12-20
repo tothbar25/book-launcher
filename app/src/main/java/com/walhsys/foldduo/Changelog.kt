@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 113
+const val CURRENT_VERSION_CODE = 114
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,27 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.108.0", 114,
+        "Library header steady, capsule pancake summon fixed, reversible overswipe",
+        "\u2022 The taskbar App Library looks the same every time it opens: full “App Library” title and the same category columns, whether or not a capsule is present. The capsule now pancakes beside the Library instead of crowding its header.\n" +
+        "\u2022 The capsule pancake over other apps comes back out again: tap it or swipe inward from the edge to extend it.\n" +
+        "\u2022 Overswipe into the App Library is reversible in the same gesture: without lifting your finger, swipe back to retract to the taskbar, and further back to hide it.\n" +
+        "\u2022 System UI notifications no longer appear in the capsule, including the “1 more notification” summary.\n" +
+        "\u2022 Dismissing a capsule notification stays at the same place in the list: the next notification slides in instead of jumping back to the beginning.\n" +
+        "\u2022 The capsule call timer now aligns exactly with the +N count beside it.\n" +
+        "\u2022 The taskbar app submenu closes easily: tap outside, Back, or swipe it toward the dock edge and it closes with the bar, no lingering handle.\n" +
+        "\u2022 Only one widget edit panel at a time: opening one closes the other instead of stacking, and tapping outside closes it.\n" +
+        "\u2022 The player X no longer lets the capsule resurrect seconds later while picture-in-picture kept playing. Android still gives no way to close another app’s PiP window directly.",
+        "Stabil Alkalmazástár-fejléc, javított kapszula-palacsinta, visszafordítható túlhúzás",
+        "\u2022 A Tálcáról nyíló Alkalmazástár minden megnyitáskor ugyanúgy néz ki: teljes „App Library” cím és ugyanannyi kategóriaoszlop, akár van kapszula, akár nincs. A kapszula most palacsintává lapul az Alkalmazástár mellett, ahelyett hogy a fejlécét szorítaná.\n" +
+        "\u2022 A más alkalmazások feletti kapszula-palacsinta újra kijön: koppints rá, vagy húzd befelé a szélről a kibontásához.\n" +
+        "\u2022 Az Alkalmazástárba való túlhúzás ugyanabban a mozdulatban visszafordítható: ujjad felemelése nélkül húzz vissza a Tálcához, és tovább vissza az elrejtéséhez.\n" +
+        "\u2022 A System UI értesítései többé nem jelennek meg a kapszulában, az „1 more notification” összefoglaló sem.\n" +
+        "\u2022 Egy kapszula-értesítés elvetése ugyanott marad a listában: a következő értesítés csúszik a helyére, ahelyett hogy az elejére ugrana vissza.\n" +
+        "\u2022 A kapszula hívásidőzítője most pontosan a mellette lévő +N számmal egy vonalban van.\n" +
+        "\u2022 A Tálca alkalmazás-almenüje könnyen zárul: koppints kívülre, nyomj Visszát, vagy húzd a dokk széle felé, és a Tálcával együtt bezárul, nem marad ott fogantyú.\n" +
+        "\u2022 Egyszerre csak egy widget-szerkesztőpanel: az egyik megnyitása bezárja a másikat a halmozódás helyett, a kívülre koppintás pedig bezárja.\n" +
+        "\u2022 A lejátszó X-e többé nem engedi, hogy a kapszula másodpercekkel később újra megjelenjen, miközben a kép-a-képben tovább játszott. Az Android továbbra sem ad módot egy másik alkalmazás PiP-ablakának közvetlen bezárására."),
     ChangelogEntry("0.107.0", 113,
         "Capsule back on its side, clean Library slide, player X repeated cancel",
         "\u2022 The expanded capsule hugs its dock side again instead of floating in the middle of the screen: its edge aligns with the minimised capsule.\n" +

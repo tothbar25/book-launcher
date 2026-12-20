@@ -514,9 +514,20 @@ fun orphanCapsuleKeys(eventKeys: List<String>,
 
 fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
                         expanded: Boolean, callActive: Boolean,
-                        nowMs: Long, showUntilMs: Long): Int = when {
+                        nowMs: Long, showUntilMs: Long,
+                        libraryForeground: Boolean = false): Int = when {
     !hasEvents || launcherForeground -> 0
-    expanded || callActive || nowMs < showUntilMs -> 1
+    expanded || callActive -> 1
+    // v108 (Barney videos: capsule crowded the
+    // taskbar Library header, title truncated to
+    // "App Li...", grid reflowed 2<->3 columns
+    // between opens depending on capsule state):
+    // the taskbar Library is a Library surface, so
+    // the capsule pancakes there like the home
+    // Library (v41) instead of the header/grid
+    // reserving space for it. Tap pancake summons.
+    libraryForeground && nowMs >= showUntilMs -> 2
+    nowMs < showUntilMs -> 1
     else -> 2
 }
 
@@ -908,7 +919,8 @@ fun capsuleAnchorsWith(framesPx: String, topPx: Int,
  *  notification's post time; dismissedAtMs is when
  *  he tapped X. */
 data class MediaDismissal(val postTimeMs: Long,
-                          val dismissedAtMs: Long)
+                          val dismissedAtMs: Long,
+                          val wasPlaying: Boolean = false)
 /** Stop/cancel churn window: a player reposting its
  *  stopped/paused notification with a fresh post
  *  time inside this long after X is the same player
@@ -933,7 +945,20 @@ fun mediaReseedSuppressed(dismissal: MediaDismissal?,
                           eventPostTimeMs: Long,
                           eventPlaying: Boolean,
                           nowMs: Long): Boolean {
-    if (dismissal == null || eventPlaying) return false
+    if (dismissal == null) return false
+    // v108 (Barney video: X while YouTube PiP was
+    // PLAYING, stop refused, capsule resurrected
+    // seconds later because "playing again" cleared
+    // the suppression — playback never stopped).
+    // Playing is only genuinely new when it was not
+    // already playing at the X. If it was, the same
+    // player stays suppressed for the churn grace;
+    // after that a still-playing PiP honestly
+    // re-enters (its X can be tried again).
+    if (eventPlaying && !dismissal.wasPlaying) return false
+    if (eventPlaying && dismissal.wasPlaying)
+        return nowMs <= dismissal.dismissedAtMs +
+            MEDIA_DISMISS_RESEED_GRACE_MS
     if (eventPostTimeMs <= dismissal.postTimeMs) return true
     return nowMs <= dismissal.dismissedAtMs +
         MEDIA_DISMISS_RESEED_GRACE_MS
@@ -955,6 +980,49 @@ fun mediaReseedSuppressed(dismissal: MediaDismissal?,
  *  - Suspended: out. Live activities: always in.
  *  Notification dots keep their stricter non-silent
  *  rule separately. Pure, tested. */
+/** v108 (Barney video): Samsung SystemUI posts a
+ *  media ongoing-activity group summary whose
+ *  title is the raw internal name
+ *  "MediaOngoingActivity" / "1 more notification".
+ *  It duplicates the player's own live capsule
+ *  (YouTube) as a normal notification with a raw
+ *  internal label. Exclude that summary only;
+ *  genuine SystemUI notifications stay. Pure. */
+fun capsuleIsSystemMediaSummary(pkg: String,
+                                title: String,
+                                text: String): Boolean =
+    capsuleExcludedPackage(pkg)
+
+/** v108 (Barney): no SystemUI notifications in the
+ *  capsule at all — incl. the "1 more
+ *  notification" / MediaOngoingActivity summary.
+ *  Pure. */
+fun capsuleExcludedPackage(pkg: String): Boolean =
+    pkg == "com.android.systemui"
+
+/** v108 (Barney): dismissing a capsule card must
+ *  not jump back to the beginning of the list.
+ *  Selection lands on the next surviving card at
+ *  the same index (the one that slides into the
+ *  dismissed card's place), or the previous card
+ *  when the dismissed one was last. Pure. */
+fun capsuleKeyAfterRemoval(beforeKeys: List<String>,
+                           survivingKeys: Set<String>,
+                           selectedKey: String?): String? {
+    if (selectedKey == null) return null
+    if (selectedKey in survivingKeys) return selectedKey
+    val idx = beforeKeys.indexOf(selectedKey)
+    if (idx < 0) return beforeKeys.firstOrNull {
+        it in survivingKeys }
+    for (i in idx + 1 until beforeKeys.size)
+        if (beforeKeys[i] in survivingKeys)
+            return beforeKeys[i]
+    for (i in idx - 1 downTo 0)
+        if (beforeKeys[i] in survivingKeys)
+            return beforeKeys[i]
+    return null
+}
+
 fun capsuleIncludesNotification(
         importance: Int, priority: Int,
         isGroupSummary: Boolean,
@@ -1445,7 +1513,11 @@ fun capsuleOnHomeProper(launcherForeground: Boolean,
  *  plain text metrics, centred in an icon-height
  *  (22dp) box, nudged down by this offset. One
  *  constant to tune from Barney's screenshot. */
-const val CAPSULE_MINI_TIMER_Y_OFFSET_DP = 1f
+// v108 (Barney screenshot: +3 perfect, timer
+// 3:29 off): timer now renders IDENTICALLY to
+// +N — plain text, no box, no offset — so its
+// optical centre is the +N centre by construction.
+const val CAPSULE_MINI_TIMER_Y_OFFSET_DP = 0f
 
 /** Exact pre-v104 +N overflow text. Do not add a
  *  TextStyle/baseline modifier here (that is what
@@ -1489,16 +1561,13 @@ fun CapsuleMiniCountText(count: Int,
  *  bubble, never wrap/clip). */
 @Composable
 fun CapsuleMiniTimerText(text: String) {
-    Box(Modifier.height(22.dp),
-        contentAlignment = Alignment.Center) {
-        Text(text,
-            color = LocalDuoTheme.current.onIsland,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1, softWrap = false,
-            modifier = Modifier.offset(
-                y = CAPSULE_MINI_TIMER_Y_OFFSET_DP.dp))
-    }
+    // v108: exact +N rendering (see above). Do not
+    // add a box/offset/style here.
+    Text(text,
+        color = LocalDuoTheme.current.onIsland,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1, softWrap = false)
 }
 
 /** v105 expanded bubbles shell: live bubble on top,
@@ -1766,7 +1835,15 @@ object IslandState {
     fun updateMediaPlaying(key: String, playing: Boolean,
                            positionMs: Long, speed: Float): Boolean {
         var clearedDismissal = false
-        if (playing && dismissedMedia.remove(key) != null) {
+        // v108: a playing callback from a player that
+        // was ALREADY playing at the X (stop refused,
+        // PiP kept playing) must not clear the
+        // suppression — only a paused->playing start
+        // after the X is genuinely new playback.
+        val dismissal = dismissedMedia[key]
+        if (playing && dismissal != null &&
+                !dismissal.wasPlaying &&
+                dismissedMedia.remove(key) != null) {
             dismissedKeys.remove(key)
             clearedDismissal = true }
         val idx = events.value.indexOfFirst { it.key == key }
@@ -1803,10 +1880,11 @@ object IslandState {
             it.isMedia && !it.isCall && !it.isPlaying &&
                 it.key in dismissedMedia }.map { it.key }.toSet()
         if (orphans.isEmpty() && suppressed.isEmpty()) return
+        val before = events.value
         events.value = events.value.filter {
             it.key !in orphans && it.key !in suppressed }
         orphans.forEach { dismissedKeys.remove(it) }
-        afterRemoval()
+        afterRemoval(before)
         notifyChanged()
     }
 
@@ -1815,6 +1893,7 @@ object IslandState {
      *  silent ones. Insert/update without stealing
      *  selection or changing mode. */
     fun postSeeded(event: IslandEvent) {
+        if (capsuleExcludedPackage(event.pkg)) return
         // v102: X-closed player stays out of seeds
         // until genuinely new playback/post (see
         // mediaReseedSuppressed); checked before
@@ -1860,6 +1939,7 @@ object IslandState {
     }
 
     fun post(event: IslandEvent) {
+        if (capsuleExcludedPackage(event.pkg)) return
         if (mediaSuppressed(event)) return
         if (event.key in dismissedKeys) return
         val existing = events.value.indexOfFirst { it.key == event.key }
@@ -1991,7 +2071,8 @@ object IslandState {
         notifyChanged()
     }
 
-    private fun afterRemoval() {
+    private fun afterRemoval(
+            before: List<IslandEvent> = events.value) {
         if (events.value.isEmpty()) {
             mode.value = CapsuleMode.Minimised
             selectedKey.value = null
@@ -2007,9 +2088,32 @@ object IslandState {
             pancakeReturnPending.value = false
             overlayAppearAnimated.value = false
         } else if (events.value.none { it.key == selectedKey.value }) {
-            selectedKey.value = events.value.first().key
+            // v108: stay at the same index — next
+            // card slides in, never jump to first.
+            selectedKey.value = capsuleKeyAfterRemoval(
+                before.map { it.key },
+                events.value.map { it.key }.toSet(),
+                selectedKey.value)
+                ?: events.value.first().key
             if (mode.value == CapsuleMode.Expanded &&
                 !expandedByUser.value) minimise()
+        }
+        // v108: each bubble's remembered card also
+        // stays at its index after a dismissal.
+        if (events.value.isNotEmpty()) {
+            val (liveBefore, normalBefore) =
+                capsuleBubbleGroups(before)
+            val surviving = events.value.map { it.key }.toSet()
+            if (lastLiveKey.value != null &&
+                    lastLiveKey.value !in surviving)
+                lastLiveKey.value = capsuleKeyAfterRemoval(
+                    liveBefore.map { it.key }, surviving,
+                    lastLiveKey.value)
+            if (lastNormalKey.value != null &&
+                    lastNormalKey.value !in surviving)
+                lastNormalKey.value = capsuleKeyAfterRemoval(
+                    normalBefore.map { it.key }, surviving,
+                    lastNormalKey.value)
         }
         syncCurrent()
     }
@@ -2041,7 +2145,8 @@ object IslandState {
             if (event.key.isNotEmpty()) {
                 dismissedMedia[event.key] = MediaDismissal(
                     postTimeMs = event.postTimeMs,
-                    dismissedAtMs = System.currentTimeMillis())
+                    dismissedAtMs = System.currentTimeMillis(),
+                    wasPlaying = event.isPlaying)
                 while (dismissedMedia.size > 24)
                     dismissedMedia.remove(
                         dismissedMedia.keys.first()) }
@@ -2054,8 +2159,9 @@ object IslandState {
             !event.isMedia && event.key.isNotEmpty())
             IslandNotificationService.cancelShade(event.key)
         dismissedKeys += event.key
+        val before = events.value
         events.value = events.value.filter { it.key != event.key }
-        afterRemoval()
+        afterRemoval(before)
         notifyChanged()
     }
 
@@ -2080,10 +2186,11 @@ object IslandState {
         // and re-seed (seedFromShade runs right after
         // this in the listener).
         // IDs are only unique within a package.
+        val before = events.value
         events.value = events.value.filter {
             if (key != null) it.key != key
             else !(it.id == id && (pkg == null || it.pkg == pkg)) }
-        afterRemoval()
+        afterRemoval(before)
         notifyChanged()
     }
 
@@ -2617,6 +2724,20 @@ class IslandNotificationService : NotificationListenerService() {
                 n.priority, isGroupSummary,
                 hasGroupChildren, suspended, isLive))
             return
+        // v108: SystemUI media summary duplicates the
+        // player's live capsule with a raw label.
+        run {
+            val ex = n.extras
+            val t0 = ex.getCharSequence(
+                Notification.EXTRA_TITLE)?.toString() ?: ""
+            val x0 = (ex.getCharSequence(
+                Notification.EXTRA_BIG_TEXT)
+                ?: ex.getCharSequence(
+                    Notification.EXTRA_TEXT))
+                ?.toString() ?: ""
+            if (capsuleIsSystemMediaSummary(
+                    sbn.packageName, t0, x0)) return
+        }
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)

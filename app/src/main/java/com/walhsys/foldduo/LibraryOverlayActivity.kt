@@ -2,7 +2,6 @@ package com.walhsys.foldduo
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -38,6 +37,8 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +68,120 @@ object LibraryOverlayState {
     var closeTick by mutableStateOf(0)
         private set
     fun requestClose() { closeTick++ }
+    // v105 (Barney: gradual background): Library
+    // open progress 0..1, published from the slide
+    // animation so the sheet backdrop AND the
+    // taskbar rail backdrop fade in/out exactly
+    // with the slide. Taskbar alone (fraction 0)
+    // keeps its exact dock copy, no extra bg.
+    var openFraction by mutableStateOf(0f)
 }
+
+/** v105: bottom band the Library window leaves
+ *  for the taskbar (side rail is
+ *  SIDE_RAIL_WIDTH_DP). Shared with Taskbar.kt so
+ *  the shown window shrinks to exactly the band
+ *  this window excludes. */
+const val LIBRARY_BOTTOM_BAND_DP = 118
+
+/** v105 (Barney video over My Files: Library
+ *  ghosted over the app, barely visible): backdrop
+ *  alpha stops along the slide axis, gradient
+ *  start -> end as Compose brushes read them.
+ *  Strong sheet through the middle (readable over
+ *  a bright app), gradually fading at the edge
+ *  beside the taskbar rail so it still reads as
+ *  an overlay sheet, not a slab. Pure, tested. */
+fun libraryBackdropAlphaStops(
+        dockPosition: String): List<Pair<Float, Float>> =
+    when (dockPosition) {
+        // Horizontal brush, start = far (left) edge,
+        // end = dock (right) edge.
+        "right" -> listOf(0f to .90f, .18f to .96f,
+            .82f to .96f, 1f to .78f)
+        // Start = dock (left) edge, end = far edge.
+        "left" -> listOf(0f to .78f, .18f to .96f,
+            .82f to .96f, 1f to .90f)
+        // Vertical brush, start = top, end = dock
+        // (bottom) edge.
+        else -> listOf(0f to .90f, .18f to .96f,
+            .82f to .96f, 1f to .78f)
+    }
+
+/** v105: backdrop alpha at a slide fraction —
+ *  gradual in with the slide, out on close. Pure. */
+fun libraryBackdropAlpha(stopAlpha: Float,
+                         openFraction: Float): Float =
+    (stopAlpha * openFraction.coerceIn(0f, 1f))
+        .coerceIn(0f, 1f)
+
+/** v105 (Barney video: capsule crowds the Library
+ *  header Edit/Sort/X): extra logical-end inset
+ *  for the Library content when the capsule
+ *  overlay sits on the same physical side as the
+ *  header controls (X end; mirrored in RTL), so
+ *  the controls shift clear of the capsule
+ *  window, which is an overlay above this
+ *  activity and would otherwise eat their taps.
+ *  Capsule side follows the dock (left dock ->
+ *  left, otherwise right). Side dock: the rail
+ *  already excludes most of the capsule window,
+ *  only its inward overhang needs clearing.
+ *  Bottom dock: no rail exclusion at the top, the
+ *  whole capsule width needs clearing. Pure. */
+fun libraryHeaderEndInsetDp(dockPosition: String,
+                            capsulePresent: Boolean,
+                            rtl: Boolean): Int {
+    if (!capsulePresent) return 0
+    val capsuleSide =
+        if (dockPosition == "left") "left" else "right"
+    val controlsSide = if (rtl) "left" else "right"
+    if (capsuleSide != controlsSide) return 0
+    return if (dockPosition == "bottom") 88 else 52
+}
+
+/** v105 (Barney video, outer portrait bottom
+ *  dock: retract handle collides with objects):
+ *  the bottom-dock handle was a top-centre pill
+ *  (176x56 touch, pill 14dp from the top) in the
+ *  same band as the header row (title / Edit /
+ *  Sort / X at 16..66dp) and the capsule overlay
+ *  at the top corner — it sat over all of them.
+ *  It now lives at the BOTTOM centre, just above
+ *  the dock band this window excludes: tap or
+ *  swipe down toward the dock to retract, clear
+ *  of header, capsule and title. The Library
+ *  content reserves a 72dp bottom inset (was
+ *  34) so tiles end above the 56dp touch strip
+ *  instead of running under it. Side docks keep
+ *  the opposite-edge mid-height handle (already
+ *  clear of header/capsule), with a 20dp content
+ *  inset on its physical side so tiles clear
+ *  its 46dp touch strip (26dp page padding +
+ *  20 = 46). Pure, tested. */
+fun libraryRetractHandlePlacement(
+        dockPosition: String): String = when (dockPosition) {
+    "right" -> "centerLeft"
+    "left" -> "centerRight"
+    else -> "bottomCenter" }
+
+fun libraryRetractBottomInsetDp(
+        dockPosition: String): Int =
+    if (dockPosition == "bottom") 72 else 34
+
+/** Extra (start, end) logical content insets
+ *  clearing the side retract handle. Dock side
+ *  is physical; logical start/end mirror in
+ *  RTL, so map through it. Bottom dock: the
+ *  bottom inset above does the clearing. */
+fun libraryRetractSideInsetsDp(dockPosition: String,
+                               rtl: Boolean): Pair<Int, Int> =
+    when (dockPosition) {
+        // Handle physical left.
+        "right" -> if (rtl) 0 to 20 else 20 to 0
+        // Handle physical right.
+        "left" -> if (rtl) 20 to 0 else 0 to 20
+        else -> 0 to 0 }
 
 /** v101 (Barney): the exact App Library opens as
  *  an overlay above the current app, any
@@ -114,18 +229,22 @@ class LibraryOverlayActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawableResource(
             android.R.color.transparent)
-        // v104 (Barney: overlay design not matching —
-        // solid navy slab): same backdrop as home.
-        // System wallpaper behind the transparent
-        // window + the theme scrim gradient in
-        // Compose, exactly the home Library look.
-        // (Checked again below once prefs load.)
+        // v105 ROOT CAUSE (Barney video: Library
+        // barely visible over My Files): v104 set
+        // FLAG_SHOW_WALLPAPER + the home scrim
+        // gradient (alpha .16-.42). Over another app
+        // the wallpaper is never what shows through
+        // a transparent activity window — the app
+        // underneath is — and a scrim designed to
+        // tint wallpaper cannot make tiles/text
+        // readable over a bright app. No wallpaper
+        // flag now; Compose paints a strong scheme
+        // sheet gradient (see drawBehind below),
+        // fading in gradually with the slide.
         if (CrashGuard.safeModeArmed(this)) { finish(); return }
         RecentApps.init(this)
         val prefs = PrefsStore.get(this)
         if (prefs.setupWizardPending) { finish(); return }
-        if (prefs.useWallpaper) window.addFlags(
-            WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         // v103 (Barney): taskbar STAYS visible alongside
         // the Library. This window excludes the dock
         // rail (92dp side / 118dp bottom band), so the
@@ -140,22 +259,29 @@ class LibraryOverlayActivity : ComponentActivity() {
             val density0 = resources.displayMetrics.density
             window.attributes = window.attributes.apply {
                 when (dockPos0) {
+                    // v105: physical LEFT/RIGHT, not
+                    // START/END — dock side is physical
+                    // and RTL must not mirror the rail
+                    // exclusion onto the wrong edge.
                     "right" -> {
                         width = bounds.width() -
-                            (92f * density0).toInt()
+                            (SIDE_RAIL_WIDTH_DP * density0)
+                                .toInt()
                         height = bounds.height()
-                        gravity = android.view.Gravity.START or
+                        gravity = android.view.Gravity.LEFT or
                             android.view.Gravity.TOP }
                     "left" -> {
                         width = bounds.width() -
-                            (92f * density0).toInt()
+                            (SIDE_RAIL_WIDTH_DP * density0)
+                                .toInt()
                         height = bounds.height()
-                        gravity = android.view.Gravity.END or
+                        gravity = android.view.Gravity.RIGHT or
                             android.view.Gravity.TOP }
                     else -> {
                         width = bounds.width()
                         height = bounds.height() -
-                            (118f * density0).toInt()
+                            (LIBRARY_BOTTOM_BAND_DP * density0)
+                                .toInt()
                         gravity = android.view.Gravity.TOP or
                             android.view.Gravity.START }
                 }
@@ -234,6 +360,20 @@ class LibraryOverlayActivity : ComponentActivity() {
                     val scope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
                         slide.animateTo(0f, tween(280)) }
+                    // v105: publish slide progress so
+                    // both backdrops fade gradually
+                    // with it (see LibraryOverlayState).
+                    LaunchedEffect(slide) {
+                        snapshotFlow { slide.value }
+                            .collect {
+                                LibraryOverlayState
+                                    .openFraction =
+                                    (1f - it)
+                                        .coerceIn(0f, 1f) } }
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            LibraryOverlayState
+                                .openFraction = 0f } }
                     fun leave(action: String) {
                         if (leaving) return
                         leaving = true
@@ -289,17 +429,63 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 else -> translationY =
                                     f * size.height
                             } }
-                        // v104: home backdrop exactly —
-                        // wallpaper + scrim gradient (or
-                        // the scheme gradient when the
-                        // wallpaper toggle is off), never
-                        // the solid sheet slab.
-                        .background(Brush.verticalGradient(
-                            if (prefs.useWallpaper) listOf(
-                                theme.scrimTop, theme.scrimMid,
-                                theme.scrimBottom)
-                            else listOf(theme.gradientTop,
-                                theme.gradientBottom)))) {
+                        // v105 (Barney: gradual
+                        // background): strong scheme
+                        // sheet gradient along the slide
+                        // axis (readable over any app,
+                        // light/dark via sheetSolid),
+                        // fading at the rail edge, plus
+                        // the scheme scrim tint over it.
+                        // Whole backdrop alpha follows
+                        // the slide fraction — drawn in
+                        // the draw phase, so no
+                        // recomposition per frame and no
+                        // second slide/ghost layer.
+                        .drawBehind {
+                            val f = libraryBackdropAlpha(
+                                1f, 1f - slide.value)
+                            val stops =
+                                libraryBackdropAlphaStops(
+                                    dockPos).map {
+                                    it.first to theme
+                                        .sheetSolid.copy(
+                                            alpha = it.second)
+                                }.toTypedArray()
+                            drawRect(
+                                brush = if (sideDock)
+                                    Brush.horizontalGradient(
+                                        colorStops = stops)
+                                else Brush.verticalGradient(
+                                    colorStops = stops),
+                                alpha = f)
+                            drawRect(
+                                brush = Brush
+                                    .verticalGradient(listOf(
+                                        theme.scrimTop.copy(
+                                            alpha = .16f),
+                                        theme.scrimMid.copy(
+                                            alpha = .06f),
+                                        theme.scrimBottom.copy(
+                                            alpha = .20f))),
+                                alpha = f)
+                            // Hairline where the sheet
+                            // meets the rail/band.
+                            val edge = when (dockPos) {
+                                "right" -> Offset(
+                                    size.width - .5f, 0f) to
+                                    Offset(size.width - .5f,
+                                        size.height)
+                                "left" -> Offset(.5f, 0f) to
+                                    Offset(.5f, size.height)
+                                else -> Offset(0f,
+                                    size.height - .5f) to
+                                    Offset(size.width,
+                                        size.height - .5f) }
+                            drawLine(theme.border,
+                                edge.first, edge.second,
+                                strokeWidth = 1.dp.toPx(),
+                                alpha = f)
+                        }) {
                       // v102: same inset box home uses —
                       // Library frame, pill, X and handle
                       // all resolve inside it.
@@ -316,14 +502,42 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 outerDockTopInsetDp(
                                     maxHeight.value)
                             else LIBRARY_FRAME_TOP_DP
+                        // v105: reserve space for the
+                        // retract handle so it overlaps
+                        // nothing (see
+                        // libraryRetractHandlePlacement).
+                        val retractInsets =
+                            libraryRetractSideInsetsDp(
+                                dockPos, I18nState.isRtl)
                         AppLibraryPage(
                             if (showHidden) hiddenApps
                             else visibleApps,
                             prefs,
                             onLongPress = { menuApp = it },
-                            bottomInsetDp = 34,
-                            startInsetDp = 0,
-                            endInsetDp = 0,
+                            bottomInsetDp =
+                                libraryRetractBottomInsetDp(
+                                    dockPos),
+                            startInsetDp = retractInsets.first,
+                            // v105: shift header
+                            // controls (and content end)
+                            // clear of the capsule
+                            // overlay window when it is
+                            // present on their side,
+                            // plus the retract handle's
+                            // own side inset.
+                            endInsetDp = retractInsets.second +
+                                libraryHeaderEndInsetDp(
+                                    dockPos,
+                                    capsulePresent =
+                                        prefs.islandOn &&
+                                        prefs.islandOverlay &&
+                                        IslandState.events
+                                            .value
+                                            .isNotEmpty() &&
+                                        !IslandState
+                                            .overlayPancaked
+                                            .value,
+                                    rtl = I18nState.isRtl),
                             topPadDp = (outerDockTopDp - 60f)
                                 .coerceAtLeast(16f),
                             // v104: no search state here —
@@ -338,17 +552,18 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 .showHiddenCategory)
                                 hiddenApps.size else 0,
                             onClose = { closeCompletely() })
-                        // v102 opposite-side handle: the
-                        // taskbar handle's pair. Visible
-                        // chip inset 8dp from the edge
-                        // (the old 5dp pill flush in the
-                        // back-gesture strip read as
-                        // clipped and the system gesture
-                        // ate it); generous touch strip
-                        // flush to the opposite edge —
-                        // bottom dock: across the top,
-                        // below the status inset. Tap or
-                        // swipe back toward the dock side
+                        // v102 retract handle: the
+                        // taskbar handle's pair. v105:
+                        // bottom dock moved from
+                        // top-centre (over the header
+                        // row + capsule) to bottom-
+                        // centre just above the dock
+                        // band, in the reserved 72dp
+                        // bottom inset; side docks
+                        // keep the opposite edge at
+                        // mid-height, in the reserved
+                        // side inset. Tap or swipe
+                        // back toward the dock side
                         // collapses to the taskbar, same
                         // direction lock / thresholds /
                         // latch as the taskbar handle.
@@ -358,14 +573,17 @@ class LibraryOverlayActivity : ComponentActivity() {
                         // gesture-exclusion rect.
                         val density = resources
                             .displayMetrics.density
-                        Box(Modifier.align(when (dockPos) {
-                                "right" ->
+                        Box(Modifier.align(when (
+                                libraryRetractHandlePlacement(
+                                    dockPos)) {
+                                "centerLeft" ->
                                     AbsoluteAlignment.CenterLeft
-                                "left" ->
+                                "centerRight" ->
                                     AbsoluteAlignment.CenterRight
-                                else -> Alignment.TopCenter })
+                                else ->
+                                    Alignment.BottomCenter })
                             .then(if (sideDock)
-                                Modifier.width(56.dp)
+                                Modifier.width(46.dp)
                                     .height(176.dp)
                                 else Modifier.width(176.dp)
                                     .height(56.dp))
@@ -442,25 +660,30 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     }
                                 }
                             }) {
-                            Box(Modifier.align(when (dockPos) {
-                                    "right" ->
+                            Box(Modifier.align(when (
+                                    libraryRetractHandlePlacement(
+                                        dockPos)) {
+                                    "centerLeft" ->
                                         AbsoluteAlignment.CenterLeft
-                                    "left" ->
+                                    "centerRight" ->
                                         AbsoluteAlignment.CenterRight
                                     else ->
-                                        Alignment.TopCenter })
+                                        Alignment.BottomCenter })
                                 // v103: floating pill
                                 // inset from the edge,
                                 // matching the taskbar
                                 // handle — not on any
                                 // frame, fully in bounds.
+                                // v105: bottom dock pill
+                                // floats 10dp above the
+                                // dock band.
                                 .padding(
                                     start = if (dockPos == "right")
                                         14.dp else 0.dp,
                                     end = if (dockPos == "left")
                                         14.dp else 0.dp,
-                                    top = if (sideDock) 0.dp
-                                        else 14.dp)
+                                    bottom = if (sideDock) 0.dp
+                                        else 10.dp)
                                 .size(if (sideDock) 28.dp
                                         else 96.dp,
                                     if (sideDock) 96.dp

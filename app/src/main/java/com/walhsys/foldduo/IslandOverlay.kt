@@ -227,22 +227,43 @@ class IslandOverlayService : Service(), LifecycleOwner,
     /** v69: minimised window/container width for the
      *  current bubble (2 icons + call timer needs more
      *  than the old fixed 132dp window or the timer
-     *  clips). Same maths as the launcher capsule. */
+     *  clips). Same maths as the launcher capsule.
+     *  v105 (Barney: 1:08:12 timer + count 2, "+2"
+     *  wrapped at the edge): pass everything the
+     *  bubble actually renders — exact badge counts,
+     *  the live timer text (hour included), the
+     *  system fontScale — and cap at the actual
+     *  surface width (miniCapsuleLayout drops the
+     *  overflow, then badges, before anything wraps;
+     *  the window grows inward from the dock edge). */
     private fun miniContainerDp(): Float {
         val events = IslandState.events.value
         val ordered = listOfNotNull(events.firstOrNull {
                 it.key == IslandState.selectedKey.value }) +
             events.filter { it.key !=
                 IslandState.selectedKey.value }
-        val shownPkgs = miniCapsuleApps(
-            ordered.map { it.pkg }).take(2).map { it.first }
-        val shown = shownPkgs.map { pkg ->
+        val appCounts = miniCapsuleApps(
+            ordered.map { it.pkg })
+        val shown = appCounts.take(2).map { (pkg, _) ->
             ordered.first { it.pkg == pkg } }
         return miniCapsuleContainerForApps(
             ordered.map { it.pkg },
             shown.any { it.isCall },
-            shown.any { it.isMedia })
+            shown.any { it.isMedia },
+            badgeCounts = miniShownBadgeCounts(
+                shown, appCounts),
+            timerText = shown.firstOrNull { it.isCall }
+                ?.let { capsuleMiniTimerText(
+                    it.callElapsedMs()) },
+            fontScale = resources.configuration.fontScale,
+            screenWidthDp = actualSurfaceDp().first)
     }
+
+    /** Window width for the minimised container:
+     *  ceil, never truncate — toInt() shaved up to
+     *  1dp off a container sized to fit exactly. */
+    private fun miniWindowWidthPx(): Int =
+        dp(kotlin.math.ceil(miniContainerDp()).toInt())
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -256,7 +277,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  inner portrait) places the capsule in the exact
      *  right-dock location, so only a LEFT side dock
      *  mirrors it. */
-    private fun islandLeft(prefs: Prefs): Boolean {
+    /** v105: effective dock position for this surface
+     *  ("left"/"right"/"bottom") — SideIsland's
+     *  expanded-bubble dock clearance
+     *  (capsuleExpandedGeometry) needs the same
+     *  reading islandLeft uses, so the expanded card
+     *  clears the dock rail identically home and
+     *  over apps. */
+    private fun capsuleDockPosition(prefs: Prefs): String {
         val config = resources.configuration
         val inner = config.smallestScreenWidthDp >= 600
         // v47: same book-posture reading as the launcher
@@ -277,10 +305,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
             multiWindow = false,
             rotation = rotation,
             configLandscape = surfaceWDp > surfaceHDp)
-        val dockPosition = effectiveDockPosition(
+        return effectiveDockPosition(
             prefs.dockPosition, inner, landscape)
-        return dockPosition == "left"
     }
+
+    private fun islandLeft(prefs: Prefs): Boolean =
+        capsuleDockPosition(prefs) == "left"
 
     /** v102: the ACTUAL current display/window size
      *  in dp, from WindowManager.currentWindowMetrics
@@ -472,7 +502,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // tap lands here, not in the
                             // app; reply typing exempt;
                             // minimise() gives the bubble
-                            // 3s, then pancake (v104).
+                            // 3s, then pancake over apps
+                            // (v104; on home it stays, v105).
+                            // v105 two bubbles: this catcher
+                            // is behind both, so a tap in
+                            // the gap also retracts.
                             if (IslandState.mode.value ==
                                     CapsuleMode.Expanded &&
                                 !IslandState.replyEditing.value)
@@ -542,7 +576,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                         if (overlayPhase == 1 &&
                                                             IslandState.mode.value !=
                                                                 CapsuleMode.Expanded) {
-                                                            params.width = dp(miniContainerDp().toInt())
+                                                            params.width = miniWindowWidthPx()
                                                             params.height = dp(60)
                                                             // v96: back
                                                             // to the
@@ -678,7 +712,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             expanded -> params.width
             phase == 0 -> 1
             phase == 2 -> dp(24)
-            else -> dp(miniContainerDp().toInt()) }
+            else -> miniWindowWidthPx() }
         val wantH = when {
             expanded -> params.height
             phase == 0 -> 1
@@ -793,6 +827,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
             IslandState.overlayPancaked.value = false
             // v39: do NOT keep extending the window while on
             // the launcher (that made it linger over apps).
+            // v105: returning to HOME PROPER cancels any
+            // live-activity deadline armed over another
+            // app — the minimised bubble stays there,
+            // it must not auto-pancake seconds after
+            // arriving home (Barney). Library/search
+            // keep their pancake rules untouched.
+            if (capsuleOnHomeProper(true,
+                    IslandState.libraryForeground.value,
+                    IslandState.searchForeground.value))
+                IslandState.launcherLiveShowUntilMs.value = 0L
         }
         // v104: leaving the launcher pancakes an
         // ongoing call immediately, like media (v44);
@@ -929,7 +973,11 @@ fun CapsulePancakeTransition(pancaked: Boolean,
             tween(300, easing = FastOutSlowInEasing))
     }
     val p = progress.value
-    val widthDp = if (expanded) 380f
+    // v105: expanded width must fit dock-rail margin
+    // (92) + card max (340) or the dock-clear card
+    // gets squeezed by this box (was 380).
+    val widthDp = if (expanded)
+        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
         else miniWidthDp + (26f - miniWidthDp) * p
     Box(Modifier.width(widthDp.dp)
             .then(if (expanded) Modifier

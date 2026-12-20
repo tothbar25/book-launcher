@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.database.ContentObserver
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,6 +144,167 @@ fun effectiveDockPosition(context: Context,
     return effectiveDockPosition(chosen, inner, landscape)
 }
 
+/** v105 ROOT CAUSE (Barney video: Library X and
+ *  retract handle dead): the shown taskbar is a
+ *  MATCH_PARENT TYPE_APPLICATION_OVERLAY window.
+ *  Overlay windows sit ABOVE application windows,
+ *  so while the Library activity was open beside
+ *  it, this full-screen touchable window — root
+ *  tap detector included — ate every tap meant
+ *  for the Library X/handle/tiles underneath.
+ *  FLAG_NOT_TOUCH_MODAL only passes touches
+ *  OUTSIDE the window, and there was no outside.
+ *  Fix: while the Library is open the shown
+ *  window shrinks to exactly the rail/band the
+ *  Library window excludes (dock stays live
+ *  beside it, everything else reaches the
+ *  Library). The submenu needs the full surface,
+ *  so an open menu expands it again (modal while
+ *  open; tap outside just closes the menu).
+ *  Slide-out keeps whichever geometry it had —
+ *  restoring full-screen first would squash and
+ *  cover the app during the slide. Pure, tested. */
+fun taskbarShownRailOnly(shown: Boolean,
+                         libraryOpen: Boolean,
+                         menuOpen: Boolean,
+                         wasRailOnly: Boolean,
+                         windowShown: Boolean): Boolean =
+    when {
+        menuOpen -> false
+        shown && libraryOpen -> true
+        !shown && windowShown -> wasRailOnly
+        else -> false }
+
+/** v105: trigger strip touchable only when it can
+ *  summon. While the bar alone is shown it stays
+ *  touchable (alpha 0) so the summon swipe can
+ *  continue into the Library (v104); once the
+ *  Library is open that gesture has fired and the
+ *  strip must go non-touchable — it is an overlay
+ *  above the Library activity at the dock edge.
+ *  Launcher/keyboard zero it as before. Pure. */
+fun taskbarTriggerTouchable(hidden: Boolean,
+                            libraryOpen: Boolean): Boolean =
+    !hidden && !libraryOpen
+
+/** v105 (Barney: gradual background, taskbar
+ *  alone unchanged): rail backdrop alpha stops,
+ *  gradient start -> end. Painted only behind
+ *  the dock rail/band and multiplied by the
+ *  Library open fraction, so the summoned
+ *  taskbar alone is still the exact dock copy
+ *  with no extra background; the rail sheet
+ *  fades in as the Library slides in and out
+ *  as it leaves. Strongest at the dock edge,
+ *  fading toward the Library sheet. Pure. */
+fun taskbarRailBackdropStops(
+        dockPosition: String): List<Pair<Float, Float>> =
+    when (dockPosition) {
+        // Horizontal, start = inner edge.
+        "right" -> listOf(0f to .62f, .5f to .80f,
+            1f to .88f)
+        // Horizontal, start = dock edge.
+        "left" -> listOf(0f to .88f, .5f to .80f,
+            1f to .62f)
+        // Vertical, start = top (inner) edge.
+        else -> listOf(0f to .62f, .5f to .80f,
+            1f to .88f)
+    }
+
+/** v105 (Barney video, outer portrait bottom
+ *  dock: continuous swipe opens the Library when
+ *  he only wants the taskbar, and fights him):
+ *  v104's Library stage fired at 72dp of travel —
+ *  inside a normal taskbar-only swipe, which
+ *  easily travels that far before stopping. The
+ *  Library stage now needs BOTH much longer
+ *  travel (well past the dock rail/band: side
+ *  rail is 92dp, bottom band 118dp) AND a
+ *  deliberate pace: either the gesture has been
+ *  at/after the taskbar stage for a hold
+ *  (~300ms) without still flicking fast, or it
+ *  travels a further 72dp (a very long swipe is
+ *  deliberate however fast). A taskbar-only
+ *  swipe stops at the bar; a deliberate
+ *  continued swipe — slow, or long, or held at
+ *  length then nudged — still opens the Library
+ *  in the same gesture. Tap summon and the
+ *  taskbar's own Library handle are unchanged.
+ *  Pure, tested. (taskbarSwipeStage in HomeData
+ *  still reports stage 2 from 72dp; this gates
+ *  acting on it.) */
+const val TASKBAR_LIBRARY_SWIPE_SIDE_MIN_DP = 152f
+const val TASKBAR_LIBRARY_SWIPE_BOTTOM_MIN_DP = 168f
+const val TASKBAR_LIBRARY_SWIPE_HOLD_MS = 300L
+const val TASKBAR_LIBRARY_SWIPE_FAST_DP_PER_SEC = 1100f
+const val TASKBAR_LIBRARY_SWIPE_LONG_EXTRA_DP = 72f
+
+fun taskbarLibrarySwipeArmed(dockPosition: String,
+                             inwardDp: Float,
+                             msSinceSummon: Long,
+                             velocityDpPerSec: Float): Boolean {
+    val minDp = if (dockPosition == "bottom")
+        TASKBAR_LIBRARY_SWIPE_BOTTOM_MIN_DP
+        else TASKBAR_LIBRARY_SWIPE_SIDE_MIN_DP
+    if (inwardDp < minDp) return false
+    if (inwardDp >= minDp +
+            TASKBAR_LIBRARY_SWIPE_LONG_EXTRA_DP)
+        return true
+    return msSinceSummon >=
+        TASKBAR_LIBRARY_SWIPE_HOLD_MS &&
+        velocityDpPerSec <=
+            TASKBAR_LIBRARY_SWIPE_FAST_DP_PER_SEC
+}
+
+/** v105 (Barney: Back does not retract the
+ *  taskbar): the shown window was
+ *  FLAG_NOT_FOCUSABLE, so Back (button or
+ *  gesture) went to the app underneath and
+ *  navigated it / did nothing visible. While
+ *  the bar alone is shown it is already modal
+ *  for touch (full-screen, tap-outside hides),
+ *  so it now also takes key focus — but with
+ *  FLAG_ALT_FOCUSABLE_IM set while focusable,
+ *  which per Android docs requests NOT to be
+ *  the IME target even though focusable (the
+ *  inverse of the v91 probe bug: ALT with
+ *  NOT_FOCUSABLE asked TO be the IME target).
+ *  No window of ours becomes an IME target, the
+ *  bar still never summons over the keyboard,
+ *  and focus returns to the app the moment the
+ *  bar hides. While the Library is open the
+ *  shown window goes back to NOT_FOCUSABLE so
+ *  the Library activity owns Back (Back ->
+ *  taskbar, existing); a submenu over either
+ *  takes focus so Back closes it first. Pure. */
+fun taskbarShownFocusable(shown: Boolean,
+                          libraryOpen: Boolean,
+                          menuOpen: Boolean): Boolean =
+    shown && (!libraryOpen || menuOpen)
+
+/** v105: what Back does while the taskbar is
+ *  up. "menu" = close submenu only, "hide" =
+ *  retract the bar (consume Back, app does not
+ *  navigate), "none" = not ours (Library open:
+ *  its BackHandler returns to the taskbar).
+ *  Pure, tested. */
+fun taskbarBackAction(shown: Boolean,
+                      libraryOpen: Boolean,
+                      menuOpen: Boolean): String = when {
+    !shown -> "none"
+    menuOpen -> "menu"
+    libraryOpen -> "none"
+    else -> "hide" }
+
+/** v105: button Back can arrive as both a
+ *  KEYCODE_BACK and an OnBackInvoked callback
+ *  on some builds; one physical press must act
+ *  once (else menu-close would also hide).
+ *  Pure. */
+fun taskbarBackDebounced(lastHandledMs: Long,
+                         nowMs: Long): Boolean =
+    lastHandledMs > 0L && nowMs - lastHandledMs < 250L
+
 class TaskbarOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -165,6 +328,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     // no auto-hide, tap-outside does not hide, the
     // handle becomes the return handle's pair.
     private var libraryOpen by mutableStateOf(false)
+    // v105: shown window currently rail/band-sized
+    // (Library alongside); composition reads it for
+    // bottom-band frame padding.
+    private var shownRailOnly by mutableStateOf(false)
+    // v105: Back handling for the shown bar (see
+    // taskbarShownFocusable). Callback stored as
+    // Any: OnBackInvokedCallback is API 33+ and
+    // minSdk is 31, so it is only ever touched
+    // inside SDK-guarded blocks.
+    private var lastBackHandledMs = 0L
     // v77: window stays full-size while the bar
     // slides back toward its edge, then shrinks.
     private var windowShown by mutableStateOf(false)
@@ -258,6 +431,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // resume auto-hide (summon if it hid).
             "summon" -> handler.postDelayed({
                 libraryOpen = false
+                // v105: restore full-screen shown
+                // window + trigger touchability now
+                // the Library is gone.
+                layoutWindow()
                 if (shown) restartAutoHide()
                 else updateShown(true) }, 150)
             // v103: X / app launch from the Library
@@ -429,8 +606,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // is cleared with the window — no orphan.
             menuApp = null; dragHint = null
             windowShown = false
+            shownRailOnly = false
             clearShownExclusion()
-            shownRoot?.let {
+                shownRoot?.let {
                 try { wm.removeView(it) } catch (e: Exception) { } }
             shownRoot = null
             layoutWindow()
@@ -457,11 +635,33 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             handler.postDelayed(autoHide, 5000)
     }
 
+    /** v105: Back while the bar is up (button
+     *  KEYCODE_BACK via the shown root key listener,
+     *  gesture/predictive via OnBackInvoked).
+     *  Consumes the press when it acts, so the
+     *  app underneath never navigates. */
+    private fun handleTaskbarBack(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (taskbarBackDebounced(lastBackHandledMs, now))
+            return true
+        return when (taskbarBackAction(shown, libraryOpen,
+                menuApp != null)) {
+            "menu" -> {
+                lastBackHandledMs = now
+                menuApp = null; dragHint = null
+                layoutWindow(); restartAutoHide(); true }
+            "hide" -> {
+                lastBackHandledMs = now
+                updateShown(false); true }
+            else -> false }
+    }
+
     private fun closeImmediately() {
         handler.removeCallbacks(autoHide)
         handler.removeCallbacks(removeShownWindow)
         shown = false
         windowShown = false
+        shownRailOnly = false
         menuApp = null
         dragHint = null
         clearShownExclusion()
@@ -563,13 +763,80 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             DeviceForm.isGenuineFoldable(this), inner)
     }
 
+    /** v105: shown-window geometry (see
+     *  taskbarShownRailOnly). Rail/band size and
+     *  physical gravity match the exclusion the
+     *  Library window leaves, so the dock lands on
+     *  the same pixels in either geometry. Only
+     *  updates the window when something changed. */
+    private fun layoutShownWindow(dockPos: String) {
+        val view = shownRoot ?: return
+        val params = view.layoutParams
+            as? WindowManager.LayoutParams ?: return
+        val railOnly = taskbarShownRailOnly(shown,
+            libraryOpen, menuApp != null, shownRailOnly,
+            windowShown)
+        if (railOnly != shownRailOnly)
+            shownRailOnly = railOnly
+        val match = WindowManager.LayoutParams.MATCH_PARENT
+        val (w, h, grav) = when {
+            !railOnly -> Triple(match, match,
+                Gravity.TOP or Gravity.LEFT)
+            dockPos == "right" -> Triple(
+                dp(SIDE_RAIL_WIDTH_DP.toInt()), match,
+                Gravity.TOP or Gravity.RIGHT)
+            dockPos == "left" -> Triple(
+                dp(SIDE_RAIL_WIDTH_DP.toInt()), match,
+                Gravity.TOP or Gravity.LEFT)
+            else -> Triple(match,
+                dp(LIBRARY_BOTTOM_BAND_DP),
+                Gravity.BOTTOM or Gravity.LEFT) }
+        // v105: key focus for Back (see
+        // taskbarShownFocusable). Focusable +
+        // FLAG_ALT_FOCUSABLE_IM = focusable but
+        // explicitly NOT the IME target, so the
+        // app keeps its keyboard/insets (v91).
+        // Library open (no submenu): back to
+        // NOT_FOCUSABLE, ALT cleared with it —
+        // ALT + NOT_FOCUSABLE would ask TO be
+        // the IME target. Slide-out (shown=false)
+        // also drops focus at once, so Back
+        // reaches the app again during the slide.
+        val focusable = taskbarShownFocusable(shown,
+            libraryOpen, menuApp != null)
+        var flags = params.flags
+        flags = if (focusable)
+            (flags and WindowManager.LayoutParams
+                .FLAG_NOT_FOCUSABLE.inv()) or
+                WindowManager.LayoutParams
+                    .FLAG_ALT_FOCUSABLE_IM
+            else (flags or WindowManager.LayoutParams
+                .FLAG_NOT_FOCUSABLE) and
+                WindowManager.LayoutParams
+                    .FLAG_ALT_FOCUSABLE_IM.inv()
+        if (params.width != w || params.height != h ||
+            params.gravity != grav || params.x != 0 ||
+            params.y != 0 || params.flags != flags) {
+            params.width = w; params.height = h
+            params.gravity = grav
+            params.x = 0; params.y = 0
+            params.flags = flags
+            try { wm.updateViewLayout(view, params) }
+            catch (e: Exception) { }
+        }
+        if (focusable) view.post {
+            try { view.requestFocus() }
+            catch (e: Exception) { } }
+    }
+
     private fun layoutWindow() {
-        val view = triggerRoot ?: return
-        val params = view.layoutParams as? WindowManager.LayoutParams
-            ?: return
         refreshSurface()
         val prefs = PrefsStore.get(this)
         val dockPos = effectiveDockPos(prefs)
+        layoutShownWindow(dockPos)
+        val view = triggerRoot ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams
+            ?: return
         val side = dockPos != "bottom"
         val onLauncher = IslandState.launcherForeground.value ||
             !allowedOnThisScreen()
@@ -604,7 +871,12 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // there; only the in-flight gesture that
             // started on the trigger keeps reporting
             // to it. Launcher/keyboard still zero it.
-            if (triggerHidden)
+            // v105: non-touchable while the Library
+            // is open too (overlay strip above the
+            // Library activity); shown-alone stays
+            // touchable for the continuous swipe.
+            if (!taskbarTriggerTouchable(triggerHidden,
+                    libraryOpen))
                 params.flags = params.flags or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else params.flags = params.flags and
@@ -722,6 +994,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         libraryOpen = true
         handler.removeCallbacks(autoHide)
         menuApp = null
+        // v105: shrink the shown window to the rail
+        // and kill the trigger strip BEFORE the
+        // Library activity appears, so no overlay
+        // window sits over its X/handle/tiles.
+        layoutWindow()
         try {
             startActivity(Intent(this,
                 LibraryOverlayActivity::class.java)
@@ -748,7 +1025,28 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
 
     private fun buildWindow(shownWindow: Boolean) {
         val prefs = PrefsStore.get(this)
+        // v105: shown window root consumes Back
+        // while focusable; trigger stays plain
+        // (never focusable, never eats Back).
         val view = ComposeView(this).apply {
+            if (shownWindow) {
+                isFocusable = true
+                isFocusableInTouchMode = true
+                // v105: Back consumed while focusable
+                // (ComposeView is final, so a key
+                // listener on the root; predictive
+                // back still delivers KEYCODE_BACK
+                // to a focused overlay window).
+                setOnKeyListener { _, keyCode, event ->
+                    if (keyCode ==
+                            android.view.KeyEvent.KEYCODE_BACK) {
+                        if (event.action ==
+                                android.view.KeyEvent.ACTION_DOWN &&
+                                event.repeatCount == 0)
+                            handleTaskbarBack()
+                        true
+                    } else false }
+            }
             setViewCompositionStrategy(
                 ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setViewTreeLifecycleOwner(this@TaskbarOverlayService)
@@ -785,6 +1083,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                         val dockPos = effectiveDockPosition(
                             prefs.dockPosition,
                             innerScreen, innerLandscape)
+                        // v105: submenu open/close while
+                        // the Library is alongside
+                        // expands/shrinks the shown
+                        // window (see layoutShownWindow).
+                        LaunchedEffect(menuApp, libraryOpen,
+                            shown) {
+                            if (shownWindow) layoutWindow() }
                         LaunchedEffect(onLauncher, shown,
                             dockPos, imeVisible) {
                             if ((onLauncher || imeVisible) &&
@@ -830,10 +1135,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 .pointerInput(gestureNav, dockPos) {
                                     var dx = 0f; var dy = 0f
                                     var stage = 0
+                                    // v105: Library-stage
+                                    // gate state (see
+                                    // taskbarLibrarySwipeArmed).
+                                    var summonAtMs = 0L
+                                    val samples =
+                                        mutableListOf<Pair<Long, Float>>()
                                     detectDragGestures(
                                         onDragStart = {
                                             dx = 0f; dy = 0f
-                                            stage = 0 },
+                                            stage = 0
+                                            summonAtMs = 0L
+                                            samples.clear() },
                                         onDrag = { change, drag ->
                                             dx += drag.x; dy += drag.y
                                             change.consume()
@@ -843,6 +1156,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             // rail and the
                                             // Library opens
                                             // straight away.
+                                            // v105: but only
+                                            // when deliberate
+                                            // (long travel +
+                                            // hold/pace, or
+                                            // very long) — a
+                                            // taskbar-only
+                                            // swipe now
+                                            // reliably stops
+                                            // at the bar, on
+                                            // side and bottom
+                                            // docks alike.
                                             val density = resources
                                                 .displayMetrics.density
                                             val inwardDp = when (dockPos) {
@@ -852,9 +1176,43 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             val crossDp = kotlin.math.abs(
                                                 if (dockPos == "bottom")
                                                     dx else dy) / density
-                                            val next = taskbarSwipeStage(
+                                            val nowMs =
+                                                change.uptimeMillis
+                                            if (summonAtMs == 0L &&
+                                                    inwardDp > 0f)
+                                                summonAtMs = nowMs
+                                            samples.add(nowMs to inwardDp)
+                                            while (samples.size > 1 &&
+                                                    nowMs - samples
+                                                        .first().first >
+                                                        120L)
+                                                samples.removeAt(0)
+                                            val velocity = if (
+                                                    samples.size > 1 &&
+                                                    nowMs > samples
+                                                        .first().first)
+                                                kotlin.math.abs(
+                                                    inwardDp - samples
+                                                        .first().second) *
+                                                    1000f / (nowMs -
+                                                        samples.first()
+                                                            .first)
+                                                else 0f
+                                            val raw = taskbarSwipeStage(
                                                 dockPos, gestureNav,
                                                 inwardDp, crossDp)
+                                            val next = when {
+                                                raw >= 2 &&
+                                                    taskbarLibrarySwipeArmed(
+                                                        dockPos,
+                                                        inwardDp,
+                                                        if (summonAtMs ==
+                                                                0L) 0L
+                                                            else nowMs -
+                                                                summonAtMs,
+                                                        velocity) -> 2
+                                                raw >= 1 -> 1
+                                                else -> 0 }
                                             if (next > stage) {
                                                 stage = next
                                                 if (next >= 1 && !shown)
@@ -1553,14 +1911,79 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 .pointerInput(dockPos, libraryOpen) {
                                     // Tap outside dock hides
                                     // (never while the
-                                    // Library is alongside).
+                                    // Library is alongside;
+                                    // v105: with the submenu
+                                    // expanded over the
+                                    // Library it only closes
+                                    // the menu, shrinking
+                                    // back to the rail).
                                     detectTapGestures {
+                                        val hadMenu =
+                                            menuApp != null
                                         menuApp = null
-                                        if (!libraryOpen)
+                                        if (!libraryOpen &&
+                                            !hadMenu)
                                             updateShown(false) }
                                 }) {
+                              // v105 gradual rail backdrop:
+                              // only as part of the
+                              // Library-open state, alpha =
+                              // Library open fraction
+                              // (layer-phase read, no
+                              // recomposition per frame).
+                              // Taskbar alone: fraction 0,
+                              // exact dock copy, no bg.
+                              Box(Modifier
+                                .align(when (dockPos) {
+                                    "left" ->
+                                        Alignment.CenterStart
+                                    "right" ->
+                                        Alignment.CenterEnd
+                                    else ->
+                                        Alignment.BottomCenter })
+                                .then(if (sideDock)
+                                    Modifier.width(
+                                        SIDE_RAIL_WIDTH_DP.dp)
+                                        .fillMaxHeight()
+                                else Modifier.fillMaxWidth()
+                                    .height(
+                                        LIBRARY_BOTTOM_BAND_DP
+                                            .dp))
+                                .graphicsLayer {
+                                    alpha = LibraryOverlayState
+                                        .openFraction }
+                                .background(
+                                    (if (sideDock) Brush
+                                        .horizontalGradient(
+                                            colorStops =
+                                            taskbarRailBackdropStops(
+                                                dockPos).map {
+                                                it.first to theme
+                                                    .sheetSolid
+                                                    .copy(alpha =
+                                                        it.second)
+                                            }.toTypedArray())
+                                    else Brush.verticalGradient(
+                                        colorStops =
+                                        taskbarRailBackdropStops(
+                                            dockPos).map {
+                                            it.first to theme
+                                                .sheetSolid.copy(
+                                                    alpha =
+                                                        it.second)
+                                        }.toTypedArray()))))
                               Box(Modifier.fillMaxSize()
-                                .padding(top = frameInsets.first.dp,
+                                // v105: bottom rail-only
+                                // window is anchored to the
+                                // physical bottom (118dp
+                                // band) — the status-frame
+                                // top pad no longer applies
+                                // inside it; bottom pad
+                                // keeps the dock on its
+                                // exact pixels.
+                                .padding(top = if (shownRailOnly &&
+                                        !sideDock) 0.dp
+                                    else frameInsets.first.dp,
                                     bottom = frameInsets.second.dp)) {
                                 if (sideDock) {
                                     // Exact 92dp rail on the
@@ -1860,6 +2283,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // pixels instead of one nav-bar higher.
         if (Build.VERSION.SDK_INT >= 30)
             params.fitInsetsTypes = 0
+        // v105: rail <-> full-screen shown-window
+        // resize (Library open/return, submenu) must
+        // not frame-animate as a surface squash
+        // (the v98 fault in miniature).
+        params.windowAnimations = 0
         if (shownWindow) shownRoot = view else triggerRoot = view
         try { wm.addView(view, params) } catch (e: Exception) { }
         if (!shownWindow) layoutWindow()

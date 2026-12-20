@@ -5,6 +5,32 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.105.0 (111)
+- Expanded capsule: live actions and normal
+  notifications in two separate bubbles (live top,
+  normal bottom), each own card/dots/X/swipe group.
+- Capsule numbers: +N back to exact pre-v104
+  centred rendering, timer aligned to it; minimised
+  capsule widens for hour timer/counts, +N never
+  wraps (width counted badges + h:mm:ss).
+- Home proper never auto-pancakes: expanded idle
+  and ongoing call stay minimised bubble at home;
+  pancake 3s over apps/Library, swipe-out, ringing
+  full. Expanded bubbles clear dock rail/X.
+- Library overlay readable: strong scheme sheet
+  gradient fading in gradually with slide (taskbar
+  alone exact dock copy, no extra bg); rail backdrop
+  fades in sync only while Library opens.
+- Dead Library X/handle root cause: full-screen
+  overlay taskbar window above Library activity ate
+  taps; shown window shrinks to rail/band while
+  Library open, trigger non-touchable then.
+- Library swipe-forward less sensitive (deliberate
+  continued swipe), Back hides taskbar, retract
+  handle relocated clear of header/capsule.
+- Suggested widget bottom-row labels fit outer
+  portrait and all sizes/orientations.
+
 ## 0.104.0 (110)
 - Library overlay design matches home: wallpaper +
   theme scrim (or scheme gradient), no solid sheet

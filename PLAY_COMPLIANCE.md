@@ -750,3 +750,12 @@ behaviour only. Privacy policy unchanged.
 Direct-update gate: same package, versionCode 110 >
 v103 109, pinned keystore, cert identical to v103
 (verified before delivery).
+
+## v105 (0.105.0, versionCode 111)
+No new permission/endpoint/SDK/data. Capsule bubbles,
+Library overlay backdrop/window geometry, back-key
+handling, swipe thresholds and Suggested label sizing
+are on-device behaviour only. Privacy policy unchanged.
+Direct-update gate: same package, versionCode 111 >
+v104 110, pinned keystore, cert identical to v104
+(verified before delivery).

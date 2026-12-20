@@ -20,10 +20,28 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 
 data class IslandEvent(
@@ -456,8 +474,9 @@ fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
  *  capsule minimal instead of going back to pancake in
  *  3s on overlay" — supersedes v69's never-pancake):
  *  only a RINGING call stays full. An ongoing call
- *  follows the normal live-activity rule everywhere,
- *  home and overlay alike: minimised bubble (icon +
+ *  follows the normal live-activity rule over apps
+ *  and on Library/search (v105: on home proper the
+ *  bubble simply stays): minimised bubble (icon +
  *  live mm:ss) for 3s, then edge pancake; tap the
  *  pancake for the bubble again, tap that to extend
  *  (timer in both), idle 3s pancakes again; swipe-out
@@ -904,14 +923,88 @@ fun miniCapsuleApps(pkgs: List<String>):
     return counts.entries.map { it.key to it.value }
 }
 
+/** v105 (Barney outer screenshot: timer 1:08:12,
+ *  red icon count 2, "+2" wrapped onto two lines at
+ *  the edge): the width estimate counted NEITHER
+ *  the per-app count badge (~9dp rendered) NOR an
+ *  hour-long timer (allowance assumed mm:ss), so
+ *  the container came up ~8dp short of the actual
+ *  bubble and the last item (+N, at the dock edge)
+ *  was squeezed into wrapping. The estimate now
+ *  counts everything SharedMiniBubble renders —
+ *  badge counts, the actual timer text (h:mm:ss
+ *  included), overflow digits — at a generous
+ *  per-character allowance (11sp SemiBold digits
+ *  render ~6.1dp, colons ~3.1dp) scaled by
+ *  fontScale, so the container always fits the
+ *  bubble and the bubble grows inward from its
+ *  dock-edge anchor instead of wrapping. Defaults
+ *  keep the old callers safe: no timer text passed
+ *  assumes h:mm:ss, and miniCapsuleContainerForApps
+ *  derives badge counts from the package list.
+ *  Pure, tested. */
+const val CAPSULE_MINI_CHAR_DP = 7f
+const val CAPSULE_MINI_COLON_DP = 4f
+
+/** Rendered-width allowance for minimised-bubble
+ *  text ("+12", "1:08:12", a count badge). */
+fun miniTextWidthDp(text: String,
+                    fontScale: Float = 1f): Float =
+    text.sumOf { if (it == ':')
+        CAPSULE_MINI_COLON_DP.toDouble()
+        else CAPSULE_MINI_CHAR_DP.toDouble() }
+        .toFloat() * fontScale.coerceAtLeast(0.5f)
+
+/** Call timer text as SharedMiniBubble shows it
+ *  (m:ss, h:mm:ss past an hour). Pure. */
+fun capsuleMiniTimerText(elapsedMs: Long): String {
+    val totalSec = (elapsedMs / 1000).coerceAtLeast(0)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val sec = totalSec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec)
+        else "%d:%02d".format(m, sec)
+}
+
+/** Badge counts for the two shown apps, same rule
+ *  SharedMiniBubble renders by: a count only when
+ *  the app has >1 notification and is not the
+ *  call/media item (those show timer/glyph). */
+fun miniShownBadgeCounts(shown: List<IslandEvent>,
+        appCounts: List<Pair<String, Int>>): List<Int> =
+    shown.map { ev ->
+        val n = appCounts.firstOrNull {
+            it.first == ev.pkg }?.second ?: 1
+        if (n > 1 && !ev.isCall && !ev.isMedia) n else 1
+    }
+
 fun miniBubbleWidthDp(shownCount: Int, total: Int,
-                      hasCall: Boolean, hasMedia: Boolean): Float {
+                      hasCall: Boolean, hasMedia: Boolean,
+                      badgeCounts: List<Int> = emptyList(),
+                      timerText: String? = null,
+                      fontScale: Float = 1f,
+                      showOverflow: Boolean = true,
+                      showBadges: Boolean = true): Float {
+    val overflow = showOverflow && total > 2
     var w = 20f + shownCount * 26f // padding + icon+pad
-    val items = shownCount + if (total > 2) 1 else 0
+    val items = shownCount + if (overflow) 1 else 0
     if (items > 1) w += 7f * (items - 1) // spacing
-    if (total > 2) w += 14f // "+N" overflow text ~14dp at 11sp
-    if (hasCall) w += 42f // spacer + mm:ss timer
-    else if (hasMedia) w += 16f // spacer + play/pause glyph
+    if (overflow) w += miniTextWidthDp(
+        "+${total - 2}", fontScale)
+    if (showBadges) badgeCounts.take(shownCount)
+        .filter { it > 1 }.forEach {
+            w += 3f + miniTextWidthDp(
+                it.toString(), fontScale) }
+    if (hasCall) w += 4f + maxOf(
+        // Floor keeps the settled mm:ss width; an
+        // hour timer (passed, or assumed when the
+        // caller passes no text) widens past it.
+        38f * fontScale.coerceAtLeast(0.5f),
+        miniTextWidthDp(timerText ?: "0:00:00",
+            fontScale))
+    // Independent: call timer on one shown item and
+    // media glyph on the other both take width.
+    if (hasMedia) w += 16f // spacer + play/pause glyph
     return w
 }
 
@@ -932,22 +1025,37 @@ fun miniBubbleWidthDp(shownCount: Int, total: Int,
  *  exact current edge-anchored position. Pure. */
 fun miniBubbleCentreOffsetDp(shownCount: Int,
         total: Int, hasCall: Boolean,
-        hasMedia: Boolean): Float {
+        hasMedia: Boolean,
+        badgeCounts: List<Int> = emptyList(),
+        timerText: String? = null,
+        fontScale: Float = 1f): Float {
     val w = miniBubbleWidthDp(shownCount, total,
-        hasCall, hasMedia)
+        hasCall, hasMedia, badgeCounts, timerText,
+        fontScale)
     return if (w < DOCK_SURFACE_WIDTH_DP) 0f
         else (w - DOCK_SURFACE_WIDTH_DP) / 2f
 }
 
 fun miniCapsuleIsWide(shownCount: Int, total: Int,
                       hasCall: Boolean,
-                      hasMedia: Boolean): Boolean =
+                      hasMedia: Boolean,
+                      badgeCounts: List<Int> = emptyList(),
+                      timerText: String? = null,
+                      fontScale: Float = 1f): Boolean =
     miniBubbleWidthDp(shownCount, total, hasCall,
-        hasMedia) >= DOCK_SURFACE_WIDTH_DP
+        hasMedia, badgeCounts, timerText,
+        fontScale) >= DOCK_SURFACE_WIDTH_DP
 
 fun miniCapsuleContainerWidthDp(shownCount: Int, total: Int,
                                 hasCall: Boolean,
-                                hasMedia: Boolean): Float =
+                                hasMedia: Boolean,
+                                badgeCounts: List<Int> =
+                                    emptyList(),
+                                timerText: String? = null,
+                                fontScale: Float = 1f,
+                                showOverflow: Boolean = true,
+                                showBadges: Boolean = true):
+        Float =
     // v84: never narrower than the 92dp rail — a
     // narrow bubble centres in the full rail with
     // its proper inset, never clipped at the edge
@@ -955,7 +1063,9 @@ fun miniCapsuleContainerWidthDp(shownCount: Int, total: Int,
     // screen when container maths shrank/mismatched).
     maxOf(CAPSULE_RAIL_WIDTH_DP,
         CAPSULE_RAIL_WIDTH_DP + 2f * miniBubbleEdgeShiftDp(
-            shownCount, total, hasCall, hasMedia))
+            shownCount, total, hasCall, hasMedia,
+            badgeCounts, timerText, fontScale,
+            showOverflow, showBadges))
 
 /** v84 ROOT CAUSE (narrow capsule clipped at edge):
  *  outer/overlay container maths used raw events
@@ -968,11 +1078,66 @@ fun miniCapsuleContainerWidthDp(shownCount: Int, total: Int,
  *  app count. Pure. */
 fun miniCapsuleContainerForApps(orderedPkgs: List<String>,
                                 shownHasCall: Boolean,
-                                shownHasMedia: Boolean): Float {
+                                shownHasMedia: Boolean,
+                                badgeCounts: List<Int>? = null,
+                                timerText: String? = null,
+                                fontScale: Float = 1f,
+                                screenWidthDp: Int = 0): Float {
     val apps = miniCapsuleApps(orderedPkgs)
-    return miniCapsuleContainerWidthDp(
+    // v105: badge counts derived from the package
+    // list when the caller does not pass the exact
+    // shown-item counts — an uncounted badge was
+    // half the "+2 wraps" bug. (Derived counts may
+    // over-count a call/media app's badge, which
+    // only adds slack; exact counts come from
+    // miniShownBadgeCounts.)
+    val badges = badgeCounts ?: apps.take(2).map {
+        it.second }
+    return miniCapsuleLayout(
         minOf(2, apps.size), apps.size,
-        shownHasCall, shownHasMedia)
+        shownHasCall, shownHasMedia, badges,
+        timerText, fontScale, screenWidthDp)
+        .containerWidthDp
+}
+
+/** v105 narrow-screen plan: the container grows
+ *  inward from the dock-edge anchor to fit the
+ *  whole bubble, capped so it never crosses the
+ *  screen. If the full bubble cannot fit the cap,
+ *  the overflow "+N" is dropped first, then the
+ *  count badges — icons and the call timer are
+ *  never dropped and text never wraps (the
+ *  CapsuleMini* texts are single-line no-wrap;
+ *  only a pathological <~140dp-wide surface could
+ *  still clip). screenWidthDp 0 = uncapped (the
+ *  settled behaviour on every real surface: the
+ *  widest realistic bubble is ~175dp). Pure. */
+data class MiniCapsuleLayout(
+    val containerWidthDp: Float,
+    val showOverflow: Boolean,
+    val showBadges: Boolean)
+
+fun miniCapsuleLayout(shownCount: Int, total: Int,
+                      hasCall: Boolean, hasMedia: Boolean,
+                      badgeCounts: List<Int> = emptyList(),
+                      timerText: String? = null,
+                      fontScale: Float = 1f,
+                      screenWidthDp: Int = 0):
+        MiniCapsuleLayout {
+    val cap = if (screenWidthDp > 0)
+        screenWidthDp - 2f * CAPSULE_WIDE_EDGE_INSET_DP
+        else Float.MAX_VALUE
+    for ((overflow, badges) in listOf(
+            true to true, false to true,
+            false to false)) {
+        val w = miniCapsuleContainerWidthDp(
+            shownCount, total, hasCall, hasMedia,
+            badgeCounts, timerText, fontScale,
+            overflow, badges)
+        if (w <= cap) return MiniCapsuleLayout(
+            w, overflow, badges)
+    }
+    return MiniCapsuleLayout(cap, false, false)
 }
 
 /** Inward shift so a wider-than-rail bubble keeps the
@@ -980,8 +1145,15 @@ fun miniCapsuleContainerForApps(orderedPkgs: List<String>,
  *  bubbles stay centred on the dock column (shift 0).
  *  Pure, tested. */
 fun miniBubbleEdgeShiftDp(shownCount: Int, total: Int,
-                          hasCall: Boolean, hasMedia: Boolean): Float {
-    val w = miniBubbleWidthDp(shownCount, total, hasCall, hasMedia)
+                          hasCall: Boolean, hasMedia: Boolean,
+                          badgeCounts: List<Int> = emptyList(),
+                          timerText: String? = null,
+                          fontScale: Float = 1f,
+                          showOverflow: Boolean = true,
+                          showBadges: Boolean = true): Float {
+    val w = miniBubbleWidthDp(shownCount, total, hasCall,
+        hasMedia, badgeCounts, timerText, fontScale,
+        showOverflow, showBadges)
     // v83 refinement: only as-wide-or-wider-than-dock
     // capsules take the dock inset; narrower keep
     // the existing centred inset (shift 0).
@@ -1025,11 +1197,285 @@ fun capsuleTapOutsideMinimises(expanded: Boolean,
                                replyEditing: Boolean): Boolean =
     expanded && !replyEditing
 
+/** v105 (Barney 20 Dec): expanded capsule with BOTH a
+ *  live action (call/media/ongoing live activity) and
+ *  normal notifications shows TWO separate bubbles —
+ *  live on top, normal below, with a gap — instead of
+ *  one card list the user swipes through mixing both.
+ *  Each bubble displays one card (its own dots, its own
+ *  X, its own actions/reply/media/call controls via
+ *  the existing card body) and vertical swipe cycles
+ *  only within that bubble's group. Minimised bubble
+ *  is unchanged. Pure partition/selection for tests. */
+fun capsuleIsLive(ev: IslandEvent): Boolean =
+    isLiveActivity(ev.ongoing, ev.isCall, ev.isMedia)
+
+fun capsuleBubbleGroups(events: List<IslandEvent>):
+        Pair<List<IslandEvent>, List<IslandEvent>> =
+    events.partition { capsuleIsLive(it) }
+
+/** Card a bubble displays: the global selection when
+ *  it belongs to this group, else the last card the
+ *  user selected in this group (so swiping the normal
+ *  bubble, then tapping the call icon, does not reset
+ *  the normal bubble to its first card), else first. */
+fun capsuleGroupDisplayed(group: List<IslandEvent>,
+                          selectedKey: String?,
+                          lastGroupKey: String?):
+        IslandEvent? =
+    group.firstOrNull { it.key == selectedKey }
+        ?: group.firstOrNull { it.key == lastGroupKey }
+        ?: group.firstOrNull()
+
+fun capsuleGroupIndex(group: List<IslandEvent>,
+                      displayed: IslandEvent?): Int =
+    if (displayed == null) 0 else group.indexOfFirst {
+        it.key == displayed.key }.coerceAtLeast(0)
+
+/** Gap between the live and normal expanded bubbles. */
+const val CAPSULE_BUBBLE_GAP_DP = 10f
+
+/** v105 (Barney screenshot, inner landscape, dock
+ *  right): the expanded card's dock-side edge sat
+ *  19dp from the screen edge, so a tall card (call)
+ *  covered the dock rail and its X sat over dock
+ *  icons. Side dock: the card edge now clears the
+ *  whole 92dp dock rail (dock surface is 78dp wide
+ *  at ~7dp inset, inner edge ~85dp; 92dp leaves a
+ *  7dp clear gap), on BOTH dock sides, home and
+ *  overlay alike so the anchor cannot jump crossing
+ *  surfaces. Bottom dock: no side rail to clear, so
+ *  the settled 19dp edge inset and width formula
+ *  stay, and the column instead reserves 118dp at
+ *  the bottom (dock/search pill, as Discover does)
+ *  so a tall two-bubble column never reaches it.
+ *  Pure for tests. */
+data class CapsuleExpandedGeometry(
+    val dockSideMarginDp: Float,
+    val minWidthDp: Float,
+    val maxWidthDp: Float,
+    val bottomReserveDp: Float)
+
+fun capsuleExpandedGeometry(dockPosition: String,
+                            screenWidthDp: Int):
+        CapsuleExpandedGeometry =
+    if (dockPosition == "left" ||
+            dockPosition == "right") {
+        val maxW = minOf(340f, screenWidthDp -
+            CAPSULE_RAIL_WIDTH_DP -
+            CAPSULE_EXPANDED_EDGE_INSET_DP)
+            .coerceAtLeast(160f)
+        CapsuleExpandedGeometry(
+            dockSideMarginDp = CAPSULE_RAIL_WIDTH_DP,
+            minWidthDp = minOf(220f, maxW),
+            maxWidthDp = maxW,
+            bottomReserveDp = 8f)
+    } else {
+        val maxW = (screenWidthDp - 50)
+            .coerceIn(220, 340).toFloat()
+        CapsuleExpandedGeometry(
+            dockSideMarginDp =
+                CAPSULE_EXPANDED_EDGE_INSET_DP,
+            minWidthDp = 220f,
+            maxWidthDp = maxW,
+            bottomReserveDp = 118f)
+    }
+
+/** Expanded container width the caller must allow:
+ *  dock-rail margin (92) + card max (340) + slack.
+ *  The old 380dp cap would squeeze the dock-clear
+ *  card; LauncherCapsule's expanded widthIn and
+ *  CapsulePancakeTransition both use this. */
+const val CAPSULE_EXPANDED_CONTAINER_WIDTH_DP = 452f
+
+fun capsuleExpandedMaxHeightDp(dockPosition: String,
+                               screenHeightDp: Int,
+                               topDp: Float = 72f): Float {
+    val reserve = capsuleExpandedGeometry(
+        dockPosition, 0).bottomReserveDp
+    return (screenHeightDp - topDp - reserve)
+        .coerceAtLeast(160f)
+}
+
+/** v105 (Barney: capsule auto-pancakes even on the
+ *  HOME screen — it shouldn't): home proper means
+ *  the launcher foreground with neither the Library
+ *  nor search over it. There the minimised bubble
+ *  simply stays; auto-pancake is only over other
+ *  apps (overlay window) and on Library/search
+ *  (libraryCapsulePancaked). This supersedes the
+ *  home half of v104's ongoing-call pancake; over
+ *  apps an ongoing call still pancakes after 3s
+ *  and a ringing call still stays full. An EXPLICIT
+ *  swipe-out still pancakes on home too (settled
+ *  v103: swipe only pancakes, never dismisses) —
+ *  only the automatic retract is removed. Pure. */
+fun capsuleOnHomeProper(launcherForeground: Boolean,
+                        libraryForeground: Boolean,
+                        searchForeground: Boolean): Boolean =
+    launcherForeground && !libraryForeground &&
+        !searchForeground
+
+/** v105 minimised numbers (Barney: pre-v104 the +1
+ *  was perfectly centred and the call timer was
+ *  off; v104 put BOTH on a no-font-padding +
+ *  baseline-aligned style and now +2 and the timer
+ *  both look high). The +N therefore goes back to
+ *  its exact pre-v104 rendering — plain 11sp
+ *  SemiBold Text, no style, no baseline modifier,
+ *  centred by the bubble row — and ONLY the timer
+ *  is adjusted to match its optical centre: same
+ *  plain text metrics, centred in an icon-height
+ *  (22dp) box, nudged down by this offset. One
+ *  constant to tune from Barney's screenshot. */
+const val CAPSULE_MINI_TIMER_Y_OFFSET_DP = 1f
+
+/** Exact pre-v104 +N overflow text. Do not add a
+ *  TextStyle/baseline modifier here (that is what
+ *  moved it in v104). v105: single-line no-wrap —
+ *  "+2" wrapped onto two lines when the container
+ *  came up short (width maths now counts the
+ *  badge + hour timer; this is the belt to that
+ *  braces, and on a capped narrow screen the
+ *  overflow is dropped via show=false instead of
+ *  wrapping, see miniCapsuleLayout). */
+@Composable
+fun CapsuleMiniOverflowText(totalApps: Int,
+                            show: Boolean = true) {
+    if (show && totalApps > 2) Text(tr("+${totalApps - 2}"),
+        color = LocalDuoTheme.current.onIsland
+            .copy(alpha = .8f),
+        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, softWrap = false)
+}
+
+/** Per-app count badge, same plain row-centred
+ *  rendering as +N (single line, no wrap; dropped
+ *  only after the overflow on capped narrow
+ *  screens). Caller adds the 3dp spacer, as
+ *  SharedMiniBubble does today. */
+@Composable
+fun CapsuleMiniCountText(count: Int,
+                         show: Boolean = true) {
+    if (show && count > 1) Text(count.toString(),
+        color = LocalDuoTheme.current.onIsland
+            .copy(alpha = .85f),
+        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        maxLines = 1, softWrap = false)
+}
+
+/** Call timer aligned to the +N optical centre
+ *  (see CAPSULE_MINI_TIMER_Y_OFFSET_DP). Plain
+ *  pre-v104 text metrics; the caller keeps reading
+ *  its per-second tick so this recomposes.
+ *  Single-line no-wrap (h:mm:ss must widen the
+ *  bubble, never wrap/clip). */
+@Composable
+fun CapsuleMiniTimerText(text: String) {
+    Box(Modifier.height(22.dp),
+        contentAlignment = Alignment.Center) {
+        Text(text,
+            color = LocalDuoTheme.current.onIsland,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1, softWrap = false,
+            modifier = Modifier.offset(
+                y = CAPSULE_MINI_TIMER_Y_OFFSET_DP.dp))
+    }
+}
+
+/** v105 expanded bubbles shell: live bubble on top,
+ *  normal bubble below, visually separate rounded
+ *  surfaces with a gap, each clearing the dock rail
+ *  (capsuleExpandedGeometry). Content slots are the
+ *  existing card-body rows (dots + card) from
+ *  SideIsland; per-bubble swipe modifiers are passed
+ *  in by the caller (capsuleSwipe lives with
+ *  SideIsland): vertical = swipeCardInGroup for that
+ *  bubble, edge/away = swipeOutToPancake. Tap-outside
+ *  needs nothing new — the existing full-screen
+ *  catcher sits behind this column, so a tap in the
+ *  gap (or anywhere outside both bubbles) retracts
+ *  to minimised, reply-typing exempt as before.
+ *  Each card keeps its own X/actions/reply/media/
+ *  call controls inside its slot. */
+@Composable
+fun CapsuleExpandedBubbles(
+        islandLeft: Boolean,
+        dockPosition: String,
+        screenWidthDp: Int,
+        screenHeightDp: Int,
+        topDp: Float = 72f,
+        liveModifier: Modifier = Modifier,
+        normalModifier: Modifier = Modifier,
+        liveContent: (@Composable () -> Unit)? = null,
+        normalContent: (@Composable () -> Unit)? = null) {
+    val theme = LocalDuoTheme.current
+    val geo = capsuleExpandedGeometry(
+        dockPosition, screenWidthDp)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(
+            CAPSULE_BUBBLE_GAP_DP.dp),
+        horizontalAlignment = if (islandLeft)
+            Alignment.Start else Alignment.End,
+        modifier = Modifier.heightIn(max =
+            capsuleExpandedMaxHeightDp(dockPosition,
+                screenHeightDp, topDp).dp)) {
+        listOf(liveContent to liveModifier,
+            normalContent to normalModifier)
+            .forEach { (content, bubbleModifier) ->
+                if (content != null) Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = theme.islandBg,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .padding(
+                            start = if (islandLeft)
+                                geo.dockSideMarginDp.dp
+                                else 0.dp,
+                            end = if (!islandLeft)
+                                geo.dockSideMarginDp.dp
+                                else 0.dp)
+                        .widthIn(
+                            min = geo.minWidthDp.dp,
+                            max = geo.maxWidthDp.dp)
+                        .border(1.dp, theme.border,
+                            RoundedCornerShape(24.dp))
+                        .frostedGlass(theme, 24f)
+                        .then(bubbleModifier)) {
+                    Box(Modifier.padding(12.dp)) {
+                        content() }
+                }
+            }
+    }
+}
+
 object IslandState {
     val events = mutableStateOf<List<IslandEvent>>(emptyList())
     val current = mutableStateOf<IslandEvent?>(null)
     val mode = mutableStateOf(CapsuleMode.Minimised)
     val selectedKey = mutableStateOf<String?>(null)
+    /** v105: last card selected in each expanded
+     *  bubble group (live / normal), so each bubble
+     *  keeps its place while the other is used. */
+    val lastLiveKey = mutableStateOf<String?>(null)
+    val lastNormalKey = mutableStateOf<String?>(null)
+    fun noteGroupSelection(ev: IslandEvent) {
+        if (capsuleIsLive(ev)) lastLiveKey.value = ev.key
+        else lastNormalKey.value = ev.key
+    }
+    /** v105: home proper (not Library/search, not
+     *  over another app) never auto-pancakes. */
+    fun onHomeProper(): Boolean = capsuleOnHomeProper(
+        launcherForeground.value,
+        libraryForeground.value, searchForeground.value)
+    /** Live-activity bubble deadline for the launcher
+     *  surface: 0 = no deadline = bubble stays (home
+     *  proper, v105). Library/search and the overlay
+     *  keep their 3s window to the pancake. */
+    private fun liveShowUntilMs(nowMs: Long): Long =
+        if (onHomeProper()) 0L
+        else nowMs + OVERLAY_SHOW_MS
     /** True when the user expanded it (tap) — no auto-minimise. */
     val expandedByUser = mutableStateOf(false)
     /** Epoch ms at which an auto-expanded capsule minimises. */
@@ -1085,11 +1531,15 @@ object IslandState {
      *  dismissed. Expanded-by-user and ringing calls stay;
      *  ongoing calls pancake when the window ends (v104). */
     val overlayShowUntilMs = mutableStateOf(0L)
-    /** v58: in-launcher live-activity full window (3s). */
+    /** v58: in-launcher live-activity full window
+     *  (3s; 0 = no deadline, bubble stays — home
+     *  proper since v105). */
     val launcherLiveShowUntilMs = mutableStateOf(0L)
     fun noteLiveInteraction() {
         val now = System.currentTimeMillis()
-        launcherLiveShowUntilMs.value = now + OVERLAY_SHOW_MS
+        // v105: interaction on home proper must not
+        // arm an auto-pancake deadline there.
+        launcherLiveShowUntilMs.value = liveShowUntilMs(now)
         if (mode.value == CapsuleMode.Expanded) {
             val ev = selectedEvent()
             if (ev != null && isLiveActivity(ev.ongoing,
@@ -1277,7 +1727,11 @@ object IslandState {
                 !event.callRinging) {
             val until = System.currentTimeMillis() +
                 OVERLAY_SHOW_MS
-            launcherLiveShowUntilMs.value = until
+            // v105: seeded mid-call on home proper the
+            // bubble (with timer) simply stays; the 3s
+            // pancake window is overlay/Library only.
+            launcherLiveShowUntilMs.value =
+                if (onHomeProper()) 0L else until
             if (!launcherForeground.value)
                 overlayShowUntilMs.value = until
             overlayPancaked.value = false
@@ -1331,7 +1785,10 @@ object IslandState {
                     event.isMedia)) {
                 val until = System.currentTimeMillis() +
                     OVERLAY_SHOW_MS
-                launcherLiveShowUntilMs.value = until
+                // v105: answered on home proper, the
+                // bubble stays (no home auto-pancake).
+                launcherLiveShowUntilMs.value =
+                    if (onHomeProper()) 0L else until
                 // v104: answered = new call state — the
                 // 3s bubble shows even if the ringing
                 // capsule had been swiped to pancake.
@@ -1404,7 +1861,7 @@ object IslandState {
         if (isLiveActivity(event.ongoing, event.isCall,
                 event.isMedia) && !event.callRinging)
             launcherLiveShowUntilMs.value =
-                System.currentTimeMillis() + OVERLAY_SHOW_MS
+                liveShowUntilMs(System.currentTimeMillis())
         // Appearing animation only for a fresh pop-up over
         // another app. If it was resting as the pancake,
         // the pancake->capsule transition is the one
@@ -1511,6 +1968,8 @@ object IslandState {
     fun tapMinimised(key: String) {
         overlayPancaked.value = false
         selectedKey.value = key
+        events.value.firstOrNull { it.key == key }
+            ?.let { noteGroupSelection(it) }
         mode.value = CapsuleMode.Expanded
         expandedByUser.value = true
         // v58: expanded live activity retracts after 3s
@@ -1523,7 +1982,7 @@ object IslandState {
                 System.currentTimeMillis() + OVERLAY_SHOW_MS
             else 0L
         launcherLiveShowUntilMs.value =
-            System.currentTimeMillis() + OVERLAY_SHOW_MS
+            liveShowUntilMs(System.currentTimeMillis())
         Haptics.islandExpand()
         syncCurrent()
         notifyChanged()
@@ -1540,7 +1999,10 @@ object IslandState {
      *  pancakes it. Never dismisses from capsule or
      *  shade. X still dismisses (media X closes the
      *  player). v104: ongoing call pancakes too;
-     *  only a ringing call stays full. */
+     *  only a ringing call stays full. v105: this
+     *  EXPLICIT swipe still pancakes on home proper
+     *  too (userPancaked) — only automatic retract
+     *  no longer pancakes there. Tap restores. */
     fun swipeOutToPancake() {
         userPancaked.value = events.value.none {
             capsuleCallStaysFull(it.isCall, it.callRinging) }
@@ -1563,6 +2025,13 @@ object IslandState {
         // beat, no second animation. Only a ringing
         // call (even alongside other capsules) lands
         // on the bubble and stays full.
+        // v105: on HOME PROPER that automatic retract
+        // lands on the minimised bubble and stays
+        // there (Barney) — no pancake, no deadline.
+        // Over apps / Library / search it pancakes
+        // exactly as v104. An explicit swipe-out sets
+        // userPancaked before calling this, so home
+        // swipe still pancakes via that flag.
         if (liveRetract && events.value.none {
                 capsuleCallStaysFull(it.isCall,
                     it.callRinging) }) {
@@ -1572,9 +2041,12 @@ object IslandState {
             // in between re-expanded it (Barney video).
             overlayPancaked.value = !launcherForeground.value
             overlayShowUntilMs.value = 0L
-            // Past deadline = pancaked in-launcher too.
+            // Past deadline = pancaked in-launcher too
+            // (Library/search). Home proper: no
+            // deadline, the bubble stays (v105).
             launcherLiveShowUntilMs.value =
-                System.currentTimeMillis() - 1L
+                if (onHomeProper()) 0L
+                else System.currentTimeMillis() - 1L
             notifyChanged()
             return
         }
@@ -1587,7 +2059,7 @@ object IslandState {
             else System.currentTimeMillis() +
                 OVERLAY_AFTER_MINIMISE_MS
         launcherLiveShowUntilMs.value =
-            System.currentTimeMillis() + OVERLAY_SHOW_MS
+            liveShowUntilMs(System.currentTimeMillis())
         notifyChanged()
     }
 
@@ -1603,6 +2075,35 @@ object IslandState {
         val next = capsuleSwipeTarget(idx, list.size, dir)
             ?: return
         selectedKey.value = list[next].key
+        noteGroupSelection(list[next])
+        expandedByUser.value = true
+        autoMinimiseAtMs.value = 0L
+        noteLiveInteraction()
+        Haptics.hover()
+        syncCurrent()
+    }
+
+    /** v105: vertical swipe inside ONE expanded
+     *  bubble cycles only that bubble's group (live
+     *  top / normal bottom); at either end of the
+     *  group it does nothing, as v87 settled for the
+     *  single card list. Selection, user-held
+     *  expansion and live-interaction timing follow
+     *  swipeCard exactly. */
+    fun swipeCardInGroup(dir: Int, liveGroup: Boolean) {
+        if (mode.value != CapsuleMode.Expanded) return
+        val (live, normal) = capsuleBubbleGroups(
+            events.value)
+        val group = if (liveGroup) live else normal
+        val displayed = capsuleGroupDisplayed(group,
+            selectedKey.value,
+            if (liveGroup) lastLiveKey.value
+            else lastNormalKey.value) ?: return
+        val idx = capsuleGroupIndex(group, displayed)
+        val next = capsuleSwipeTarget(idx, group.size, dir)
+            ?: return
+        selectedKey.value = group[next].key
+        noteGroupSelection(group[next])
         expandedByUser.value = true
         autoMinimiseAtMs.value = 0L
         noteLiveInteraction()
@@ -1624,9 +2125,19 @@ object IslandState {
     }
 
     /** Tap on the expanded card: minimise FIRST (so returning to
-     *  the launcher never finds it expanded), then open. */
+     *  the launcher never finds it expanded), then open.
+     *  v105: openEvent takes the tapped bubble's own
+     *  event — with two bubbles the tapped card is
+     *  not necessarily the global selection, and
+     *  opening the other bubble's app would be wrong. */
     fun openSelected(context: Context) {
         val ev = selectedEvent() ?: return
+        openEvent(context, ev)
+    }
+
+    fun openEvent(context: Context, ev: IslandEvent) {
+        selectedKey.value = ev.key
+        noteGroupSelection(ev)
         // v58: locked app — unlock first, capsule stays.
         if (AppLockGate.isLockedPackage(context, ev.pkg) &&
             AppLockGate.lockedKeys(context).any {
@@ -1751,12 +2262,22 @@ fun libraryCapsulePancaked(hasEvents: Boolean,
 /** v58/v104: in-launcher live-activity pancake — full
  *  for the 3s window after appearing/answering/
  *  summoning (ongoing call included), then edge.
- *  callActive here means ringing (capsuleCallActive). */
+ *  callActive here means ringing (capsuleCallActive).
+ *  v105: homeProper (launcher home, no Library/
+ *  search over it) NEVER auto-pancakes — the bubble
+ *  stays. Library/search keep the window pancake
+ *  (and libraryCapsulePancaked besides); over apps
+ *  the overlay phase owns the pancake. Callers on
+ *  the launcher surface must pass homeProper =
+ *  capsuleOnHomeProper(...) for the surface they
+ *  are rendering; the default preserves the
+ *  window-expiry maths for the other surfaces. */
 fun launcherLivePancaked(hasLive: Boolean, callActive: Boolean,
                          expanded: Boolean, nowMs: Long,
-                         showUntilMs: Long): Boolean =
-    hasLive && !callActive && !expanded && showUntilMs > 0L &&
-        nowMs >= showUntilMs
+                         showUntilMs: Long,
+                         homeProper: Boolean = false): Boolean =
+    !homeProper && hasLive && !callActive && !expanded &&
+        showUntilMs > 0L && nowMs >= showUntilMs
 
 /** v59 (Barney video: retract animation played twice /
  *  capsule bounced extended<->pancake with call + clock

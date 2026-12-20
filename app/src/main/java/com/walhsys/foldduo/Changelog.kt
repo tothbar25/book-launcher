@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 110
+const val CURRENT_VERSION_CODE = 111
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,21 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.105.0", 111,
+        "Capsule two bubbles, readable Library, working X and handle",
+        "\u2022 The expanded capsule now separates live actions from normal notifications into two bubbles \u2014 live on top, normal below \u2014 each with its own card, dots, X and swipe group.\n" +
+        "\u2022 Capsule numbers fixed properly: the +N is back to its exact centred rendering and the call timer is aligned to it. The minimised capsule widens for an hour-long timer and count badges, so +N never wraps onto two lines.\n" +
+        "\u2022 The capsule no longer pancakes by itself on the home screen: it stays as the minimised bubble at home, and only pancakes over other apps and the Library, on swipe-out, or after 3 seconds for a call over an app. Expanded bubbles also stay clear of the dock.\n" +
+        "\u2022 The taskbar App Library is readable over other apps: its background fades in gradually as it slides open (the taskbar alone is still an exact dock copy with no extra background), and the X and retract handle work \u2014 the full-screen taskbar window was eating their taps.\n" +
+        "\u2022 Opening the Library by swipe needs a deliberate continued swipe, so stopping at the taskbar is easy again. Back hides the taskbar, and the Library retract handle moved clear of the header and capsule.\n" +
+        "\u2022 Suggested widget labels fit at every size and orientation, including the bottom row on the outer screen.",
+        "Kapszula két buborékban, olvasható Alkalmazástár, működő X és fogantyú",
+        "\u2022 A kibontott kapszula most két buborékba választja az élő tevékenységeket és a normál értesítéseket \u2014 élő felül, normál alul \u2014, mindegyik saját kártyával, pontokkal, X-szel és húzócsoporttal.\n" +
+        "\u2022 A kapszula számai rendesen javítva: a +N visszakerült pontos középre igazított formájába, és a hívásidőzítő ehhez igazodik. A minimalizált kapszula kiszélesedik az órás időzítőhöz és a darabszám-jelvényekhez, így a +N sosem törik két sorba.\n" +
+        "\u2022 A kapszula nem lapul többé magától palacsintává az otthoni képernyőn: otthon minimalizált buborék marad, és csak más alkalmazások és az Alkalmazástár felett, kihúzásra, vagy hívásnál alkalmazás felett 3 másodperc után lapul el. A kibontott buborékok a dokkot is elkerülik.\n" +
+        "\u2022 A Tálcáról nyíló Alkalmazástár olvasható más alkalmazások felett: a háttere fokozatosan úszik be, ahogy kinyílik (a Tálca önmagában továbbra is pontos dokk-másolat extra háttér nélkül), és az X meg a visszahúzó fogantyú működik \u2014 a teljes képernyős Tálca-ablak ette meg az érintéseiket.\n" +
+        "\u2022 Az Alkalmazástár húzással nyitásához szándékos továbbhúzás kell, így könnyű újra megállni a Tálcánál. A Vissza elrejti a Tálcát, az Alkalmazástár visszahúzó fogantyúja pedig elkerült a fejléc és a kapszula útjából.\n" +
+        "\u2022 Az Ajánlott widget feliratai minden méretben és tájolásban elférnek, a külső képernyő alsó sorában is."),
     ChangelogEntry("0.104.0", 110,
         "Library matches home, one-swipe Library, call capsule pancakes",
         "\u2022 The taskbar App Library now looks exactly like the home Library \u2014 your wallpaper with the theme scrim behind it, not a solid navy slab \u2014 and the duplicate search buttons inside it are gone: the taskbar's search buttons beside it are the search entry.\n" +

@@ -3536,9 +3536,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     val expanded = IslandState.mode.value ==
         CapsuleMode.Expanded && events.isNotEmpty()
     // v46 (Barney): after opening the capsule on the
-    // Library it retracts back to the pancake after 2s —
+    // Library it retracts back to the pancake after 3s —
     // summoned from the pancake, or minimised after being
-    // expanded there. Expanded/ongoing call stay full;
+    // expanded there. Expanded/ringing call stay full;
     // leaving the Library resets as before.
     var wasExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(library, expanded) {
@@ -3552,8 +3552,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             summoned = false
         }
     }
-    // v58 (Barney): live activities pancake in the launcher
-    // too after their 2s window; ringing stays full.
+    // v58/v105: live activities pancake on Library/
+    // search after their 3s window; ringing stays
+    // full, and home proper never auto-pancakes.
     val liveUntil = IslandState.launcherLiveShowUntilMs.value
     var liveNow by remember { mutableLongStateOf(
         System.currentTimeMillis()) }
@@ -3567,9 +3568,11 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     }
     val hasLive = events.any { isLiveActivity(it.ongoing,
         it.isCall, it.isMedia) }
-    // v69: ANY active call (ringing or ongoing) keeps
-    // the bubble — no Library/search/live pancake
-    // during a call (Barney video).
+    // v104/v105: only a RINGING call stays full
+    // (capsuleCallActive resolves ringing against
+    // IslandState); an ongoing call pancakes after
+    // its 3s window over apps/Library/search, but
+    // on home proper the bubble simply stays.
     val callActive = events.any { capsuleCallActive(it.isCall) }
     val pancaked = (IslandState.userPancaked.value &&
         !expanded && !callActive && !summoned) ||
@@ -3583,7 +3586,19 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             hasLive = hasLive,
             callActive = callActive,
             expanded = expanded, nowMs = liveNow,
-            showUntilMs = liveUntil))
+            showUntilMs = liveUntil,
+            // v105: this surface is home; with neither
+            // Library nor search over it, never
+            // auto-pancake (a deadline armed on the
+            // Library must not fire after coming home).
+            // Explicit swipe-out still pancakes via
+            // userPancaked above; ringing stays full.
+            homeProper = capsuleOnHomeProper(
+                launcherForeground = true,
+                libraryForeground =
+                    IslandState.libraryForeground.value,
+                searchForeground =
+                    IslandState.searchForeground.value)))
     // v69: minimised container wide enough for the
     // bubble it centres (2 icons + call timer was
     // clipped to "0" by the 92dp rail).
@@ -3591,14 +3606,30 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             it.key == IslandState.selectedKey.value }) +
         events.filter { it.key !=
             IslandState.selectedKey.value }
-    val shownMiniPkgs = miniCapsuleApps(
-        orderedMini.map { it.pkg }).take(2).map { it.first }
-    val shownMini = shownMiniPkgs.map { pkg ->
+    val miniAppCounts = miniCapsuleApps(
+        orderedMini.map { it.pkg })
+    val shownMini = miniAppCounts.take(2).map { (pkg, _) ->
         orderedMini.first { it.pkg == pkg } }
+    // v105: count everything the bubble renders —
+    // exact badge counts, the live timer text (hour
+    // included), fontScale — capped at this surface
+    // (miniCapsuleLayout drops overflow, then badges,
+    // before anything wraps), exactly as the overlay
+    // window does. SideIsland recomputes the same
+    // plan for its rail + show flags, so the outer
+    // container can never squeeze the bubble.
     val miniContainerDp = miniCapsuleContainerForApps(
         orderedMini.map { it.pkg },
         shownMini.any { it.isCall },
-        shownMini.any { it.isMedia })
+        shownMini.any { it.isMedia },
+        badgeCounts = miniShownBadgeCounts(
+            shownMini, miniAppCounts),
+        timerText = shownMini.firstOrNull { it.isCall }
+            ?.let { capsuleMiniTimerText(
+                it.callElapsedMs()) },
+        fontScale = LocalDensity.current.fontScale,
+        screenWidthDp =
+            LocalConfiguration.current.screenWidthDp)
     // v45 (Barney video: capsule sat over Sort, then
     // pancaked with no visible animation; double
     // animation clearly): the v43 coalescing delay held
@@ -3663,7 +3694,11 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             SideIsland(prefs, islandLeft = islandLeft,
                 onExpandedChange = onExpandedChange,
                 modifier = Modifier.widthIn(max =
-                    if (expanded) 380.dp
+                    // v105: dock-rail margin (92) + card
+                    // max (340) + slack — the old 380dp
+                    // cap squeezed the dock-clear card.
+                    if (expanded)
+                        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp
                     else miniContainerDp.dp),
                 // Both layers stay composed through the
                 // transition, so the appearing animation
@@ -3686,13 +3721,22 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // clickable children and win their own taps), one
     // detectDragGestures for swipes (fires once past 48dp).
     val context = LocalContext.current
-    val theme = LocalDuoTheme.current
     val events = IslandState.events.value
     val mode = IslandState.mode.value
     val expanded = mode == CapsuleMode.Expanded && events.isNotEmpty()
     val event = IslandState.selectedEvent()
-    val selectedIndex = events.indexOfFirst {
-        it.key == IslandState.selectedKey.value }.coerceAtLeast(0)
+    // v105: effective dock position for the expanded
+    // bubbles' dock-rail clearance (geometry in
+    // Island.kt), resolved the same way home/overlay
+    // resolve the capsule side and reconciled with
+    // islandLeft, so the card clears the rail on a
+    // side dock and keeps the settled inset/reserve
+    // on the bottom dock, identical on both surfaces.
+    val capsuleConfig = LocalConfiguration.current
+    val dockPosition = if (islandLeft) "left"
+        else effectiveDockPosition(context,
+            prefs.dockPosition)
+            .let { if (it == "left") "bottom" else it }
 
     // Overlay window sizing hook (expand = size once, minimise =
     // shrink after animation). Idempotent; no state change here.
@@ -3738,14 +3782,19 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         }
     }
     // Media progress tick, expanded + playing only.
+    // v105: either expanded bubble may hold the
+    // playing media / call card while the global
+    // selection sits in the other bubble, so tick on
+    // ANY playing media or call, not just selected.
     var mediaTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(expanded, event?.key, event?.isPlaying,
-        events.any { it.isCall }) {
+    val anyPlayingMedia = events.any {
+        it.isMedia && it.isPlaying }
+    val anyCall = events.any { it.isCall }
+    LaunchedEffect(expanded, anyPlayingMedia, anyCall) {
         // Media progress + call elapsed timer. v61
         // battery: 1x/sec (display is per-second; was
         // 2x/sec recomposing launcher + overlay).
-        while ((expanded && event?.isMedia == true &&
-                event.isPlaying) || events.any { it.isCall }) {
+        while ((expanded && anyPlayingMedia) || anyCall) {
             delay(1000); mediaTick++ }
     }
 
@@ -3845,27 +3894,60 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         ordered.map { it.pkg })
                     val shown = appCounts.take(2).map { (pkg, _) ->
                         ordered.first { it.pkg == pkg } }
-                    val shownCounts = appCounts.take(2)
-                        .map { it.second }
+                    val shownCounts = miniShownBadgeCounts(
+                        shown, appCounts)
                     // v61/v69: bubble wider than the rail
                     // (2 icons + "+", call timer) keeps a
                     // 7dp dock edge inset (v83) and is never clipped:
                     // it centres in a container widened by
                     // twice the shift (the 92dp rail alone
                     // clipped the call timer to "0").
-                    val railDp = miniCapsuleContainerWidthDp(
+                    // v105: the plan counts everything
+                    // rendered (badges, hour timer,
+                    // fontScale) and caps at this
+                    // surface, dropping overflow then
+                    // badges before anything wraps — the
+                    // same plan LauncherCapsule and the
+                    // overlay window size by, so all
+                    // three containers agree.
+                    val miniBadgeCounts = shownCounts
+                    val miniTimerText = shown
+                        .firstOrNull { it.isCall }
+                        ?.let { capsuleMiniTimerText(
+                            it.callElapsedMs()) }
+                    val miniFontScale =
+                        LocalDensity.current.fontScale
+                    val miniLayout = miniCapsuleLayout(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
-                        shown.any { it.isMedia })
+                        shown.any { it.isMedia },
+                        badgeCounts = miniBadgeCounts,
+                        timerText = miniTimerText,
+                        fontScale = miniFontScale,
+                        screenWidthDp =
+                            capsuleConfig.screenWidthDp)
+                    val railDp = miniLayout.containerWidthDp
                     // v84: wide bubble anchors its
                     // ACTUAL edge at the dock inset —
                     // centring on the width estimate
                     // left it ~4dp short of the dock
                     // edge (estimate over-counts).
-                    val wideMini = miniCapsuleIsWide(
+                    // v103: narrower than the dock
+                    // surface centres ON the dock centre.
+                    // Width judged on what will actually
+                    // render (dropped overflow/badges on
+                    // a capped narrow surface excluded).
+                    val wideMini = miniBubbleWidthDp(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
-                        shown.any { it.isMedia })
+                        shown.any { it.isMedia },
+                        badgeCounts = miniBadgeCounts,
+                        timerText = miniTimerText,
+                        fontScale = miniFontScale,
+                        showOverflow =
+                            miniLayout.showOverflow,
+                        showBadges = miniLayout.showBadges) >=
+                        DOCK_SURFACE_WIDTH_DP
                     Box(Modifier.width(railDp.dp)
                         .padding(
                             start = if (wideMini && islandLeft)
@@ -3881,85 +3963,133 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             else -> Alignment.Center }) {
                         SharedMiniBubble(shown, appCounts.size,
                             islandLeft, tick = mediaTick,
-                            counts = shownCounts)
+                            counts = shownCounts,
+                            showOverflow =
+                                miniLayout.showOverflow,
+                            showBadges =
+                                miniLayout.showBadges)
                     }
                 } else {
-                    // Expanded card: dock-side edge aligned with
-                    // the search pill edge (19dp side-dock;
-                    // bottom-dock = measured gap centre minus
-                    // the pill's 52dp half-width, nominal 8dp,
-                    // v41), grows inward, never over dock.
-                    val pillConfig = LocalConfiguration.current
-                    val maxCardDp = (pillConfig
-                        .screenWidthDp - 50)
-                        .coerceIn(220, 340)
-                    Surface(shape = RoundedCornerShape(24.dp),
-                        color = theme.islandBg, shadowElevation = 10.dp,
-                        modifier = Modifier
-                            .padding(
-                                start = if (islandLeft)
-                                    CAPSULE_EXPANDED_EDGE_INSET_DP.dp
-                                    else 0.dp,
-                                end = if (!islandLeft)
-                                    CAPSULE_EXPANDED_EDGE_INSET_DP.dp
-                                    else 0.dp)
-                            .widthIn(min = 220.dp, max = maxCardDp.dp)
-                            .border(1.dp, theme.border,
-                                RoundedCornerShape(24.dp))
-                            .frostedGlass(theme, 24f)
-                            // v68 (Barney: End call button just
-                            // opened the app): tap-to-open is
-                            // NOT on the whole card any more.
-                            // Action/media/close buttons were
-                            // children of the card's
-                            // combinedClickable, so their taps
-                            // could be claimed by the card.
-                            // Open/long-press now live only on
-                            // the header area in
-                            // CapsuleCardBody; buttons are
-                            // siblings of it, never children.
-                            // Swipe (drag-only) stays card-wide.
-                            .capsuleSwipe(islandLeft,
-                                onEdge = {
-                                    IslandState
-                                        .swipeOutToPancake() },
-                                onVertical = { dir ->
-                                    IslandState.swipeCard(dir) },
-                                onAway = {
-                                    IslandState
-                                        .swipeOutToPancake() },
-                                eventKey = event.key)) {
-                        // v35 (Barney): scroll dots on the side
-                        // OPPOSITE the screen edge (not under
-                        // the card making it unnecessarily big).
-                        Row(Modifier.padding(12.dp),
-                            verticalAlignment =
-                                Alignment.CenterVertically) {
-                            if (events.size > 1 && !islandLeft)
-                                CapsuleDots(events.size,
-                                    selectedIndex)
-                            // v69 (Barney video ~12.6s: two
-                            // overlapping call cards, "Hang up
-                            // Hang up"): the inner card
-                            // AnimatedContent crossfaded old +
-                            // new card bodies when selection
-                            // changed in the same beat as the
-                            // expand morph (tapping the call
-                            // icon in a 2-capsule bubble).
-                            // One card body, rendered once;
-                            // height changes animate size only.
-                            Box(Modifier.weight(1f)
-                                .animateContentSize(tween(200))) {
-                                CapsuleCardBody(event, mediaTick)
-                            }
-                            if (events.size > 1 && islandLeft)
-                                CapsuleDots(events.size,
-                                    selectedIndex)
-                        }
-                    }
+                    // v105 expanded (Barney): live
+                    // action (call/media/ongoing) and
+                    // normal notifications are TWO
+                    // separate bubbles — live on top,
+                    // normal below, gap between — each
+                    // showing its own group's selected
+                    // card with its own dots/X/actions/
+                    // reply/media/call controls. A
+                    // single group renders one bubble,
+                    // same look. Geometry (Island.kt)
+                    // clears the whole dock rail on a
+                    // side dock so neither bubble nor
+                    // its X sits over dock icons; the
+                    // bottom dock keeps the settled
+                    // inset + bottom reserve. Tap in
+                    // the gap / outside retracts via
+                    // the existing full-screen catcher
+                    // behind this column (reply typing
+                    // exempt); the AnimatedContent
+                    // morph above stays the ONE
+                    // expand/minimise animation.
+                    val (liveGroup, normalGroup) =
+                        capsuleBubbleGroups(events)
+                    val liveEvent = capsuleGroupDisplayed(
+                        liveGroup,
+                        IslandState.selectedKey.value,
+                        IslandState.lastLiveKey.value)
+                    val normalEvent = capsuleGroupDisplayed(
+                        normalGroup,
+                        IslandState.selectedKey.value,
+                        IslandState.lastNormalKey.value)
+                    // v68: tap-to-open/long-press live
+                    // only on each card's header (in
+                    // CapsuleCardBody, opening that
+                    // bubble's own event); buttons are
+                    // siblings, never children of the
+                    // card tap. Swipe (drag-only) stays
+                    // bubble-wide: vertical cycles
+                    // within that bubble's group only,
+                    // edge/away swipe-out pancakes
+                    // (never dismisses; ringing stays
+                    // full — IslandState decides).
+                    CapsuleExpandedBubbles(
+                        islandLeft = islandLeft,
+                        dockPosition = dockPosition,
+                        screenWidthDp =
+                            capsuleConfig.screenWidthDp,
+                        screenHeightDp =
+                            capsuleConfig.screenHeightDp,
+                        liveModifier = Modifier.capsuleSwipe(
+                            islandLeft,
+                            onEdge = {
+                                IslandState
+                                    .swipeOutToPancake() },
+                            onVertical = { dir ->
+                                IslandState.swipeCardInGroup(
+                                    dir, liveGroup = true) },
+                            onAway = {
+                                IslandState
+                                    .swipeOutToPancake() },
+                            eventKey = liveEvent?.key ?: ""),
+                        normalModifier =
+                            Modifier.capsuleSwipe(
+                            islandLeft,
+                            onEdge = {
+                                IslandState
+                                    .swipeOutToPancake() },
+                            onVertical = { dir ->
+                                IslandState.swipeCardInGroup(
+                                    dir, liveGroup = false) },
+                            onAway = {
+                                IslandState
+                                    .swipeOutToPancake() },
+                            eventKey = normalEvent?.key ?: ""),
+                        liveContent = liveEvent?.let { ev ->
+                            val content:
+                                @Composable () -> Unit = {
+                                CapsuleBubbleCard(liveGroup,
+                                    ev, islandLeft,
+                                    mediaTick) }
+                            content },
+                        normalContent = normalEvent?.let { ev ->
+                            val content:
+                                @Composable () -> Unit = {
+                                CapsuleBubbleCard(normalGroup,
+                                    ev, islandLeft,
+                                    mediaTick) }
+                            content })
                 }
             }
         }
+    }
+}
+
+/** v105: one expanded bubble's card row — its
+ *  group's scroll dots on the side OPPOSITE the
+ *  screen edge (v35) plus the existing card body
+ *  (header tap opens THIS bubble's event, X/actions/
+ *  reply/media/call controls inside). The bubble
+ *  surface + 12dp padding are CapsuleExpandedBubbles'
+ *  shell in Island.kt. v69: one card body rendered
+ *  once per bubble, no crossfade of old + new cards;
+ *  height changes animate size only. */
+@Composable
+private fun CapsuleBubbleCard(group: List<IslandEvent>,
+                              ev: IslandEvent,
+                              islandLeft: Boolean,
+                              mediaTick: Int) {
+    Row(Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (group.size > 1 && !islandLeft)
+            CapsuleDots(group.size,
+                capsuleGroupIndex(group, ev))
+        Box(Modifier.weight(1f)
+            .animateContentSize(tween(200))) {
+            CapsuleCardBody(ev, mediaTick)
+        }
+        if (group.size > 1 && islandLeft)
+            CapsuleDots(group.size,
+                capsuleGroupIndex(group, ev))
     }
 }
 
@@ -3993,7 +4123,13 @@ private fun CapsuleDots(count: Int, selectedIndex: Int) {
 private fun SharedMiniBubble(shown: List<IslandEvent>,
                              total: Int, islandLeft: Boolean,
                              tick: Int = 0,
-                             counts: List<Int> = emptyList()) {
+                             counts: List<Int> = emptyList(),
+                             // v105 narrow-surface plan
+                             // (miniCapsuleLayout): drop
+                             // overflow, then badges,
+                             // before anything wraps.
+                             showOverflow: Boolean = true,
+                             showBadges: Boolean = true) {
     val theme = LocalDuoTheme.current
     val first = shown.firstOrNull() ?: return
     Surface(shape = RoundedCornerShape(50), color = theme.islandBg,
@@ -4033,14 +4169,12 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                             fontWeight = FontWeight.Bold)
                     }
                     val appCount = counts.getOrElse(idx) { 1 }
-                    if (appCount > 1 && !ev.isCall &&
-                        !ev.isMedia) {
+                    if (showBadges && appCount > 1 &&
+                        !ev.isCall && !ev.isMedia) {
                         Spacer(Modifier.width(3.dp))
-                        Text(appCount.toString(),
-                            color = theme.onIsland.copy(
-                                alpha = .85f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold)
+                        // v105: plain single-line
+                        // no-wrap badge (Island.kt).
+                        CapsuleMiniCountText(appCount)
                     }
                     // v37 (Barney): no dot in the minimised
                     // capsule — the app logo sits centred on
@@ -4049,18 +4183,15 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                         Spacer(Modifier.width(4.dp))
                     if (ev.isCall) {
                         val t = tick
-                        // v104 (Barney screenshot): timer
-                        // sat off-centre vs the +1 — font
-                        // padding/line height differed in
-                        // effect. Same no-padding style as
-                        // +1 below, baseline-aligned.
-                        Text(formatMediaTime(ev.callElapsedMs()),
-                            color = theme.onIsland, fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(lineHeight = 11.sp,
-                                platformStyle = PlatformTextStyle(
-                                    includeFontPadding = false)),
-                            modifier = Modifier.alignByBaseline())
+                        // v105 (Barney): +N back to its
+                        // exact pre-v104 plain rendering;
+                        // only the timer is centred to
+                        // match it (CapsuleMiniTimerText,
+                        // single-line no-wrap so h:mm:ss
+                        // widens the bubble, never wraps).
+                        CapsuleMiniTimerText(
+                            capsuleMiniTimerText(
+                                ev.callElapsedMs()))
                     } else if (ev.isMedia) {
                         // v75: drawn glyph in a box exactly
                         // the icon height (22dp), geometry
@@ -4107,13 +4238,11 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                 }
                 }
             }
-            if (total > 2) Text(tr("+${total - 2}"),
-                color = theme.onIsland.copy(alpha = .8f),
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                style = TextStyle(lineHeight = 11.sp,
-                    platformStyle = PlatformTextStyle(
-                        includeFontPadding = false)),
-                modifier = Modifier.alignByBaseline())
+            // v105: exact pre-v104 +N rendering,
+            // single-line no-wrap; dropped only on a
+            // capped narrow surface (showOverflow).
+            CapsuleMiniOverflowText(total,
+                show = showOverflow)
         }
     }
 }
@@ -4195,7 +4324,11 @@ private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int) {
         Row(Modifier.fillMaxWidth()) {
           Row(Modifier.weight(1f)
               .combinedClickable(
-                  onClick = { IslandState.openSelected(cardContext) },
+                  // v105: open THIS bubble's event —
+                  // with two bubbles the tapped card
+                  // need not be the global selection.
+                  onClick = {
+                      IslandState.openEvent(cardContext, ev) },
                   onLongClick = { IslandState.minimise() }),
               verticalAlignment = Alignment.CenterVertically) {
             if (ev.icon != null) Image(ev.icon, ev.appLabel,
@@ -7833,89 +7966,165 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
     }
     val count = suggestedWidgetCount(nativeCols, nativeRows)
     val shown = suggested.take(count)
+    val cols = nativeCols.coerceAtLeast(1)
+    // 1-row strip stays icon-only (settled design);
+    // header + labels appear from 2 native rows up.
+    val showHeader = nativeRows >= 2
+    val shownRows = if (shown.isEmpty()) 1
+        else (shown.size + cols - 1) / cols
     Surface(shape = RoundedCornerShape(22.dp),
         color = theme.sheet.copy(alpha = .55f),
         modifier = Modifier.fillMaxSize()
             .border(1.dp, theme.border,
                 RoundedCornerShape(22.dp))) {
-        Column(Modifier.fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 8.dp)) {
-            if (nativeRows >= 2) Row(
-                verticalAlignment = Alignment.CenterVertically) {
-                DuoGlyph("sparkle", BookAiPurple, 14.dp)
-                Spacer(Modifier.width(5.dp))
-                Text(tr("Suggested"), color = theme.onSheet,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1)
-            }
-            if (shown.isEmpty()) Box(
-                Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center) {
-                Text(tr("Suggested"),
-                    color = theme.onSheet.copy(alpha = .6f),
-                    fontSize = 13.sp)
-            } else Column(Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceEvenly) {
-                shown.chunked(nativeCols.coerceAtLeast(1))
-                    .forEach { rowApps ->
-                    Row(Modifier.fillMaxWidth(),
-                        horizontalArrangement =
-                            Arrangement.SpaceEvenly) {
-                        rowApps.forEach { app ->
-                            var sugBounds by remember(app.packageName) {
-                                mutableStateOf<android.graphics.Rect?>(null) }
-                            val sugHost = LocalView.current
-                            Column(
-                                horizontalAlignment =
-                                    Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onGloballyPositioned { c ->
-                                        val b = c.boundsInWindow()
-                                        sugBounds = android.graphics.Rect(
-                                            b.left.toInt(), b.top.toInt(),
-                                            b.right.toInt(), b.bottom.toInt()) }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    // v104: no clickable at
-                                    // all in edit mode — a
-                                    // disabled clickable still
-                                    // competes for the drag
-                                    // that should move the
-                                    // widget like any other.
-                                    .then(if (editMode) Modifier
-                                        else Modifier.clickable {
-                                            launchApp(context, app,
-                                                sugHost, sugBounds)
-                                        })
-                                    .padding(vertical = 2.dp)) {
-                                val icon = displayIconOf(app)
-                                val iconDp = (40f * scaleFactor)
-                                    .coerceAtMost(72f)
-                                if (icon != null) Image(icon,
-                                    contentDescription = app.label,
+        // v105 (Barney screenshot, outer portrait 4x2:
+        // bottom-row labels cut off by the widget edge):
+        // icon was a fixed 40dp x scaleFactor and the
+        // header/labels had no explicit lineHeight, so
+        // they inherited the ambient line box; header +
+        // rows of icon+label+padding then exceeded the
+        // footprint on short cells (outer portrait,
+        // landscape/book halves, scale-up) and Compose
+        // clipped the overflow at the bottom. Now the
+        // real footprint is measured and budgeted:
+        // padding + header + per-row (cell padding +
+        // icon + label line) always fits, shrinking the
+        // icon first and the label/header type only in
+        // very tight heights. Rows/cells are weighted,
+        // so each tap target still fills its whole cell
+        // however small the icon gets, and edit-mode
+        // drag (overlay-owned, no clickable here) is
+        // untouched.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val fontScale = LocalDensity.current.fontScale
+                .coerceIn(0.5f, 3f)
+            val innerW = if (maxWidth.value.isFinite())
+                maxWidth.value else cols * 90f
+            val innerH = if (maxHeight.value.isFinite())
+                maxHeight.value
+                else nativeRows.coerceAtLeast(1) * 90f
+            val tight = innerH < 130f
+            val vPad = if (tight) 6f else 8f
+            val headerSp = if (tight) 11.5f else 13f
+            val glyphDp = if (tight) 12f else 14f
+            val headerH = if (showHeader) maxOf(glyphDp,
+                headerSp * 1.25f * fontScale) else 0f
+            val rowH = ((innerH - vPad * 2 - headerH) /
+                shownRows).coerceAtLeast(1f)
+            val cellPadV = if (rowH < 48f) 1f else 2f
+            val labelSp = if (!showHeader || rowH >= 40f)
+                10f else (rowH * 0.25f).coerceIn(8.5f, 10f)
+            val labelH = if (showHeader)
+                labelSp * 1.28f * fontScale else 0f
+            val cellW = ((innerW - 20f) / cols)
+                .coerceAtLeast(1f)
+            val iconDp = minOf(
+                (40f * scaleFactor).coerceAtMost(72f),
+                rowH - cellPadV * 2 - labelH,
+                cellW - 8f).coerceAtLeast(12f)
+            Column(Modifier.fillMaxSize()
+                .padding(horizontal = 10.dp,
+                    vertical = vPad.dp)) {
+                if (showHeader) Row(
+                    verticalAlignment =
+                        Alignment.CenterVertically) {
+                    DuoGlyph("sparkle", BookAiPurple,
+                        glyphDp.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(tr("Suggested"),
+                        color = theme.onSheet,
+                        fontSize = headerSp.sp,
+                        lineHeight = (headerSp * 1.25f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                if (shown.isEmpty()) Box(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center) {
+                    Text(tr("Suggested"),
+                        color = theme.onSheet.copy(alpha = .6f),
+                        fontSize = headerSp.sp,
+                        lineHeight = (headerSp * 1.25f).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                } else Column(
+                    Modifier.weight(1f).fillMaxWidth()) {
+                    shown.chunked(cols)
+                        .forEach { rowApps ->
+                        Row(Modifier.weight(1f)
+                            .fillMaxWidth()) {
+                            rowApps.forEach { app ->
+                                var sugBounds by remember(app.packageName) {
+                                    mutableStateOf<android.graphics.Rect?>(null) }
+                                val sugHost = LocalView.current
+                                Column(
+                                    horizontalAlignment =
+                                        Alignment.CenterHorizontally,
+                                    verticalArrangement =
+                                        Arrangement.Center,
                                     modifier = Modifier
-                                        .size(iconDp.dp)
-                                        .clip(currentIconShape()))
-                                else Box(Modifier.size(iconDp.dp)
-                                    .clip(currentIconShape())
-                                    .background(theme.iconBg),
-                                    contentAlignment =
-                                        Alignment.Center) {
-                                    Text(app.label.take(1),
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .onGloballyPositioned { c ->
+                                            val b = c.boundsInWindow()
+                                            sugBounds = android.graphics.Rect(
+                                                b.left.toInt(), b.top.toInt(),
+                                                b.right.toInt(), b.bottom.toInt()) }
+                                        .clip(RoundedCornerShape(14.dp))
+                                        // v104: no clickable at
+                                        // all in edit mode — a
+                                        // disabled clickable still
+                                        // competes for the drag
+                                        // that should move the
+                                        // widget like any other.
+                                        .then(if (editMode) Modifier
+                                            else Modifier.clickable {
+                                                launchApp(context, app,
+                                                    sugHost, sugBounds)
+                                            })
+                                        .padding(
+                                            vertical = cellPadV.dp,
+                                            horizontal = 2.dp)) {
+                                    val icon = displayIconOf(app)
+                                    if (icon != null) Image(icon,
+                                        contentDescription = app.label,
+                                        modifier = Modifier
+                                            .size(iconDp.dp)
+                                            .clip(currentIconShape()))
+                                    else Box(Modifier.size(iconDp.dp)
+                                        .clip(currentIconShape())
+                                        .background(theme.iconBg),
+                                        contentAlignment =
+                                            Alignment.Center) {
+                                        val letterSp = (iconDp *
+                                            0.45f).coerceIn(9f, 16f)
+                                        Text(app.label.take(1),
+                                            color = theme.onSheet,
+                                            fontSize = letterSp.sp,
+                                            lineHeight =
+                                                (letterSp * 1.1f).sp,
+                                            fontWeight =
+                                                FontWeight.Bold)
+                                    }
+                                    if (showHeader) Text(app.label,
                                         color = theme.onSheet,
-                                        fontWeight = FontWeight.Bold)
+                                        fontSize = labelSp.sp,
+                                        lineHeight =
+                                            (labelSp * 1.28f).sp,
+                                        maxLines = 1,
+                                        overflow =
+                                            TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier =
+                                            Modifier.fillMaxWidth())
                                 }
-                                if (nativeRows >= 2) Text(app.label,
-                                    color = theme.onSheet,
-                                    fontSize = 10.sp, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis)
                             }
+                            // Keep partial rows aligned.
+                            repeat(cols - rowApps.size) {
+                                Spacer(Modifier.weight(1f)
+                                    .fillMaxHeight()) }
                         }
-                        // Keep partial rows aligned.
-                        repeat(nativeCols.coerceAtLeast(1) -
-                            rowApps.size) {
-                            Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

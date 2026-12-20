@@ -1968,6 +1968,14 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             }
                             @Composable
                             fun TaskbarDock() {
+                                val (dockW, dockH) =
+                                    taskbarDockExtentDp(
+                                        favs.size + recs.size,
+                                        iconSize,
+                                        recs.isNotEmpty(),
+                                        prefs.searchButtonStyle ==
+                                            "fused",
+                                        sideDock)
                                 Surface(shape = RoundedCornerShape(26.dp),
                                     color = if (prefs.dockFrameless)
                                         androidx.compose.ui.graphics.Color.Transparent
@@ -1980,7 +1988,15 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     // Border + frosted wash
                                     // (below) match home DockBar.
                                     shadowElevation = 0.dp,
+                                    // v126: exact intrinsic
+                                    // size, required — the
+                                    // full-height Library
+                                    // rail window must not
+                                    // stretch the dock pill
+                                    // (see taskbarDockExtentDp).
                                     modifier = Modifier
+                                        .requiredSize(dockW.dp,
+                                            dockH.dp)
                                         .onGloballyPositioned { c ->
                                             val b = c.boundsInWindow()
                                             if (b != dockBounds)

@@ -3972,19 +3972,24 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // direct morph to bubble/pancake.
                 contentAlignment = if (islandLeft)
                     Alignment.TopStart else Alignment.TopEnd,
-                // v125: ONE animation (see Island.kt
-                // CAPSULE_MORPH_*): no crossfade — both
-                // states co-drawn translucent at full
-                // size outside the unclipped animated
-                // bounds was the ghosting in Barney's
-                // videos. Clipped size morph only,
-                // anchored top dock-side corner.
+                // v125/v126: ONE morph (see Island.kt
+                // CAPSULE_MORPH_*): clipped size morph
+                // anchored top dock-side corner, with
+                // the crossfade INSIDE the clipped
+                // bounds on the same tween. v125 had
+                // no fade, so retract popped: expanded
+                // vanished, minimised icons swapped in
+                // inside shrinking bounds (Barney
+                // video). Unclipped co-drawn states
+                // were the v125 ghost — clip stays.
                 transitionSpec = {
                     ContentTransform(
-                        androidx.compose.animation
-                            .EnterTransition.None,
-                        androidx.compose.animation
-                            .ExitTransition.None,
+                        fadeIn(tween(
+                            CAPSULE_MORPH_FADE_MS,
+                            easing = FastOutSlowInEasing)),
+                        fadeOut(tween(
+                            CAPSULE_MORPH_FADE_MS,
+                            easing = FastOutSlowInEasing)),
                         sizeTransform = androidx.compose.animation.SizeTransform(
                             clip = CAPSULE_MORPH_CLIP) { _, _ ->
                                 tween(CAPSULE_MORPH_TWEEN_MS,

@@ -1,4 +1,4 @@
-# Content rating + target audience (v125)
+# Content rating + target audience (v126)
 
 IARC questionnaire answers:
 - Category: Utility / Productivity (launcher).

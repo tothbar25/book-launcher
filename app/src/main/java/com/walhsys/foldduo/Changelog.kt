@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 131
+const val CURRENT_VERSION_CODE = 132
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.126.0", 132,
+        "Taskbar dock no longer stretches beside the Library",
+        "\u2022 With the App Library open beside the taskbar, the dock pill stretched to most of the screen height \u2014 icons spaced down a huge background with the search pill detached below \u2014 while the same dock on the home screen and taskbar alone was compact. The full-height Library rail window was leaking its height into the dock surface. The taskbar dock is now locked to the exact size of the home dock, so no window geometry can stretch it again, side or bottom.\n\u2022 The Live Capsule retracts smoothly again: the expanded card was vanishing instantly and the minimised pill popping in with its icons swapped. It now crossfades inside the clipped opening/closing morph, so expand and retract are one smooth movement with no ghosting.\n\u2022 No permission, default or layout change: installs straight over the previous version with everything preserved.",
+        "A t\u00e1lca dokkja t\u00f6bb\u00e9 nem ny\u00falik meg a K\u00f6nyvt\u00e1r mellett",
+        "\u2022 Az Alkalmaz\u00e1sk\u00f6nyvt\u00e1r mellett nyitva a t\u00e1lca dokkpirul\u00e1ja a k\u00e9perny\u0151 magass\u00e1g\u00e1nak nagy r\u00e9sz\u00e9re ny\u00falt \u2014 az ikonok egy hatalmas h\u00e1tt\u00e9ren sz\u00e9tsz\u00f3rva, a keres\u0151pirula lev\u00e1lva alatta \u2014, mik\u00f6zben ugyanaz a dokk a kezd\u0151k\u00e9perny\u0151n \u00e9s \u00f6nmag\u00e1ban a t\u00e1lc\u00e1n kompakt volt. A teljes magass\u00e1g\u00fa K\u00f6nyvt\u00e1r-s\u00edn ablaka besziv\u00e1rogtatta a magass\u00e1g\u00e1t a dokk fel\u00fclet\u00e9be. A t\u00e1lca dokkja most a kezd\u0151k\u00e9perny\u0151 dokkj\u00e1nak pontos m\u00e9ret\u00e9re van z\u00e1rva, \u00edgy semmilyen ablakgeometria nem ny\u00fajthatja meg t\u00f6bb\u00e9, oldalt sem, alul sem.\n\u2022 Az \u00c9l\u0151 Kapszula \u00fajra sim\u00e1n h\u00faz\u00f3dik vissza: a kinyitott k\u00e1rtya azonnal elt\u0171nt, \u00e9s a kicsiny\u00edtett pirula felcser\u00e9lt ikonokkal ugrott be. Most a v\u00e1gott nyit\u00f3/z\u00e1r\u00f3 morfban t\u0171nik \u00e1t, \u00edgy a nyit\u00e1s \u00e9s a visszah\u00faz\u00e1s egyetlen sima mozg\u00e1s, szellemk\u00e9p n\u00e9lk\u00fcl.\n\u2022 Nincs enged\u00e9ly-, alap\u00e9rtelmez\u00e9s- vagy elrendez\u00e9sv\u00e1ltoz\u00e1s: egyenesben telep\u00fcl az el\u0151z\u0151 verzi\u00f3 f\u00f6l\u00e9, mindent meg\u0151rizve."),
     ChangelogEntry("0.125.0", 131,
         "Capsule expand fixed, diagnostics removed, Play-ready",
         "\u2022 The expanded Live Capsule no longer ghosts over the screen while it opens. It was running three animations at once \u2014 a crossfade, an unclipped size morph and a second size animation inside each bubble \u2014 so both cards showed translucent at full size over whatever was underneath. Now there is one clipped opening animation and nothing else.\n\u2022 Diagnostics are gone from Settings, along with the diagnostic log itself: no overlay/capsule/taskbar/widget log is kept on the phone any more, and old diagnostic data is deleted on update.\n\u2022 Prepared for Google Play: a signed app bundle, a complete privacy policy and the full set of store declarations are ready in the project, with an in-app privacy summary under Settings \u203a Privacy & learning \u203a Your data. App backup is now fully off, so your layout and learning stay on this phone.\n\u2022 No permission, default or layout change: installs straight over the previous version with everything preserved.",

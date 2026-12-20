@@ -5,6 +5,22 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.126.0 (132)
+- Taskbar dock stretch beside Library fixed (Barney
+  video/screenshot): dock pill stretched to most of
+  the rail height, icons spaced, search detached,
+  while home/taskbar-alone dock compact. Full-height
+  Library rail window (v121 explicit maximum-bounds)
+  leaked height as min constraint through fillMaxSize
+  rail chain + Surface min-constraint propagation.
+  TaskbarDock surface now requiredSize() to exact
+  intrinsic extent (taskbarDockExtentDp, V126Test):
+  padding/gaps/divider/fused/icon x1.10, bottom
+  height fixed 92. Capsule retract smooth morph:
+  crossfade restored INSIDE clipped morph (same
+  260ms tween); v125 no-fade popped expanded->mini
+  with icons swapped. No new strings/permissions.
+
 ## 0.125.0 (131)
 - Capsule expand ghosting fixed (Barney videos, Changelog
   screen, Samsung Capture live+normal): root cause three

@@ -3,9 +3,9 @@ import org.junit.Test
 import org.junit.Assert.*
 class V125Test {
  @Test fun versionAndChangelog() {
-  assertEquals(131, CURRENT_VERSION_CODE)
-  assertEquals(131, changelogEntries.first().code)
-  assertEquals("0.125.0", changelogEntries.first().version)
+  assertTrue(CURRENT_VERSION_CODE >= 131)
+  assertTrue(changelogEntries.any {
+   it.code == 131 && it.version == "0.125.0" })
  }
  // Barney videos: expand ghosted because crossfade +
  // unclipped SizeTransform + nested animateContentSize
@@ -13,7 +13,7 @@ class V125Test {
  // nested size animation may come back.
  @Test fun capsuleMorphIsOneClippedAnimation() {
   assertTrue(CAPSULE_MORPH_CLIP)
-  assertEquals(0, CAPSULE_MORPH_FADE_MS)
+  assertEquals(CAPSULE_MORPH_TWEEN_MS, CAPSULE_MORPH_FADE_MS) // v126: fade inside clipped morph
   assertEquals(260, CAPSULE_MORPH_TWEEN_MS)
   assertFalse(CAPSULE_BUBBLE_NESTED_SIZE_ANIM)
  }

@@ -845,3 +845,10 @@ to v107 (verified before delivery).
   declaration/data-safety/rating submission, listing upload
   + device screenshots, coffee merchant/products, testing
   track. See docs/play/PLAY_RELEASE.md.
+
+- v126 (0.126.0/132): taskbar dock exact-size fix beside
+  Library (requiredSize intrinsic extent). No new
+  permission/endpoint/SDK/data/strings. Direct update
+  over v125, cert identical (verified before delivery).
+  Play blockers unchanged (account-only, see
+  docs/play/PLAY_RELEASE.md).

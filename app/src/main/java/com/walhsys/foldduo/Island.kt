@@ -1806,7 +1806,17 @@ fun CapsuleMiniTimerText(text: String) {
  *  content animates inside it). Pure constants so
  *  the regression is unit-tested. */
 const val CAPSULE_MORPH_CLIP = true
-const val CAPSULE_MORPH_FADE_MS = 0
+// v126 (Barney video): v125's no-crossfade morph
+// fixed expand ghosting but broke retract — the
+// expanded card vanished instantly and the
+// minimised pill (icons in swapped order) popped
+// in inside the still-large shrinking bounds.
+// Crossfade is safe now that the morph is CLIPPED:
+// both states fade only inside the animated bounds,
+// never full-size outside them (the v125 ghost).
+// Fade runs the same 260ms tween as the size morph,
+// so expand and retract are one smooth morph.
+const val CAPSULE_MORPH_FADE_MS = 260
 const val CAPSULE_MORPH_TWEEN_MS = 260
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
 

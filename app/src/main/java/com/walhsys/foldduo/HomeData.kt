@@ -1902,26 +1902,51 @@ fun sideDockBiasForSurface(v: Float,
 }
 fun sideDockCentreDp(surfaceHeightDp: Int, bias: Float,
                      topReserveDp: Int = 72,
-                     bottomReserveDp: Int = 128): Float {
+                     bottomReserveDp: Int = 128,
+                     dockHeightDp: Float = 0f): Float {
     val avail = (surfaceHeightDp - topReserveDp -
         bottomReserveDp).coerceAtLeast(1)
-    return topReserveDp + avail *
-        (sideDockBiasClamped(bias) + 1f) / 2f
+    // v123 (David: dock moved down, trigger went way
+    // too far down): BiasAlignment travel is the
+    // padded rail MINUS the dock's own height, not
+    // the whole rail. Ignoring dock height (v119-
+    // v122) amplified every dock move roughly 2x in
+    // the trigger, so it overshot the dock badly.
+    val travel = (avail - dockHeightDp)
+        .coerceAtLeast(0f)
+    return topReserveDp + dockHeightDp / 2f +
+        travel * (sideDockBiasClamped(bias) + 1f) / 2f
 }
-/** v121: trigger anchor. At the default bias the
- *  trigger returns to its exact pre-v119 anchor
- *  (screen centre, capsule-zone shift aside);
- *  moving the dock moves the trigger by the same
- *  delta the dock centre moved. Reset therefore
- *  restores every dependent exactly. Pure. */
+/** v123 (Barney): the taskbar trigger handle is
+ *  ALWAYS vertically in the middle of the dock.
+ *  Supersedes the v121 screen-centre-plus-delta
+ *  anchor (that delta used full-rail travel and
+ *  overshot: David). A measured dock centre from
+ *  home wins when present; a bias change since
+ *  that measurement is applied with the true
+ *  BiasAlignment travel (rail minus dock height),
+ *  so Settings-slider moves land exactly too.
+ *  Pure. */
 fun sideDockTriggerCentreDp(surfaceHeightDp: Int,
-        bias: Float, bottomReserveDp: Int = 128): Float =
-    surfaceHeightDp / 2f +
-        (sideDockCentreDp(surfaceHeightDp, bias,
-            bottomReserveDp = bottomReserveDp) -
-         sideDockCentreDp(surfaceHeightDp,
-            SIDE_DOCK_BIAS_DEFAULT,
-            bottomReserveDp = bottomReserveDp))
+        bias: Float, bottomReserveDp: Int = 128,
+        dockHeightDp: Float = 0f,
+        measuredCentreDp: Float = -1f,
+        measuredBias: Float = Float.NaN): Float {
+    if (measuredCentreDp >= 0f &&
+            !measuredBias.isNaN()) {
+        val avail = (surfaceHeightDp - 72 -
+            bottomReserveDp).coerceAtLeast(1)
+        val travel = (avail - dockHeightDp)
+            .coerceAtLeast(0f)
+        return measuredCentreDp +
+            (sideDockBiasClamped(bias) -
+             sideDockBiasClamped(measuredBias)) *
+            travel / 2f
+    }
+    return sideDockCentreDp(surfaceHeightDp, bias,
+        bottomReserveDp = bottomReserveDp,
+        dockHeightDp = dockHeightDp)
+}
 /** v121: release snap for the dock-height drag:
  *  magnet to the default near it, else nearest
  *  0.05 step. Pure. */

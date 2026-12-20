@@ -1922,6 +1922,40 @@ class Prefs(context: Context) {
         sp.getInt("dockFrameScreenWDp", 0)); private set
     var dockFrameScreenHDp by mutableStateOf(
         sp.getInt("dockFrameScreenHDp", 0)); private set
+    // v123: measured side-dock centre/height/bias
+    // on home, so the taskbar trigger handle sits
+    // exactly in the middle of the dock over other
+    // apps (David: trigger overshot a moved dock).
+    var dockCentreDp by mutableStateOf(
+        sp.getFloat("dockCentreDp", -1f)); private set
+    var dockCentreHeightDp by mutableStateOf(
+        sp.getFloat("dockCentreHeightDp", 0f))
+        private set
+    var dockCentreBias by mutableStateOf(
+        sp.getFloat("dockCentreBias", Float.NaN))
+        private set
+    var dockCentreScreenWDp by mutableStateOf(
+        sp.getInt("dockCentreScreenWDp", 0)); private set
+    var dockCentreScreenHDp by mutableStateOf(
+        sp.getInt("dockCentreScreenHDp", 0)); private set
+    fun recordDockCentre(centre: Float, height: Float,
+                         bias: Float, w: Int, h: Int) {
+        if (kotlin.math.abs(centre - dockCentreDp) < 0.5f &&
+            kotlin.math.abs(height -
+                dockCentreHeightDp) < 0.5f &&
+            kotlin.math.abs(bias - dockCentreBias) < 0.005f &&
+            w == dockCentreScreenWDp &&
+            h == dockCentreScreenHDp) return
+        dockCentreDp = centre
+        dockCentreHeightDp = height
+        dockCentreBias = bias
+        dockCentreScreenWDp = w
+        dockCentreScreenHDp = h
+        sp.edit().putFloat("dockCentreDp", centre)
+            .putFloat("dockCentreHeightDp", height)
+            .putFloat("dockCentreBias", bias)
+            .putInt("dockCentreScreenWDp", w)
+            .putInt("dockCentreScreenHDp", h).apply() }
     fun recordDockFrame(top: Float, bottom: Float,
                         w: Int, h: Int) {
         if (kotlin.math.abs(top - dockFrameTopDp) < 0.5f &&
@@ -2341,16 +2375,67 @@ fun handlePaletteKind(systemDark: Boolean,
     // with dark glyph, readable on dark surfaces;
     // dark scheme unchanged.
     HandlePaletteKind.Theme
+/** v123 (Barney/David screenshot: grey handle
+ *  standing out on white Google): trigger handle
+ *  over another app follows that app's lightness,
+ *  like light system mode — light app, light
+ *  handle with dark dots; dark app, dark handle.
+ *  Unknown app lightness keeps the theme palette
+ *  (v118 light-scheme behaviour on home/Library
+ *  is untouched: only the over-app trigger passes
+ *  appIsLight). Pure, tested. */
+fun handlePaletteOverApp(themeIsLight: Boolean,
+        appIsLight: Boolean?): HandlePaletteKind =
+    when {
+        appIsLight == null -> HandlePaletteKind.Theme
+        appIsLight && !themeIsLight ->
+            HandlePaletteKind.ForcedLight
+        !appIsLight && themeIsLight ->
+            HandlePaletteKind.ForcedDark
+        else -> HandlePaletteKind.Theme
+    }
+/** Relative luminance of an ARGB colour, 0..1.
+ *  Pure. */
+fun colourLuminance(argb: Int): Float {
+    fun lin(c: Int): Float {
+        val v = c / 255f
+        return if (v <= 0.03928f) v / 12.92f
+        else Math.pow(((v + 0.055f) / 1.055f)
+            .toDouble(), 2.4).toFloat() }
+    return 0.2126f * lin((argb shr 16) and 0xFF) +
+        0.7152f * lin((argb shr 8) and 0xFF) +
+        0.0722f * lin(argb and 0xFF)
+}
+/** Light/dark verdict for an app background
+ *  colour; mid tones and translucent colours are
+ *  honestly unknown (null -> theme palette). */
+fun appBackgroundIsLight(argb: Int?): Boolean? {
+    if (argb == null) return null
+    if (((argb ushr 24) and 0xFF) < 128) return null
+    val lum = colourLuminance(argb)
+    return when {
+        lum >= 0.55f -> true
+        lum <= 0.18f -> false
+        else -> null }
+}
 fun handleFillColor(theme: DuoTheme,
-                    systemDark: Boolean): Color =
-    when (handlePaletteKind(systemDark, theme.isLight)) {
+                    systemDark: Boolean,
+                    appIsLight: Boolean? = null): Color =
+    when (if (appIsLight == null)
+            handlePaletteKind(systemDark, theme.isLight)
+          else handlePaletteOverApp(theme.isLight,
+            appIsLight)) {
         HandlePaletteKind.Theme -> theme.dockBg
         HandlePaletteKind.ForcedLight -> Color.White
         HandlePaletteKind.ForcedDark -> Color(0xFF1A1A1C)
     }
 fun handleGlyphColor(theme: DuoTheme,
-                     systemDark: Boolean): Color =
-    when (handlePaletteKind(systemDark, theme.isLight)) {
+                     systemDark: Boolean,
+                     appIsLight: Boolean? = null): Color =
+    when (if (appIsLight == null)
+            handlePaletteKind(systemDark, theme.isLight)
+          else handlePaletteOverApp(theme.isLight,
+            appIsLight)) {
         HandlePaletteKind.Theme -> theme.onSheet
         HandlePaletteKind.ForcedLight -> Color(0xFF1C1C1E)
         HandlePaletteKind.ForcedDark -> Color.White

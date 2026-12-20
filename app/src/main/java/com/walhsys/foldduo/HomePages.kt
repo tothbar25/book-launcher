@@ -819,11 +819,12 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 // once, snapped, on release.
                 var dockDragBias by remember {
                     mutableStateOf<Float?>(null) }
+                val railConfig = LocalConfiguration.current
+                val railDensity = LocalDensity.current
                 val effectiveDockBias =
                     sideDockBiasForSurface(dockDragBias
                         ?: prefs.sideDockBias,
-                        LocalConfiguration.current
-                            .screenHeightDp)
+                        railConfig.screenHeightDp)
               AnimatedVisibility(
                 visible = !librarySearchExpanded,
                 enter = fadeIn(tween(220)),
@@ -834,7 +835,34 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                     .padding(top = topReserve.dp + islandShift, bottom = bottomReserve.dp),
                     contentAlignment = BiasAlignment(0f,
                         effectiveDockBias)) {
-                    Box(Modifier.scale(dockScale)) {
+                    Box(Modifier.scale(dockScale)
+                        // v123: record the measured dock
+                        // centre/height/bias so the
+                        // taskbar trigger handle sits
+                        // exactly in the middle of the
+                        // dock over other apps. Skipped
+                        // mid-drag (transient bias); the
+                        // release commit re-records.
+                        .onGloballyPositioned { coords ->
+                            if (dockDragBias == null) {
+                                val centreDp = with(
+                                    railDensity) {
+                                    (coords.positionInRoot().y +
+                                        coords.size.height /
+                                        2f).toDp().value }
+                                val heightDp = with(
+                                    railDensity) {
+                                    coords.size.height
+                                        .toDp().value }
+                                prefs.recordDockCentre(
+                                    centreDp, heightDp,
+                                    effectiveDockBias,
+                                    railConfig
+                                        .screenWidthDp,
+                                    railConfig
+                                        .screenHeightDp)
+                            }
+                        }) {
                         DockBar(dock, recents, vertical = true, prefs = prefs, allApps = apps,
                             suggestedKeys = suggestedDockKeys,
                             searchStyle = prefs.searchButtonStyle,

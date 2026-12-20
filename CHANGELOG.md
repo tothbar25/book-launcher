@@ -5,6 +5,31 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.123.0 (129)
+- Trigger handle always vertically middle of dock
+  (Barney; David: dock down, trigger way too far
+  down). Root cause: trigger delta used full rail
+  travel, BiasAlignment dock travel is rail minus
+  dock height (~2x overshoot). Measured dock
+  centre/height/bias recorded on home (persisted),
+  trigger centred exactly there, bias changes
+  applied with true travel; taskbar copy bias now
+  per-surface clamped like home. Supersedes v121
+  screen-centre anchor. Capsule-zone clearance and
+  bottom clamp still apply at extremes.
+- Trigger handle lightness follows foreground app:
+  light/white app (Google screenshot) -> light
+  handle dark dots like light system mode, dark
+  app -> dark handle. Foreground package from
+  existing accessibility window-state events (no
+  content, canRetrieveWindowContent=false, no
+  screenshot capability added) or usage-stats
+  fallback on existing IME tick; lightness from
+  app declared theme windowBackground/
+  colorBackground luminance, cached. In-app theme
+  toggles disagreeing with declared theme can
+  mismatch; mid tones unknown -> theme palette.
+
 ## 0.122.0 (128)
 - Split screen removed (Barney video: selected app
   Edge never opened, wrong app Muse handed back

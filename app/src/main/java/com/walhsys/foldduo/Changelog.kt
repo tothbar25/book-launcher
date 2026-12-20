@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 128
+const val CURRENT_VERSION_CODE = 129
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.123.0", 129,
+        "Trigger handle centred on the dock, matches light apps",
+        "\u2022 The taskbar trigger handle now always sits vertically in the middle of the dock, wherever you move the dock. Before, moving the dock down sent the handle way too far down (D\u00e1vid): the trigger travelled the full rail height while the dock itself travels the rail minus its own height, so it overshot by roughly double. Boo(k) now measures the real dock centre on the home screen and puts the handle exactly there.\n\u2022 Over a very light or white app (like Google), the trigger handle turns light with dark dots, like light system mode, instead of standing out as a grey pill; over a dark app it turns dark. It reads the foreground app's declared theme background \u2014 no screenshot and no window content is ever read. Apps whose in-app theme toggle disagrees with their declared theme may not match.",
+        "A foganty\u00fa a dokk k\u00f6zep\u00e9n, illeszkedik a vil\u00e1gos alkalmaz\u00e1sokhoz",
+        "\u2022 A t\u00e1lca foganty\u00faja most mindig f\u00fcgg\u0151legesen a dokk k\u00f6zep\u00e9n \u00fcl, b\u00e1rhova mozgatod a dokkot. Kor\u00e1bban a dokk lefel\u00e9 mozgat\u00e1sa a foganty\u00fat sokkal t\u00fal messzire vitte le (D\u00e1vid): a foganty\u00fa a teljes s\u00ednmagass\u00e1got utazta be, mik\u00f6zben maga a dokk a s\u00edn m\u00ednusz saj\u00e1t magass\u00e1g\u00e1t, \u00edgy nagyj\u00e1b\u00f3l dupl\u00e1n t\u00fall\u0151tt. A Boo(k) most megm\u00e9ri a dokk val\u00f3di k\u00f6zep\u00e9t a kezd\u0151k\u00e9perny\u0151n, \u00e9s pontosan oda teszi a foganty\u00fat.\n\u2022 Nagyon vil\u00e1gos vagy feh\u00e9r alkalmaz\u00e1s felett (mint a Google) a foganty\u00fa vil\u00e1goss\u00e1 v\u00e1lik s\u00f6t\u00e9t pontokkal, mint vil\u00e1gos rendszerm\u00f3dban, ahelyett hogy sz\u00fcrke pirulak\u00e9nt kiugrana; s\u00f6t\u00e9t alkalmaz\u00e1s felett els\u00f6t\u00e9t\u00fcl. Az el\u0151t\u00e9rben l\u00e9v\u0151 alkalmaz\u00e1s deklar\u00e1lt t\u00e9mah\u00e1tter\u00e9t olvassa \u2014 sosem k\u00e9sz\u00fcl k\u00e9perny\u0151fot\u00f3, \u00e9s ablak tartalma sem olvashat\u00f3. Azok az alkalmaz\u00e1sok, amelyek bels\u0151 t\u00e9mav\u00e1lt\u00f3ja elt\u00e9r a deklar\u00e1lt t\u00e9m\u00e1jukt\u00f3l, esetleg nem illeszkednek."),
     ChangelogEntry("0.122.0", 128,
         "Split screen removed, pop-up window stays",
         "\u2022 Split screen is gone: from the taskbar menu, the dock long-press menu and taskbar drag. Android gives a third-party launcher no reliable way to force Samsung split-screen \u2014 in testing the selected app did not even open and the wrong app came back full screen, so rather than keep a broken entry it is removed.\n\u2022 Pop-up window stays everywhere it worked: taskbar and dock long-press menus, and dragging a taskbar icon up.\n\u2022 The split-screen diagnostics card is removed too.",

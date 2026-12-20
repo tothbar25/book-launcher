@@ -2,20 +2,25 @@ package com.walhsys.foldduo
 import org.junit.Test
 import org.junit.Assert.*
 class V121Test {
+ // v123 supersedes the v121 anchor: Barney wants
+ // the handle always in the middle of the dock,
+ // and the v121 full-rail delta overshot a moved
+ // dock (David). Trigger centre = dock centre.
  @Test fun resetTriggerExactDefaultAnchor() {
-  // Reset (default bias) = exact pre-v119 centred anchor
-  assertEquals(450f, sideDockTriggerCentreDp(900,
+  assertEquals(sideDockCentreDp(900,
+      SIDE_DOCK_BIAS_DEFAULT),
+      sideDockTriggerCentreDp(900,
       SIDE_DOCK_BIAS_DEFAULT), 0.001f)
-  assertEquals(450f, sideDockTriggerCentreDp(900,
-      SIDE_DOCK_BIAS_DEFAULT, 104), 0.001f)
  }
  @Test fun triggerFollowsDockDelta() {
   val moved = sideDockTriggerCentreDp(900, 0.5f)
-  val dockDelta = sideDockCentreDp(900, 0.5f) -
-      sideDockCentreDp(900, SIDE_DOCK_BIAS_DEFAULT)
-  assertEquals(450f + dockDelta, moved, 0.001f)
-  assertTrue(moved > 450f)
-  assertTrue(sideDockTriggerCentreDp(900, -0.85f) < 450f)
+  assertEquals(sideDockCentreDp(900, 0.5f),
+      moved, 0.001f)
+  assertTrue(moved > sideDockTriggerCentreDp(900,
+      SIDE_DOCK_BIAS_DEFAULT))
+  assertTrue(sideDockTriggerCentreDp(900, -0.85f) <
+      sideDockTriggerCentreDp(900,
+      SIDE_DOCK_BIAS_DEFAULT))
  }
  @Test fun dragSnap() {
   assertEquals(SIDE_DOCK_BIAS_DEFAULT,

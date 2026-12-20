@@ -507,6 +507,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private var menuIconBounds: android.graphics.Rect? = null
     private var suggestedKeys by mutableStateOf<Set<String>>(emptySet())
     private var imeVisible by mutableStateOf(false)
+    // v123: foreground app lightness for the trigger
+    // handle. Package from accessibility window
+    // events (GestureAccessibilityService) or, when
+    // that is off, usage-stats foreground events on
+    // the existing IME tick (throttled, only while
+    // the trigger is live over another app).
+    private var usageForegroundPackage by
+        mutableStateOf<String?>(null)
+    private var lastUsageForegroundCheckMs = 0L
+    private val appLightCache =
+        mutableMapOf<String, Boolean?>()
+    private var lastTriggerCentreDiagDp = -1f
     // v90: live navigation mode (bottom summon).
     private var gestureNav by mutableStateOf(true)
     // v95: current surface, refreshed on fold/
@@ -728,12 +740,115 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         } catch (e: Exception) { false }
     }
 
+    /** v123: most recent foreground package from
+     *  usage events (existing Usage Access grant,
+     *  recents already use it). Null without the
+     *  grant or with no recent switch. */
+    private fun usageForegroundPackage(): String? {
+        if (!hasUsageAccess(this)) return null
+        return try {
+            val usm = getSystemService(
+                android.app.usage.UsageStatsManager::class.java)
+                ?: return null
+            val end = System.currentTimeMillis()
+            val events = usm.queryEvents(
+                end - 10L * 60 * 1000, end)
+            val event =
+                android.app.usage.UsageEvents.Event()
+            var pkg: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType ==
+                    android.app.usage.UsageEvents.Event
+                        .ACTIVITY_RESUMED ||
+                    event.eventType ==
+                    android.app.usage.UsageEvents.Event
+                        .MOVE_TO_FOREGROUND) {
+                    val p = event.packageName
+                    if (p != null && p != packageName &&
+                        p != "com.android.systemui")
+                        pkg = p
+                }
+            }
+            pkg
+        } catch (e: Exception) { null }
+    }
+
+    /** v123: is the foreground app light or dark?
+     *  Resolved from its own theme background
+     *  (windowBackground / colorBackground) — no
+     *  screenshot, no window content. Apps with an
+     *  in-app theme toggle that disagrees with
+     *  their declared theme can mismatch; mid
+     *  tones stay unknown and keep the theme
+     *  palette. Cached per package + night mode. */
+    private fun foregroundAppIsLight(
+            pkg: String?): Boolean? {
+        if (pkg == null || pkg == packageName)
+            return null
+        val night = resources.configuration.uiMode and
+            android.content.res.Configuration
+                .UI_MODE_NIGHT_MASK
+        val key = pkg + "|" + night
+        if (appLightCache.containsKey(key))
+            return appLightCache[key]
+        val result = try {
+            val pm = packageManager
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            val activityTheme = launch?.component?.let {
+                try { pm.getActivityInfo(it, 0).theme }
+                catch (e: Exception) { 0 } } ?: 0
+            val themeRes = if (activityTheme != 0)
+                activityTheme
+            else pm.getApplicationInfo(pkg, 0).theme
+            if (themeRes == 0) null else {
+                val pkgCtx = createPackageContext(pkg, 0)
+                val themed = android.view.ContextThemeWrapper(
+                    pkgCtx, themeRes)
+                val ta = themed.theme.obtainStyledAttributes(
+                    intArrayOf(
+                        android.R.attr.windowBackground,
+                        android.R.attr.colorBackground))
+                try {
+                    val drawable = ta.getDrawable(0)
+                    val argb = when {
+                        drawable is
+                            android.graphics.drawable
+                                .ColorDrawable ->
+                            drawable.color
+                        ta.hasValue(1) -> try {
+                            ta.getColor(1, 0) }
+                            catch (e: Exception) { null }
+                        else -> null }
+                    appBackgroundIsLight(argb)
+                } finally { ta.recycle() }
+            }
+        } catch (e: Exception) { null }
+        appLightCache[key] = result
+        OverlayDiagnostics.log(this, "taskbar",
+            "handle appIsLight=" + result)
+        return result
+    }
+
     private val imePoll = object : Runnable {
         override fun run() {
             val live = !IslandState.launcherForeground.value &&
                 allowedOnThisScreen()
             if (!live) { imePolling = false; return }
             onImeVisibleChanged(sampleImeOpen())
+            // v123: foreground package fallback for
+            // handle lightness, at most every 2s and
+            // only on this already-live tick.
+            val nowMs = System.currentTimeMillis()
+            if (GestureAccessibilityService
+                    .foregroundPackage == null &&
+                nowMs - lastUsageForegroundCheckMs >=
+                    2000L) {
+                lastUsageForegroundCheckMs = nowMs
+                usageForegroundPackage()?.let {
+                    if (it != usageForegroundPackage)
+                        usageForegroundPackage = it }
+            }
             handler.postDelayed(this, 400)
         }
     }
@@ -1173,17 +1288,52 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             density > 0f)
                         (recordedAnchorPx / density).toInt()
                         else 108
-                    // v121: trigger follows the dock
-                    // height by delta from default, so
-                    // reset restores the exact pre-v119
-                    // centred anchor (v119 centred it on
-                    // the biased dock centre, way too
-                    // high after a reset).
+                    // v123 (Barney/David): handle always
+                    // vertically in the middle of the
+                    // dock. Measured dock centre from
+                    // home wins (same surface only);
+                    // otherwise the true BiasAlignment
+                    // centre with an estimated dock
+                    // height. Supersedes the v121
+                    // screen-centre-plus-delta anchor,
+                    // whose full-rail travel overshot a
+                    // moved dock by roughly 2x.
+                    val config = resources.configuration
+                    val measuredValid =
+                        prefs.dockCentreDp >= 0f &&
+                        prefs.dockCentreScreenWDp ==
+                            config.screenWidthDp &&
+                        prefs.dockCentreScreenHDp ==
+                            config.screenHeightDp
                     val dockCentreDp = sideDockTriggerCentreDp(
-                        surfaceHDp, prefs.sideDockBias,
+                        if (measuredValid)
+                            config.screenHeightDp
+                        else surfaceHDp,
+                        sideDockBiasForSurface(
+                            prefs.sideDockBias,
+                            config.screenHeightDp),
                         bottomReserveDp =
                             sideSearchReserveDp(
-                                prefs.searchButtonStyle))
+                                prefs.searchButtonStyle),
+                        dockHeightDp = if (measuredValid)
+                            prefs.dockCentreHeightDp
+                        else 400f,
+                        measuredCentreDp = if (measuredValid)
+                            prefs.dockCentreDp else -1f,
+                        measuredBias = if (measuredValid)
+                            prefs.dockCentreBias
+                        else Float.NaN)
+                    if (kotlin.math.abs(dockCentreDp -
+                            lastTriggerCentreDiagDp) > 1f) {
+                        lastTriggerCentreDiagDp =
+                            dockCentreDp
+                        OverlayDiagnostics.log(this,
+                            "taskbar",
+                            "trigger centreDp=" +
+                            dockCentreDp.toInt() +
+                            " measured=" + measuredValid +
+                            " bias=" + prefs.sideDockBias)
+                    }
                     val desiredTopDp =
                         taskbarSideTriggerTopDp(surfaceHDp,
                             TASKBAR_TRIGGER_SIDE_HEIGHT_DP,
@@ -1420,6 +1570,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // that edge. Tap and/or swipe
                             // (up / inward) per setting.
                             val sideTrigger = dockPos != "bottom"
+                            // v123: handle lightness follows
+                            // the app underneath (white
+                            // Google -> light handle).
+                            val foregroundPkg =
+                                GestureAccessibilityService
+                                    .foregroundPackage
+                                    ?: usageForegroundPackage
+                            val appIsLight = remember(
+                                foregroundPkg,
+                                isSystemInDarkTheme()) {
+                                foregroundAppIsLight(
+                                    foregroundPkg) }
                             val triggerMod = Modifier.fillMaxSize()
                                 .pointerInput(gestureNav, dockPos) {
                                     detectTapGestures {
@@ -1579,7 +1741,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         topEnd = if (dockPos == "left") 6.dp else 0.dp,
                                         bottomEnd = if (dockPos == "left") 6.dp else 0.dp))
                                     .background(handleFillColor(theme,
-                                            isSystemInDarkTheme())
+                                            isSystemInDarkTheme(),
+                                            appIsLight)
                                         .copy(alpha =
                                             TASKBAR_HANDLE_FILL_ALPHA)),
                                     contentAlignment =
@@ -1593,7 +1756,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             Box(Modifier.size(2.5.dp)
                                                 .clip(CircleShape)
                                                 .background(handleGlyphColor(theme,
-                                                        isSystemInDarkTheme())
+                                                        isSystemInDarkTheme(),
+                                                        appIsLight)
                                                     .copy(alpha =
                                                         TASKBAR_HANDLE_DOT_ALPHA)))
                                         }
@@ -1611,7 +1775,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     .clip(RoundedCornerShape(
                                         5.dp))
                                     .background(handleFillColor(theme,
-                                            isSystemInDarkTheme())
+                                            isSystemInDarkTheme(),
+                                            appIsLight)
                                         .copy(alpha =
                                             TASKBAR_HANDLE_FILL_ALPHA)),
                                     contentAlignment =
@@ -1625,7 +1790,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             Box(Modifier.size(2.5.dp)
                                                 .clip(CircleShape)
                                                 .background(handleGlyphColor(theme,
-                                                        isSystemInDarkTheme())
+                                                        isSystemInDarkTheme(),
+                                                        appIsLight)
                                                     .copy(alpha =
                                                         TASKBAR_HANDLE_DOT_ALPHA)))
                                         }
@@ -2389,7 +2555,21 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             contentAlignment =
                                                 androidx.compose.ui
                                                     .BiasAlignment(0f,
-                                                        prefs.sideDockBias)) {
+                                                        // v123: same
+                                                        // per-surface
+                                                        // clamp home
+                                                        // uses, so the
+                                                        // copy and the
+                                                        // trigger agree
+                                                        // on the dock
+                                                        // centre.
+                                                        sideDockBiasForSurface(
+                                                            prefs.sideDockBias,
+                                                            androidx.compose.ui
+                                                                .platform
+                                                                .LocalConfiguration
+                                                                .current
+                                                                .screenHeightDp))) {
                                             TaskbarDock()
                                         }
                                         if (prefs.searchButtonStyle == "separate")

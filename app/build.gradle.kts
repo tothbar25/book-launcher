@@ -1,0 +1,38 @@
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+android {
+    namespace = "com.walhsys.foldduo"
+    compileSdk = 36
+    buildToolsVersion = "35.0.0"
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 108; versionName = "0.102.0" }
+    // v54: debug signing key persisted in the project. The
+    // environment-generated ~/.android/debug.keystore rotated
+    // between build sessions (v49->v50 and v53->v54 certs differ),
+    // which breaks install-over. From v54 the key is stable.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+    buildTypes { release { isMinifyEnabled = false } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+}
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2025.09.01")
+    implementation(bom); androidTestImplementation(bom)
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    // v55 Buy the dev a coffee (Google Play Billing).
+    implementation("com.android.billingclient:billing:9.2.1")
+    testImplementation("junit:junit:4.13.2")
+}

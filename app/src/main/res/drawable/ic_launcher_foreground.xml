@@ -1,0 +1,61 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- v59 Boo(k) icon (Barney: really nice + attractive):
+         a cute premium ghost rising out of an open book —
+         the boo(k) wordplay in one mark. Content stays in
+         the adaptive safe zone (x32-76, y29-82) so circle /
+         squircle / teardrop masks never clip it, and the
+         face reads at 48dp. -->
+    <!-- soft shadow under book -->
+    <path android:fillColor="#141A2E" android:fillAlpha="0.30"
+        android:pathData="M54,84c-11,0 -20,-2.2 -20,-5s9,-5 20,-5 20,2.2 20,5 -9,5 -20,5z"/>
+    <!-- open book: cover -->
+    <path android:fillColor="#F59E0B"
+        android:pathData="M54,68c-5.5,-3.4 -12,-4.6 -20,-3.6v14.4c8,-1 14.5,0.2 20,3.6 5.5,-3.4 12,-4.6 20,-3.6V64.4c-8,-1 -14.5,0.2 -20,3.6z"/>
+    <!-- pages -->
+    <path android:fillColor="#FFF7E6"
+        android:pathData="M54,66.4c-5,-3 -10.8,-4 -17.4,-3.1v12.6c6.6,-0.9 12.4,0.1 17.4,3.1z"/>
+    <path android:fillColor="#FFEFD2"
+        android:pathData="M54,66.4c5,-3 10.8,-4 17.4,-3.1v12.6c-6.6,-0.9 -12.4,0.1 -17.4,3.1z"/>
+    <!-- page text lines -->
+    <path android:strokeColor="#C7B299" android:strokeWidth="1.7"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M41,68.6c3.2,-0.5 6.2,-0.2 9,0.8M41,72.4c3.2,-0.5 6.2,-0.2 9,0.8M58,69.4c2.8,-1 5.8,-1.3 9,-0.8M58,73.2c2.8,-1 5.8,-1.3 9,-0.8"/>
+    <!-- ghost shadow -->
+    <path android:fillColor="#141A2E" android:fillAlpha="0.22"
+        android:pathData="M56,31.5c-11.6,0 -20,9 -20,21v17.2l6.7,-5.2 6.6,5.2 6.7,-5.2 6.6,5.2 6.7,-5.2 6.7,5.2V52.5c0,-12 -8.4,-21 -20,-21z"/>
+    <!-- ghost body, gentle white gradient -->
+    <path android:pathData="M54,29c-11.6,0 -20,9 -20,21v17.2l6.7,-5.2 6.6,5.2 6.7,-5.2 6.6,5.2 6.7,-5.2 6.7,5.2V50c0,-12 -8.4,-21 -20,-21z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="34" android:startY="29"
+                android:endX="74" android:endY="72"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFFFF"/>
+                <item android:offset="1" android:color="#DDE6FF"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- cheeks -->
+    <path android:fillColor="#FDA4AF" android:fillAlpha="0.85"
+        android:pathData="M41.5,52a3.4,2.4 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FDA4AF" android:fillAlpha="0.85"
+        android:pathData="M66.5,52a3.4,2.4 0,1 0,0.01 0z"/>
+    <!-- eyes -->
+    <path android:fillColor="#1E2440"
+        android:pathData="M46.5,47.5a3.1,4.2 0,1 0,0.01 0z"/>
+    <path android:fillColor="#1E2440"
+        android:pathData="M61.5,47.5a3.1,4.2 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M47.6,45.9a1.1,1.4 0,1 0,0.01 0z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M62.6,45.9a1.1,1.4 0,1 0,0.01 0z"/>
+    <!-- smile -->
+    <path android:strokeColor="#1E2440" android:strokeWidth="2.3"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M49.5,53.5c1.4,1.7 3,2.5 4.5,2.5s3.1,-0.8 4.5,-2.5"/>
+    <!-- sparkle by the ghost's head -->
+    <path android:fillColor="#FDE68A"
+        android:pathData="M76,34l1.5,3.8 3.8,1.5 -3.8,1.5 -1.5,3.8 -1.5,-3.8 -3.8,-1.5 3.8,-1.5z"/>
+</vector>

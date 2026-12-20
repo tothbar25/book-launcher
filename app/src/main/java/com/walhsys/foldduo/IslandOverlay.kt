@@ -1,0 +1,993 @@
+package com.walhsys.foldduo
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+
+/**
+ * v12 optional Live Capsule overlay over other apps (default OFF).
+ * v26 (Barney): the overlay capsule is now THE SAME COMPONENT as
+ * the launcher capsule — this service hosts the identical
+ * SideIsland composable in a ComposeView overlay window, instead
+ * of the old hand-rolled View clone that drifted from it (its tap
+ * worked while the launcher's didn't, precisely because they were
+ * two implementations). Same look, same animated
+ * extend/minimise transformation, same vertical indicator dots,
+ * same tap/swipe/long-press behaviour, same open path.
+ *
+ * Window is wrap-content, NOT_TOUCH_MODAL: touches outside the
+ * capsule pass through to the app underneath. While Boo(k) itself
+ * is foreground the overlay hides and the in-launcher capsule
+ * takes over, so there are never two capsules.
+ *
+ * v38 (Barney): when the pop-up window ends over another app the
+ * capsule does NOT disappear — it slides/squashes into a thin
+ * pancake on the screen edge (like the v37 clipping mistake in
+ * his screenshot, only thinner and deliberate). Tapping the
+ * pancake springs it back out; returning to Boo(k) brings the
+ * in-launcher capsule out with the same edge animation.
+ */
+class IslandOverlayService : Service(), LifecycleOwner,
+    ViewModelStoreOwner, SavedStateRegistryOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore = ViewModelStore()
+    private val savedStateController = SavedStateRegistryController.create(this)
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateController.savedStateRegistry
+
+    private lateinit var wm: WindowManager
+    private var root: ComposeView? = null
+    private var lastDockRight: Boolean? = null
+    private val handler = Handler(Looper.getMainLooper())
+    // Compose-observed phase: 0 hidden, 1 full capsule,
+    // 2 edge pancake (see overlayCapsulePhase).
+    private var overlayPhase by mutableStateOf(0)
+    private var wasLauncherForeground = false
+    // v43: while the pancake AnimatedContent is the one
+    // animation, SideIsland's appearing scale/fade is
+    // suppressed (it replayed on top = animation 2x).
+    private var suppressAppear by mutableStateOf(false)
+    // v96: overlay window is currently full-screen
+    // (expanded, or minimising morph before shrink).
+    // Internal top padding applies for exactly this
+    // span so the card/bubble never jumps vertically
+    // crossing expand/minimise.
+    private var windowFullScreen by mutableStateOf(false)
+    // v44: when the launcher was last left with a live
+    // capsule. Inside OVERLAY_CROSSING_GUARD_MS of it the
+    // overlay must stay pancaked (see Island.kt) — the
+    // full-capsule repeat in Barney's video.
+    private var leaveLauncherAtMs = 0L
+
+    // v46: exact 2s retraction — refresh precisely when
+    // the pop-up window ends, not up to 400ms late on tick.
+    private val retract = Runnable { refresh() }
+    // v61 battery (Barney: background usage): NO perpetual
+    // 400ms poll. refresh() is event-driven (IslandState
+    // .onChanged, launcher foreground flips, config
+    // change) and this tick is scheduled only for the
+    // next known deadline (pop-up window end / auto-
+    // minimise), then stops. Idle overlay = no wakeups.
+    private val tick = Runnable { refresh() }
+    private fun scheduleDeadlineTick() {
+        handler.removeCallbacks(tick)
+        val now = System.currentTimeMillis()
+        val deadlines = listOf(
+            IslandState.overlayShowUntilMs.value,
+            IslandState.autoMinimiseAtMs.value)
+            .filter { it > now }
+        val next = deadlines.minOrNull() ?: return
+        handler.postDelayed(tick, next - now + 60L)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // v32: safe mode — do not restart behind the safe screen.
+        if (CrashGuard.safeModeArmed(this)) { stopSelf(); return }
+        savedStateController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        wm = getSystemService(WindowManager::class.java)
+        startAsForeground()
+        buildWindow()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        IslandState.onChanged = { handler.post { refresh() } }
+        handler.post { refresh() }
+    }
+
+    override fun onConfigurationChanged(
+        newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Fold/rotate while over another app: re-anchor.
+        handler.post { refresh() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (CrashGuard.safeModeArmed(this) ||
+            !Settings.canDrawOverlays(this)) {
+            stopSelf(); return START_NOT_STICKY }
+        // v39: MainActivity onStart/onStop ask for an
+        // immediate refresh so the capsule crosses between
+        // launcher and app with no 400ms-tick gap/flash.
+        if (intent?.action == ACTION_REFRESH) refresh()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        IslandState.onChanged = null
+        handler.removeCallbacks(tick)
+        handler.removeCallbacks(retract)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        root?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        root = null
+        viewModelStore.clear()
+        super.onDestroy()
+    }
+
+    private fun startAsForeground() {
+        val channelId = "island_overlay"
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(
+            channelId, tr("Live Capsule overlay"), NotificationManager.IMPORTANCE_MIN).apply {
+            description = tr("Keeps the Live Capsule pop-up available over other apps")
+            setShowBadge(false)
+        })
+        val openSettings = PendingIntent.getActivity(this, 7,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, channelId)
+            .setContentTitle(tr("Live Capsule overlay is on"))
+            .setContentText(tr("Live Capsule pop-ups can appear over other apps. Tap to open Boo(k)."))
+            .setSmallIcon(R.drawable.ic_shortcut_search)
+            .setContentIntent(openSettings)
+            .setOngoing(true)
+            .build()
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(7001, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(7001, notification)
+        } catch (e: Throwable) {
+            // v32: a swallowed startForeground failure gets the
+            // process killed by Android with no crash log, and
+            // START_STICKY then loops it. Stop instead.
+            stopSelf()
+        }
+    }
+
+    /** v69: minimised window/container width for the
+     *  current bubble (2 icons + call timer needs more
+     *  than the old fixed 132dp window or the timer
+     *  clips). Same maths as the launcher capsule. */
+    private fun miniContainerDp(): Float {
+        val events = IslandState.events.value
+        val ordered = listOfNotNull(events.firstOrNull {
+                it.key == IslandState.selectedKey.value }) +
+            events.filter { it.key !=
+                IslandState.selectedKey.value }
+        val shownPkgs = miniCapsuleApps(
+            ordered.map { it.pkg }).take(2).map { it.first }
+        val shown = shownPkgs.map { pkg ->
+            ordered.first { it.pkg == pkg } }
+        return miniCapsuleContainerForApps(
+            ordered.map { it.pkg },
+            shown.any { it.isCall },
+            shown.any { it.isMedia })
+    }
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    /** v43: capsule side only. Bottom dock (chosen, or
+     *  inner portrait) places the capsule in the exact
+     *  right-dock location, so only a LEFT side dock
+     *  mirrors it. */
+    private fun islandLeft(prefs: Prefs): Boolean {
+        val config = resources.configuration
+        val inner = config.smallestScreenWidthDp >= 600
+        // v47: same book-posture reading as the launcher
+        // (Pixel inner natural posture is portrait-shaped
+        // but is the book spread), so the overlay capsule
+        // side agrees with the dock on both foldables.
+        val rotation = try { display?.rotation ?: -1 }
+                       catch (e: Exception) { -1 }
+        // v102: landscape fallback from the actual
+        // window-metrics shape, not the service
+        // configuration's orientation (which can lag a
+        // rotation); genuine-foldable posture still
+        // comes from display rotation above.
+        val (surfaceWDp, surfaceHDp) = actualSurfaceDp()
+        val landscape = effectiveInnerLandscape(
+            inner = inner,
+            genuineFoldable = DeviceForm.isGenuineFoldable(this),
+            multiWindow = false,
+            rotation = rotation,
+            configLandscape = surfaceWDp > surfaceHDp)
+        val dockPosition = effectiveDockPosition(
+            prefs.dockPosition, inner, landscape)
+        return dockPosition == "left"
+    }
+
+    /** v102: the ACTUAL current display/window size
+     *  in dp, from WindowManager.currentWindowMetrics
+     *  bounds — not the service's Configuration. Home
+     *  records its card top keyed by the ACTIVITY's
+     *  Configuration dims; this service's configuration
+     *  is a different context (inset basis / rounding
+     *  need not agree to the dp, and it can lag a
+     *  fold/rotation), so keying the lookup by it
+     *  missed the exact surface and v101 fell back to
+     *  the first recorded entry — the inner-portrait
+     *  top applied in inner landscape, ~one status
+     *  bar too low over YouTube. Window metrics are
+     *  the physical bounds the overlay window is
+     *  actually placed in, in the current orientation.
+     *  Configuration dims remain only as a last-resort
+     *  fallback if metrics are unavailable. */
+    private fun actualSurfaceDp(): Pair<Int, Int> {
+        val density = resources.displayMetrics.density
+        if (::wm.isInitialized && density > 0f) try {
+            val bounds = wm.currentWindowMetrics.bounds
+            val w = kotlin.math.round(
+                bounds.width() / density).toInt()
+            val h = kotlin.math.round(
+                bounds.height() / density).toInt()
+            if (w > 0 && h > 0) return w to h
+        } catch (e: Exception) { }
+        val config = resources.configuration
+        return config.screenWidthDp to config.screenHeightDp
+    }
+
+    /** v40: capsule window Y — centred between the bottom
+     *  of the status bar and the top of the dock (side dock;
+     *  Barney), identical maths to the in-launcher capsule
+     *  so crossing to an app does not move it. Measured dock
+     *  top when it matches this surface, else the
+     *  deterministic full-dock geometry.
+     *  v102: every surface key below (dock frame,
+     *  recorded home top, fallback content height) uses
+     *  the actual window metrics, and this one Y feeds
+     *  minimised window Y, pancake Y and the expanded
+     *  internal top padding alike, so all three states
+     *  share the home anchor on the current surface. */
+    private fun capsuleWindowYPx(prefs: Prefs): Int {
+        val (surfaceWDp, surfaceHDp) = actualSurfaceDp()
+        val statusPx = statusBarHeightPx()
+        val density = resources.displayMetrics.density
+        val statusDp = statusPx / density
+        // Dock frame is recorded keyed by activity
+        // Configuration dims too, so accept the same
+        // near/same-shape match as the capsule frame
+        // (never the other orientation's dock top).
+        val measured = DockFrame.topDp?.takeIf {
+            DockFrame.screenWidthDp.compareTo(
+                DockFrame.screenHeightDp) ==
+                surfaceWDp.compareTo(surfaceHDp) &&
+                kotlin.math.abs(DockFrame.screenWidthDp -
+                    surfaceWDp) +
+                    kotlin.math.abs(DockFrame.screenHeightDp -
+                        surfaceHDp) <= CAPSULE_FRAME_NEAR_DP }
+        val topDp = capsuleTopOffsetDp(
+            dockTopBelowStatusDp = measured?.minus(statusDp),
+            contentHeightDp = surfaceHDp - statusDp)
+        // v99: recorded home card top wins over the
+        // status-resource guess (home inset reads 0
+        // for Barney; resource added ~36dp). Expanded
+        // internal padding derives from this same Y,
+        // so expanded/minimised/pancake all match home.
+        // v102: per-surface recorded home top, exact
+        // or nearest same-shape surface only — never
+        // the other orientation's top; no match falls
+        // through to the fallback maths for THIS
+        // surface (legacy single frame exact-only too).
+        val recordedTop = capsuleFrameTopFor(
+            prefs.capsuleFrames, surfaceWDp, surfaceHDp)
+        val overlayTopDp = if (recordedTop >= 0f)
+            recordedTop else capsuleOverlayTopDp(
+            prefs.capsuleFrameTopDp,
+            prefs.capsuleFrameScreenWDp,
+            prefs.capsuleFrameScreenHDp,
+            surfaceWDp, surfaceHDp,
+            fallbackDp = statusDp + topDp)
+        return (overlayTopDp * density).toInt()
+    }
+
+    private fun buildWindow() {
+        val prefs = PrefsStore.get(this)
+        val view = ComposeView(this).apply {
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(this@IslandOverlayService)
+            setViewTreeViewModelStoreOwner(this@IslandOverlayService)
+            setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
+            // v40/v46: window stays VISIBLE at fixed
+            // minimised size (touch-transparent while
+            // hidden, see setPhase) so showing the capsule
+            // switch is a content/size change, not a window
+            // show — part of the one-second disappearance.
+            visibility = View.VISIBLE
+            setContent {
+                val theme = remember(prefs.colourScheme,
+                    prefs.elementDarkness, prefs.materialYouPalette,
+                    prefs.materialYouMode, prefs.backgroundTint) {
+                    duoTheme(prefs.colourScheme,
+                        resolveMaterialYouScheme(
+                            this@IslandOverlayService,
+                            prefs.materialYouPalette,
+                            prefs.materialYouMode),
+                        prefs.elementDarkness,
+                        prefs.materialYouPalette,
+                        materialYouDark(prefs.materialYouMode,
+                            systemDark(this@IslandOverlayService)),
+                        systemDark(this@IslandOverlayService),
+                        backgroundTint = prefs.backgroundTint) }
+                MaterialTheme(colorScheme = duoColorScheme(theme),
+                    shapes = expressiveShapes(),
+                    typography = expressiveTypography()) {
+                    CompositionLocalProvider(LocalDuoTheme provides theme,
+                        LocalIconScope provides prefs.iconScope,
+                        LocalIconShape provides prefs.iconShape,
+                        LocalNotificationDotStyle provides prefs.notificationDotStyle,
+                        androidx.compose.ui.platform.LocalLayoutDirection provides
+                            if (I18nState.isRtl)
+                                androidx.compose.ui.unit.LayoutDirection.Rtl
+                            else androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                        // v69 (Barney video: two overlapping
+                        // call cards on the launcher): the
+                        // overlay must NEVER compose while
+                        // Boo(k) is foreground, even if a
+                        // phase refresh is still in flight
+                        // after returning from an app — the
+                        // in-launcher capsule is the one
+                        // instance there.
+                        if (overlayPhase != 0 &&
+                            IslandState.events.value.isNotEmpty() &&
+                            !IslandState.launcherForeground.value) {
+                            val islandLeft = islandLeft(prefs)
+                            // v38: squash to the edge pancake /
+                            // spring back out. The full capsule
+                            // slides towards its edge while
+                            // scaling flat from that edge; the
+                            // pancake slides in thinner still.
+                            // Reverse on summon.
+                            // v46 ROOT CAUSE of the overlay-only
+                            // glitch (Barney video): the
+                            // transition Box shrinks 92->26dp
+                            // but sat at the window's TOP-START
+                            // inside a wider fixed window, then
+                            // the window shrank right-anchored
+                            // — the pancake jumped sideways at
+                            // the end. In the Library the
+                            // parent Box right-aligns it, so it
+                            // was smooth there. Anchor the
+                            // transition to the capsule edge
+                            // here too, in a fixed-size window
+                            // that never resizes mid-animation.
+                            // v96 (Barney: expanded capsule
+                            // over Drive higher/tighter than
+                            // home, home is right): expanding
+                            // grows this window full-screen
+                            // and Android clamps a full-height
+                            // window's Y to the screen top,
+                            // losing the home top offset.
+                            // Carry it as internal top padding
+                            // instead (window Y = 0 expanded,
+                            // see setPhase/refresh), so the
+                            // card top = status bar +
+                            // capsuleTopOffsetDp, identical to
+                            // home/Library on this surface.
+                            // Minimised/pancake: no padding,
+                            // window-Y anchor unchanged.
+                            val expandedTopDp =
+                                capsuleExpandedOverlayTopDp(
+                                    statusBarHeightPx() /
+                                        resources.displayMetrics.density,
+                                    capsuleWindowYPx(prefs) /
+                                        resources.displayMetrics.density -
+                                        statusBarHeightPx() /
+                                        resources.displayMetrics.density)
+                            Box(Modifier.fillMaxSize(),
+                                contentAlignment = if (islandLeft)
+                                    Alignment.TopStart
+                                else Alignment.TopEnd) {
+                            // v83 (Barney): tap outside
+                            // the extended capsule
+                            // retracts to minimised.
+                            // Expanded overlay window is
+                            // full-screen so the outside
+                            // tap lands here, not in the
+                            // app; reply typing exempt,
+                            // call bubble rule retained
+                            // via minimise().
+                            if (IslandState.mode.value ==
+                                    CapsuleMode.Expanded &&
+                                !IslandState.replyEditing.value)
+                                Box(Modifier.fillMaxSize()
+                                    .clickable(
+                                        interactionSource =
+                                            remember {
+                                                MutableInteractionSource() },
+                                        indication = null) {
+                                        IslandState
+                                            .tapOutsideExpanded() })
+                            Box(Modifier.fillMaxSize()
+                                    .then(if (windowFullScreen)
+                                        Modifier.padding(
+                                            top = expandedTopDp.dp)
+                                        else Modifier),
+                                contentAlignment = if (islandLeft)
+                                    Alignment.TopStart
+                                else Alignment.TopEnd) {
+                            CapsulePancakeTransition(
+                                pancaked = overlayPhase == 2,
+                                islandLeft = islandLeft,
+                                miniWidthDp = miniContainerDp(),
+                                expanded = IslandState.mode.value ==
+                                    CapsuleMode.Expanded,
+                                onSummon = {
+                                    IslandState.summonOverlay()
+                                    setPhase(1) }) {
+                                Box {
+                                    SideIsland(prefs, islandLeft = islandLeft,
+                                        animateAppear =
+                                            IslandState
+                                                .overlayAppearAnimated.value &&
+                                                !suppressAppear,
+                                        onExpandedChange = { expanded ->
+                                            handler.post {
+                                                val view = root ?: return@post
+                                                val params = view.layoutParams
+                                                    as WindowManager.LayoutParams
+                                                if (expanded) {
+                                                    // v83: full-screen
+                                                    // while expanded
+                                                    // so tap-outside
+                                                    // retracts (card
+                                                    // stays anchored
+                                                    // top/dock-side).
+                                                    params.width =
+                                                        WindowManager.LayoutParams.MATCH_PARENT
+                                                    params.height =
+                                                        WindowManager.LayoutParams.MATCH_PARENT
+                                                    // v96: full-screen
+                                                    // window Y = 0;
+                                                    // home top offset
+                                                    // is internal
+                                                    // padding now.
+                                                    params.y = 0
+                                                    windowFullScreen = true
+                                                    // No blur-behind
+                                                    // full-screen.
+                                                    params.flags = params.flags and
+                                                        WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                                                    try { wm.updateViewLayout(
+                                                        view, params) }
+                                                    catch (e: Exception) { }
+                                                } else {
+                                                    handler.postDelayed({
+                                                        if (overlayPhase == 1 &&
+                                                            IslandState.mode.value !=
+                                                                CapsuleMode.Expanded) {
+                                                            params.width = dp(miniContainerDp().toInt())
+                                                            params.height = dp(60)
+                                                            // v96: back
+                                                            // to the
+                                                            // minimised
+                                                            // window-Y
+                                                            // anchor.
+                                                            params.y =
+                                                                capsuleWindowYPx(prefs)
+                                                            windowFullScreen =
+                                                                false
+                                                            if (prefs.colourScheme.startsWith("glass") &&
+                                                                android.os.Build.VERSION.SDK_INT >= 31)
+                                                                params.flags = params.flags or
+                                                                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                                                            try { wm
+                                                                .updateViewLayout(
+                                                                    view, params) }
+                                                            catch (e: Exception) { }
+                                                        }
+                                                    }, 340)
+                                                }
+                                            }
+                                        })
+                                }
+                            }
+                            }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        root = view
+        // v61: minimised window 132dp wide (was 92) so a
+        // wider-than-rail multi-capsule shifted inward
+        // for its edge inset is not clipped by the window.
+        // Pancake/hidden share it; hidden is NOT_TOUCHABLE.
+        val params = WindowManager.LayoutParams(
+            dp(132), dp(60),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                // v51 (Barney: page-edit Done unresponsive):
+                // the window starts HIDDEN (phase 0), so it
+                // must start NOT_TOUCHABLE too. It did not,
+                // and refresh() only called setPhase() on a
+                // phase CHANGE — a service that started
+                // while the launcher was foreground stayed
+                // phase 0 forever, leaving an invisible
+                // touchable 92x60dp window at the top-right
+                // exactly over the page-edit Done button,
+                // eating its taps.
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+            // v55 Frosted Glass: blur behind the capsule window.
+            if (prefs.colourScheme.startsWith("glass") &&
+                android.os.Build.VERSION.SDK_INT >= 31) {
+                flags = flags or
+                    WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = 60
+            }
+            gravity = Gravity.TOP or Gravity.END
+            // v97: physical-screen window coordinates —
+            // without this Android insets the overlay
+            // frame below the status bar and the
+            // status-bar term in capsuleWindowYPx /
+            // expanded internal padding counts twice,
+            // sitting the capsule one status bar lower
+            // over apps than on home (Barney 00:49).
+            fitInsetsTypes = CAPSULE_OVERLAY_FIT_INSETS_TYPES
+            // v40: same centred anchor as in-launcher
+            // (between status bar bottom and dock top).
+            x = 0; y = capsuleWindowYPx(prefs)
+        }
+        try { wm.addView(view, params) } catch (e: Exception) { stopSelf() }
+    }
+
+    /** v46 phase change: the window NEVER resizes during
+     *  the capsule<->pancake animation. Minimised, pancake
+     *  and hidden all share the fixed 92x60dp window (the
+     *  transition Box is edge-anchored inside it); only
+     *  expanding grows the window, and minimising shrinks
+     *  it back after the morph. Hidden adds
+     *  FLAG_NOT_TOUCHABLE so the fixed window never blocks
+     *  the app underneath. This plus the edge anchoring
+     *  is the overlay-glitch fix: v45 resized the window
+     *  at both ends of the animation and left the
+     *  shrinking content top-start inside it. */
+    private fun setPhase(phase: Int) {
+        val previous = overlayPhase
+        // v51: no early return on same phase — the touch
+        // flags/size are re-synced every call, so a hidden
+        // window can never stay touchable over the launcher
+        // (the dead Done button). scheduleRetract() below
+        // still runs as before.
+        if (phase != previous)
+            suppressAppear = phase == 2 || previous == 2
+        overlayPhase = phase
+        val view = root ?: return
+        val params = view.layoutParams as WindowManager.LayoutParams
+        val expanded = IslandState.mode.value ==
+            CapsuleMode.Expanded && phase == 1
+        // v68: inline reply needs keyboard focus over
+        // other apps — drop FLAG_NOT_FOCUSABLE (and ask
+        // for the soft keyboard) only while replying.
+        val replying = phase == 1 && IslandState.replyEditing.value
+        var flags = if (phase == 0)
+            params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else params.flags and
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        flags = if (replying) flags and
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            else flags or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val wantFlags = flags
+        val wantSoft = if (replying)
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        // v70: pancake touch window hugs the visible
+        // strip instead of the full minimised container
+        // eating taps over the app. v102 (Barney video:
+        // invisible overlay ate GitHub's top-right
+        // 3-dots + screen-record controller): 44x60dp
+        // was still a large invisible area around an
+        // ~8x40dp sliver — pancake window is now
+        // 24x48dp at the edge, and the hidden phase is
+        // 1x1 non-touchable, so nothing invisible eats
+        // taps beyond the sliver's own neighbourhood.
+        val wantW = when {
+            expanded -> params.width
+            phase == 0 -> 1
+            phase == 2 -> dp(24)
+            else -> dp(miniContainerDp().toInt()) }
+        val wantH = when {
+            expanded -> params.height
+            phase == 0 -> 1
+            phase == 2 -> dp(48)
+            else -> dp(60) }
+        // v96: expanded full-screen window sits at Y=0
+        // (offset internal); minimised/pancake keep the
+        // centred anchor, identical to home.
+        val wantY = (capsuleOverlayWindowYDp(expanded,
+            capsuleWindowYPx(PrefsStore.get(this)) /
+                resources.displayMetrics.density) *
+            resources.displayMetrics.density).toInt()
+        // Only touch the window when something actually
+        // differs (refresh ticks every 400ms).
+        if (params.flags != wantFlags || params.width != wantW ||
+            params.height != wantH || params.y != wantY ||
+            params.softInputMode != wantSoft) {
+            params.flags = wantFlags
+            params.softInputMode = wantSoft
+            params.width = wantW; params.height = wantH
+            params.y = wantY
+            try { wm.updateViewLayout(view, params) }
+            catch (e: Exception) { }
+        }
+        // v96: if this phase shrank the window back to
+        // minimised height, internal expanded padding
+        // must go with it (same screen position via
+        // restored window Y).
+        if (!expanded && params.height !=
+                WindowManager.LayoutParams.MATCH_PARENT)
+            windowFullScreen = false
+        view.visibility = View.VISIBLE
+        scheduleRetract()
+    }
+
+    /** v46 (Barney): retract to the pancake exactly 2s
+     *  after the capsule opens over another app (new
+     *  pop-up, pancake summon, minimise there) — schedule
+     *  the refresh at the deadline instead of waiting for
+     *  the next 400ms tick. */
+    private fun scheduleRetract() {
+        handler.removeCallbacks(retract)
+        if (overlayPhase != 1) return
+        if (IslandState.mode.value == CapsuleMode.Expanded) {
+            // v58: expanded live activity minimises at its
+            // 2s deadline, then this retract pancakes it.
+            val at = IslandState.autoMinimiseAtMs.value
+            if (at > 0L) handler.postDelayed(retract,
+                (at - System.currentTimeMillis())
+                    .coerceAtLeast(0L) + 60L)
+            return
+        }
+        val delay = IslandState.overlayShowUntilMs.value -
+            System.currentTimeMillis()
+        if (delay > 0) handler.postDelayed(retract, delay)
+        else if (IslandState.events.value.isNotEmpty() &&
+            IslandState.events.value.none { it.isCall })
+            handler.post(retract)
+    }
+
+    private fun refresh() {
+        val prefs = PrefsStore.get(this)
+        if (!prefs.islandOverlay || !prefs.islandOn ||
+            !Settings.canDrawOverlays(this)) {
+            stopSelf(); return
+        }
+        val islandLeft = islandLeft(prefs)
+        val dockRight = !islandLeft
+        // v40: re-anchor every refresh — the centred Y
+        // depends on the measured dock top / surface, which
+        // can change on fold/rotate/dock edits while the
+        // service lives over other apps.
+        root?.let { view ->
+            val params = view.layoutParams as WindowManager.LayoutParams
+            val gravity = Gravity.TOP or
+                if (dockRight) Gravity.END else Gravity.START
+            // v96: never re-anchor Y while expanded —
+            // full-screen window stays Y=0, offset is
+            // internal padding matching home.
+            val y = if (IslandState.mode.value ==
+                    CapsuleMode.Expanded) 0
+                else capsuleWindowYPx(prefs)
+            if (dockRight != lastDockRight || params.y != y ||
+                params.gravity != gravity) {
+                lastDockRight = dockRight
+                params.gravity = gravity
+                params.y = y
+                try { wm.updateViewLayout(view, params) }
+                catch (e: Exception) { }
+            }
+        }
+        // v38 (Barney): over other apps the capsule pops up
+        // full for its window (12s new / 6s after minimise,
+        // expanded and ongoing calls stay), then squashes to
+        // the edge pancake instead of disappearing. While
+        // Boo(k) is foreground the overlay hides, the pancake
+        // state clears and the window refreshes, so returning
+        // to the launcher brings the capsule out (animated
+        // in SideIsland) and leaving again pops it full
+        // before it pancakes once more.
+        val foreground = IslandState.launcherForeground.value
+        if (foreground && IslandState.events.value.isNotEmpty()) {
+            if (IslandState.overlayPancaked.value)
+                IslandState.pancakeReturnPending.value = true
+            IslandState.overlayPancaked.value = false
+            // v39: do NOT keep extending the window while on
+            // the launcher (that made it linger over apps).
+        }
+        val justLeftLauncher = !foreground &&
+            wasLauncherForeground &&
+            IslandState.events.value.isNotEmpty() &&
+            IslandState.mode.value != CapsuleMode.Expanded &&
+            IslandState.events.value.none { it.isCall }
+        wasLauncherForeground = foreground
+        if (justLeftLauncher) {
+            // v44 (Barney, video): capsule already live on
+            // the launcher and an app opens — pancake
+            // IMMEDIATELY and ONLY. v43 showed the full
+            // capsule for one 70ms beat so the squash
+            // played over the transition; combined with a
+            // brief foreground flip / repost during the
+            // app launch re-triggering this branch, his
+            // video showed pancake -> full briefly ->
+            // pancake again. No beat, no second chance:
+            // straight to the pancake, and the crossing
+            // guard below keeps it there.
+            leaveLauncherAtMs = System.currentTimeMillis()
+            IslandState.overlayAppearAnimated.value = false
+            IslandState.overlayShowUntilMs.value = 0L
+            IslandState.overlayPancaked.value = true
+            suppressAppear = true
+            setPhase(2)
+            root?.visibility = View.VISIBLE
+            scheduleDeadlineTick()
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val expandedNow = IslandState.mode.value ==
+            CapsuleMode.Expanded
+        // v69: ringing OR ongoing call stays full bubble.
+        val ringingCallNow = IslandState.events.value.any {
+            capsuleCallActive(it.isCall) }
+        var phase = overlayCapsulePhase(
+            hasEvents = IslandState.events.value.isNotEmpty(),
+            launcherForeground = IslandState.launcherForeground.value,
+            expanded = expandedNow,
+            callActive = ringingCallNow,
+            nowMs = nowMs,
+            showUntilMs = IslandState.overlayShowUntilMs.value)
+        // v44 crossing guard: inside the guard window a
+        // computed full phase (repost granting a pop-up
+        // window, brief foreground flip) must not
+        // un-pancake the overlay. Only a user summon —
+        // which sets phase 1 directly, so overlayPhase
+        // is already 1 here — expanded, or an ongoing
+        // call may show full this soon after leaving.
+        if (phase == 1 && overlayPhase == 2 &&
+            overlayReFullSuppressed(nowMs, leaveLauncherAtMs,
+                expandedNow, ringingCallNow)) {
+            IslandState.overlayShowUntilMs.value = 0L
+            phase = 2
+        }
+        IslandState.overlayPancaked.value = phase == 2
+        // v51: always setPhase (it re-syncs touch flags
+        // even when the phase is unchanged — see above).
+        setPhase(phase)
+        root?.visibility = View.VISIBLE
+        scheduleDeadlineTick()
+    }
+
+    companion object {
+        const val ACTION_REFRESH =
+            "com.walhsys.foldduo.action.CAPSULE_REFRESH"
+        /** Immediate phase refresh on launcher start/stop.
+         *  No-op (and no service start) unless the overlay
+         *  is enabled and permitted. */
+        fun refreshNow(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            val prefs = PrefsStore.get(context)
+            if (!prefs.islandOverlay || !prefs.islandOn) return
+            try {
+                context.startService(
+                    Intent(context, IslandOverlayService::class.java)
+                        .setAction(ACTION_REFRESH))
+            } catch (e: Exception) { }
+        }
+        fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            try {
+                context.startForegroundService(
+                    Intent(context, IslandOverlayService::class.java))
+            } catch (e: Exception) { }
+        }
+        fun stop(context: Context) {
+            try { context.stopService(Intent(context, IslandOverlayService::class.java)) }
+            catch (e: Exception) { }
+        }
+    }
+}
+
+/** v38 edge pancake: the squashed capsule resting on the
+ *  screen edge over other apps. Visual sliver is 10dp wide
+ *  (thinner than the screenshot mistake Barney liked) inside
+ *  a 26dp tap strip; grip dots only, no app icon (v39) and
+ *  no frame (v41) so it blends in like Samsung's sidebar
+ *  handle. Tap springs the capsule back out; long-press
+ *  dismisses the capsule only (notification stays). */
+/** v45 (Barney: double animation, clearly — fix it
+ *  everywhere, not just the Library): ONE Animatable
+ *  progress drives the whole capsule<->pancake change
+ *  in BOTH the launcher and the overlay. The old
+ *  AnimatedContent crossfade + SizeTransform, stacked
+ *  with SideIsland's appearing animation and state
+ *  flips during a swipe, could play the squash twice.
+ *  Here both visuals stay composed, a single tween
+ *  interpolates width/height/scale/alpha together,
+ *  and a mid-flight flip simply retargets the same
+ *  Animatable from its current value — it can never
+ *  restart or repeat. Expanded snaps progress to 0 so
+ *  the inner expand/minimise morph is the only motion
+ *  then. No springs (v40 vibration rule). */
+@Composable
+fun CapsulePancakeTransition(pancaked: Boolean,
+                             islandLeft: Boolean,
+                             expanded: Boolean,
+                             miniWidthDp: Float = 92f,
+                             onSummon: () -> Unit,
+                             capsule: @Composable () -> Unit) {
+    val progress = remember {
+        Animatable(if (pancaked) 1f else 0f) }
+    LaunchedEffect(pancaked, expanded) {
+        if (expanded) progress.snapTo(0f)
+        else progress.animateTo(
+            if (pancaked) 1f else 0f,
+            tween(300, easing = FastOutSlowInEasing))
+    }
+    val p = progress.value
+    val widthDp = if (expanded) 380f
+        else miniWidthDp + (26f - miniWidthDp) * p
+    Box(Modifier.width(widthDp.dp)
+            .then(if (expanded) Modifier
+                  else Modifier.height((44f + (PANCAKE_TAP_HEIGHT_DP - 44f) * p).dp)),
+        contentAlignment = if (islandLeft)
+            Alignment.TopStart else Alignment.TopEnd) {
+        // Capsule layer: squashes flat towards its edge.
+        Box(Modifier.graphicsLayer {
+                alpha = 1f - p
+                scaleX = 1f - 0.72f * p
+                transformOrigin = TransformOrigin(
+                    if (islandLeft) 0f else 1f, 0.5f)
+            }) { capsule() }
+        // Pancake layer: same progress, opposite alpha —
+        // one motion, not a second animation. On top
+        // only while pancaked, so its tap strip summons
+        // and the fading capsule cannot cover Sort or
+        // swallow touches meant for the page.
+        if (p > 0.01f) Box(Modifier.graphicsLayer {
+                alpha = p
+                scaleX = 0.35f + 0.65f * p
+                transformOrigin = TransformOrigin(
+                    if (islandLeft) 0f else 1f, 0.5f)
+            }) { EdgePancake(islandLeft, onSummon) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
+    val theme = LocalDuoTheme.current
+    val event = IslandState.selectedEvent()
+    Box(Modifier.width(26.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
+            .semantics { contentDescription =
+                tr("Live Capsule minimised on the screen edge. Tap to show it.") }
+            .combinedClickable(onClick = onSummon,
+                onLongClick = {
+                    event?.let { IslandState.dismiss(it) } }),
+        contentAlignment = if (islandLeft) Alignment.CenterStart
+                           else Alignment.CenterEnd) {
+        // v40 (Barney, screenshot 9048): like Samsung's
+        // sidebar handle — translucent fill, grip dots
+        // showing through. Size unchanged (10x56dp in the
+        // 26x60dp tap strip: "size perfect").
+        // v41 (Barney, screenshots 9051/9053): NO frame —
+        // his sidebar handle has none either, so the
+        // pancake blends in more. Fill + grip dots only.
+        val handleShape = RoundedCornerShape(
+            topStart = if (islandLeft) 0.dp else 8.dp,
+            bottomStart = if (islandLeft) 0.dp else 8.dp,
+            topEnd = if (islandLeft) 8.dp else 0.dp,
+            bottomEnd = if (islandLeft) 8.dp else 0.dp)
+        Box(Modifier.width(PANCAKE_WIDTH_DP.dp).height(PANCAKE_HEIGHT_DP.dp)
+                .clip(handleShape)
+                .background(theme.islandBg.copy(alpha = PANCAKE_FILL_ALPHA)),
+            contentAlignment = Alignment.Center) {
+            // v39 (Barney): no app icon on the pancake —
+            // just an indication it is there to be opened:
+            // three grip dots down the sliver.
+            androidx.compose.foundation.layout.Column(
+                verticalArrangement =
+                    androidx.compose.foundation.layout
+                        .Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                repeat(3) {
+                    Box(Modifier.size(3.dp)
+                        .clip(androidx.compose.foundation.shape
+                            .CircleShape)
+                        .background(theme.onIsland
+                            .copy(alpha = PANCAKE_DOT_ALPHA)))
+                }
+            }
+        }
+    }
+}

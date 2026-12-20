@@ -1,0 +1,18 @@
+# Fold Duo v15 baseline profile (hand-written startup rules; the
+# profileinstaller library compiles these on install so first launch
+# after install/update skips JIT warm-up on the hot path).
+Lcom/walhsys/foldduo/MainActivity;
+Lcom/walhsys/foldduo/SearchActivity;
+Lcom/walhsys/foldduo/Prefs;
+Lcom/walhsys/foldduo/AppEntry;
+Lcom/walhsys/foldduo/Categories;
+Lcom/walhsys/foldduo/IconBitmapCache;
+Lcom/walhsys/foldduo/InteractionGuard;
+Lcom/walhsys/foldduo/IconDragGhost;
+Lcom/walhsys/foldduo/DropZones;
+Lcom/walhsys/foldduo/PageMetrics;
+Lcom/walhsys/foldduo/IslandState;
+Lcom/walhsys/foldduo/RecentApps;
+HSPLcom/walhsys/foldduo/AppsKt;->loadApps(Landroid/content/Context;)Ljava/util/List;
+HSPLcom/walhsys/foldduo/HomeDataKt;->pageMetrics(FFIIZZ)Lcom/walhsys/foldduo/PageMetrics;
+HSPLcom/walhsys/foldduo/HomeDataKt;->canonicalGrid(Ljava/lang/String;)Lkotlin/Pair;

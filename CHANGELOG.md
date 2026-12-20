@@ -1,0 +1,541 @@
+# Boo(k) Launcher changelog
+
+Standing process (Barney, 19 Dec 2026): every version
+adds an entry here AND in Changelog.kt (Settings
+history only — no What's new pop-up from v77),
+bumps CURRENT_VERSION_CODE.
+
+## 0.102.0 (108)
+- Push dragging (Barney): widget/clock drop onto icons
+  pushes blockers to nearest free cells same page
+  (planIconPush); icon onto widget pushes widget to
+  nearest fitting rect (planWidgetPush); only pushed
+  objects move, no reflow; ghost landing accent when
+  pushable; cancel home when nowhere to push.
+- Icon/widget row alignment: icon cell top inset =
+  widget pad (6% cell).
+- Taskbar Library handle (Barney superseded whole-bar
+  swipe): visible inner-edge handle tap/swipe opens
+  Library overlay; opposite handle bigger/in-bounds/
+  gesture-exclusion, Back -> taskbar, X closes;
+  insets/pill anchor fixed; submenu shortcuts divider.
+- Capsule placement root-cause + anchor exact surface;
+  media X closes whole player (stop + dismiss, no
+  re-seed).
+- Pancake touch window 44x60 -> 24x48dp, hidden
+  1x1 non-touchable (Barney GitHub video).
+- Squircle forced all widgets; Corners option/strings
+  removed (Original/Squircle kept for icon shapes).
+- Edit panel dismisses on drag (Suggested = native),
+  clamps beside effective dock.
+- Add widget: largest offered size fitting current
+  page first (Suggested/native), new page only if
+  none fits.
+
+## 0.101.0 (107)
+- Squircle widget corners (Barney 09:25 Weekend
+  time square widget): per-widget opt-in toggle in
+  widget edit panel (Corners Original/Squircle,
+  default Original), persisted as 8th widget field,
+  applied all layout stores, clip = edit outline
+  shape/radius (Compose clip + native outline clip),
+  clicks/scale preserved.
+- Empty pages disappear on page-edit close (Done/
+  tap-outside/Back/home reset): removeEmptyPages,
+  clock page occupied, min one page, landing page
+  remapped; removePage now shifts clockPage too.
+- Suggested apps widget (Barney): built-in Boo(k)
+  widget first in picker, negative ids, same
+  smartDockFill ranking as Library Suggested,
+  tap launches, sizes 2x1..6x3, scale/squircle/
+  drag/edit like widgets, refresh on resume tick.
+- Capsule closing curve (Barney video 09:34):
+  AnimatedContent centre alignment + spatial spring
+  arced the shrinking card; morph now anchored top
+  dock-side corner, one 260ms tween, no overshoot.
+- New string "Corners" in all 19 languages.
+
+## 0.100.0 (106)
+- Vertical light line through taskbar middle
+  (Barney 01:16 Amazon inner landscape; not the
+  divider). Measured: ~24dp wide translucent dark
+  column (alpha ~.18, sharp 1px edges) above icons,
+  full dock height, search pill uniform, both
+  screens. Elimination/parity fix: trigger window
+  alpha 0 while bar shown (no resize, v98 squash
+  stays fixed), TaskbarDock shadowElevation 0
+  (shadow silhouette through translucent dockBg),
+  slide graphicsLayer only while sliding, frosted
+  wash parity with home DockBar, taskbar dividers
+  use DOCK_DIVIDER_ALPHA.
+- Taskbar search buttons jumped home (Barney
+  video 01:25): they launched MainActivity with
+  no search request. Now open translucent
+  SearchActivity overlay directly in tapped mode
+  (search_mode extra, onNewIntent for singleTask),
+  separate/fused, side/bottom; dismiss returns
+  to current app. Shortcut/no-extra = device.
+- Divider restored: DOCK_DIVIDER_ALPHA .16 -> .35
+  (Barney: set back as it was).
+- No new strings (changelog EN+HU only).
+
+## 0.99.0 (105)
+- Expanded capsule still not matching home
+  (Barney 01:06 outer screenshots, same measure
+  as v97: home card top 60px, My Files 169px,
+  left/right already matching). v97 fitInsets
+  changed nothing: status bar was never double-
+  counted. Home WindowInsets.statusBars reads 0
+  (no status bar in screenshots), home top =
+  capsuleTopOffsetDp alone ~20dp; overlay added
+  status_bar_height resource ~36dp. Clean rework
+  per oscillation rule: record exact home capsule
+  card top per surface (Prefs capsuleFrame*,
+  LauncherCapsule onGloballyPositioned) and anchor
+  overlay Y/expanded padding to it
+  (capsuleOverlayTopDp, fallback old maths until
+  home shown once per surface). Minimised/pancake
+  match home too.
+- Light line middle of taskbar over Amazon =
+  pinned/recents divider (DockBar), onSheet .35
+  glowing over light apps through translucent
+  surface. DOCK_DIVIDER_ALPHA .16 everywhere
+  (side/bottom, recents+fused dividers).
+- No new strings (changelog EN+HU only).
+
+## 0.98.0 (104)
+- Taskbar closing animation silly (Barney video
+  20 Dec 00:55, Amazon outer screen): frame
+  extraction shows bar squashing horizontally
+  against right edge, icons narrowing, on close
+  AND open — not a clean slide. Root cause: one
+  overlay window resized trigger strip <->
+  full-screen on every summon/dismiss; Android/
+  Samsung animates overlay frame change by
+  scaling surface anchored at gravity edge, on
+  top of slide offset. Fix: two windows, neither
+  resizes in transition — trigger strip stays
+  strip-sized (handle hidden, non-touchable while
+  shown), shown bar own full-screen window added
+  before slide-in, removed after slide-out
+  (TASKBAR_SLIDE_MS 280 + 60 removal delay);
+  slide via graphicsLayer translation (draw-only)
+  instead of layout offset. Side + bottom.
+  IME/launcher close immediate, no slide.
+  No new strings.
+
+## 0.97.0 (103)
+- Expanded capsule over apps still one status
+  bar lower than home (Barney outer screenshots
+  20 Dec 00:49; measured card top home 60px vs
+  My Files 169px, density ~3 = ~36dp). Root
+  cause: capsule overlay window never set
+  fitInsetsTypes, so Android inset its frame
+  below status bar and v96 internal padding
+  (status+capsuleTopOffsetDp) double-counted
+  status bar; minimised window Y did too.
+  Fix: fitInsetsTypes=0 on capsule overlay
+  (CAPSULE_OVERLAY_FIT_INSETS_TYPES, as taskbar
+  since v79) — physical coordinates, status
+  counted once, exact home pixels expanded +
+  minimised/pancake. No new strings.
+
+## 0.96.0 (102)
+- Expanded capsule over other apps sat higher/
+  tighter top-right than home (Barney screenshots
+  Drive vs home; home placement is right). Root
+  cause: expanding grows overlay window to
+  MATCH_PARENT for tap-outside, Android clamps a
+  full-height window Y to screen top, losing
+  status+capsuleTopOffsetDp anchor. Fix: window
+  Y=0 while expanded, offset carried as internal
+  top padding (capsuleExpandedOverlayTopDp /
+  capsuleOverlayWindowYDp, windowFullScreen state
+  spans minimise morph so no jump either way);
+  expanded edge inset extracted to shared
+  CAPSULE_EXPANDED_EDGE_INSET_DP=19 used by
+  shared SideIsland card launcher+overlay.
+  Minimised/pancake unchanged. No new strings.
+
+## 0.95.0 (101)
+- Taskbar follows actual dock placement
+  (Barney: inner portrait dock permanently
+  bottom, taskbar came from side). Root cause:
+  TaskbarOverlayService read raw chosen
+  prefs.dockPosition; launcher forces bottom
+  on inner portrait. New shared
+  effectiveDockPosition(chosen, inner,
+  landscape) used by launcher, capsule,
+  taskbar trigger/slide/bar, settings note,
+  showcase and search origin; service surface
+  state refreshed on configuration change so
+  fold/rotate moves trigger/bar live. No new
+  strings (existing trigger explanations now
+  resolved per surface).
+
+## 0.94.0 (100)
+- Dock recents did not match system recents
+  (Barney screenshots: Settings/Browser shown,
+  actual My Files/Settings/Muse/Messenger).
+  Root causes: usage recents capped at 10
+  before pinned/non-launchable filtering;
+  over-fetched smart-fill pool (+8, never
+  shown) passed as favourites blocking
+  recents; stale local launches appended as
+  filler. Fix: timestamped usage events +
+  usage-stats fill over-fetched to 60, local
+  launches timestamped and merged by time,
+  filter before cap, only pinned excluded
+  up front (dedupe still skips shown
+  suggested, no duplicates), recents effect
+  no longer waits on smart-fill/delay.
+  Without Usage Access recents remain
+  Boo(k)-launches only (platform limit,
+  stated in changelog). No new strings.
+
+## 0.93.0 (99)
+- No dock duplicates (Barney): pinned > suggested
+  > recents priority in dedupeDockApps; pinned
+  never suggested/recent, suggested never recent,
+  folder members + pinned-unshown blocked, stale
+  async lists guarded at display, candidates
+  over-fetched so skipped duplicates refill from
+  next on list. Taskbar copy same.
+- Uninstall did nothing (Barney): ACTION_DELETE
+  without REQUEST_DELETE_PACKAGES is silently
+  refused, catch swallowed it. Permission added
+  (Play declaration: launcher app management,
+  system confirmation), system/other-profile
+  apps route to App info, failure toasts instead
+  of silence. Inventory refresh already
+  event-driven (v62 watcher). 1 new string x19.
+- Dock recents stale (Barney): 60s usage cache +
+  recents effect not keyed on resume. Now keyed
+  on dockTick (every home resume) + local launches,
+  usage query forced on resume/taskbar summon.
+  Event-driven, no polling.
+
+## 0.92.0 (98)
+- Nested clickable cards separated from outer
+  frame (Barney): Customise/Reset dock cards
+  used same chipBg as SettingsCard + section,
+  2dp bottom inset. New nestedCardBg/
+  nestedSectionBg surfaces (chipBg lifted
+  toward onSheet), stronger border, open
+  DockSettingsSection bottom inset 14dp.
+  Applied to VisualChoice, SegmentedChoice,
+  ThemeCard too. No new strings.
+
+## 0.91.0 (97)
+- Bottom taskbar button-nav trigger above nav bar
+  (Barney: swipe would not engage inside nav bar
+  system window); gesture nav edge tap unchanged.
+- Automatic dock -> one-time Reset dock button
+  (materialises picks, confirmation; legacy null
+  automatic migrates to fixed list same apps).
+  Dock Behaviour expanded by default (too hidden).
+- Keyboard hides pop-ups in other apps: ours.
+  v86 probe FLAG_ALT_FOCUSABLE_IM+NOT_FOCUSABLE
+  requested IME-target, stealing keyboard insets
+  from foreground app. Probe deleted; keyboard
+  state from WindowMetrics IME inset sampled
+  (gesture-time + 400ms tick while trigger live),
+  nav inset subtracted. No Boo(k) window is an
+  IME target. 7 new strings x19 languages.
+
+## 0.90.0 (96)
+- Taskbar summoning automatic (Barney): summon
+  selector + swipe-only toggle removed. Side:
+  tap AND swipe always. Bottom: gesture nav =
+  tap handle, button nav = swipe up; nav mode
+  detected (navigation_mode + config fallback,
+  ContentObserver live change). Settings note,
+  showcase and tutorial explain the trigger for
+  this phone. Keyboard zero-trigger unchanged.
+  8 new strings x19 languages.
+
+## 0.89.0 (95)
+- Menus reordered general->specific (Barney:
+  screens select after swipe toggle illogical):
+  Taskbar on/off > screens > summon > swipe rule;
+  dock size > fill > frameless; capsule access >
+  test; hidden entry/security > Open; search
+  provider/permissions > Open; tree leaf order
+  (sources>interests, access>overlay,
+  learning>locked, wizard>tutorial); wizard
+  gestures out of Appearance into Gestures step,
+  summary in step order.
+- Wording audit in context: "Off = gradient" etc
+  rewritten, stale taskbar handle text, duplicate
+  wallpaper switch/search title removed, Version
+  leaf showed hardcoded 0.74.0 -> real version.
+  16 new strings x19 languages.
+- Pop-up window gated like bubble: freeform
+  feature or Samsung only; hidden in dock/taskbar
+  menus + drag hint elsewhere (drag up = split).
+
+## 0.88.0 (94)
+- Dock/taskbar STILL different (Barney screenshots,
+  taskbar ~25dp lower, pill at physical edge):
+  v87 padded by full WindowMetrics insets,
+  double-counting overlay window placement.
+  Launcher records exact frame (status/nav pads +
+  screen size in prefs); taskbar measures own
+  window location/gap on screen, pads remainder
+  only (taskbarPadsDp). Side+bottom, all screens.
+- Taskbar screens choice both/inner/outer for
+  foldables (Settings Dock>Taskbar + wizard,
+  hidden slab, default both unchanged).
+- Menu review: shared SettingSectionTitle,
+  Taskbar settings use DockSettingsSection like
+  rest, filler comments removed.
+
+## 0.87.0 (93)
+- Side taskbar slightly lower than dock (Barney):
+  ROOT CAUSE launcher rail frame is padded by
+  status+nav bars; shown taskbar overlay is full
+  physical height (fitInsetsTypes=0), so copied
+  rail geometry (72 top / search reserve / -0.35
+  bias) resolved in a taller frame. Fix: shown
+  taskbar pads content by the same system bars
+  (window metrics, ignoring visibility), pure
+  taskbarFrameDp tested. Bottom band audited —
+  same frame lifts it to launcher pixels too.
+  Trigger window unchanged (edge handle).
+- Dock position order Left/Bottom/Right in
+  Customise dock, Settings and wizard (Barney).
+- Extended capsule swipe up/down scrolls cards
+  only; ends/single card = no-op, minimise-on-
+  swipe-down and dismiss-on-swipe-up removed
+  (Barney). Pure capsuleSwipeTarget tested.
+
+## 0.86.0 (92)
+- Taskbar trigger over Messenger send button
+  (Barney, v85 still reacted): ROOT CAUSE v85
+  probe lacked FLAG_ALT_FOCUSABLE_IM — Android
+  never dispatches IME insets to a
+  FLAG_NOT_FOCUSABLE overlay without it (not the
+  IME target), listener never fired, imeVisible
+  stayed false, trigger strip stayed touchable.
+  Fix: probe gets FLAG_ALT_FOCUSABLE_IM (official
+  overlay pattern, no input focus taken) + second
+  independent signal: probe fitted to IME inset
+  shrinks ~keyboard height, tracked via layout
+  changes vs baseline (re-baselined on config
+  change). Either signal -> trigger 1x1
+  non-touchable (zero trigger area while IME
+  open), applied synchronously not posted.
+  Pure merge helper taskbarImeFromSignals tested.
+
+## 0.85.0 (91)
+- Taskbar over keyboard (Barney video, Messenger):
+  root cause v79 fitInsetsTypes=0 on taskbar
+  window — fitted to no insets, never told IME
+  opened (non-focusable overlay isn't IME target),
+  imeVisible stayed false, trigger live over keys.
+  Fix: invisible 1px full-height probe window
+  fitted only to IME inset (ADJUST_RESIZE),
+  event-driven; onImeVisibleChanged dismisses shown bar
+  immediately (menu/hint cleared, no slide over
+  keys), trigger 1x1 non-touchable while IME open,
+  updateShown(true) guarded. All dock positions.
+  Capsule untouched. Floating keyboard (no IME
+  inset) remains a platform blind spot.
+- Search panel chips order = dock pill order
+  (David): provider first, Search device second
+  (was reversed).
+
+## 0.84.0 (90)
+- Wide capsule edge: v83 centring maths used a
+  width estimate that over-counted "+1" text
+  (20 vs ~14dp rendered) and a paper 7dp dock
+  inset (rendered dock surface icon*1.10+20 =
+  ~79.4dp in 92 rail, inset ~6.3dp), leaving
+  ~10dp. Wide bubbles now anchor actual edge
+  at 6dp inset directly (launcher + overlay,
+  same SideIsland); narrow unchanged.
+- Grid size (David slab): Settings always edited
+  Canonical while bottom dock runs BottomDock
+  system (5x5), so 8x8 did nothing on home.
+  Settings now edits prefs.activeLayout (system
+  on screen); page edit already did. Items
+  clamp/reflow via ensurePlaced.
+- Narrow capsule clipped at edge: outer/overlay
+  container maths used raw events while bubble
+  dedupes per app (v77); unified deduped metrics
+  + container floor 92dp rail, narrow centres
+  with proper inset, neither clipped.
+- Taskbar trigger touch midpoint of v82/v83:
+  side 29x185, bottom 165x34dp.
+
+## 0.83.0 (89)
+- Minimised capsule as wide/wider than dock
+  (78dp surface) edge inset = dock's: 10dp -> 7dp;
+  narrower keeps centred inset (refinement).
+- Tap outside extended capsule retracts to
+  minimised (launcher catcher + full-screen
+  expanded overlay window, blur-behind off while
+  full-screen); reply typing exempt, call bubble
+  rule retained via minimise().
+- Taskbar trigger touch window shrunk (Barney:
+  interfered with chat send button): side
+  36x220 -> 22x150dp, bottom 190x40 -> 140x28dp.
+  Visible handle unchanged, tap/swipe summon and
+  IME hide unchanged.
+
+## 0.82.0 (88)
+- Split deep rework: v81 trampoline faults —
+  translucent theme (cannot hold split pane),
+  launch from onCreate before resumed, hand-back
+  NEW_TASK|REORDER collapsing split, missing
+  MULTIPLE_TASK, excludeFromRecents. Now opaque
+  resizeable trampoline, launch adjacent+multiple
+  from onResume post, hand-back into same task/pane
+  (flags stripped), Samsung multiwindow meta-data +
+  uses-library required=false. Refusal toast (existing
+  translated string). setLaunchWindowingMode is
+  @TestApi/hidden — deliberately not used.
+- Capsule pancake visibility = taskbar trigger:
+  width 10->8dp, fill alpha .45->.30, dots .75->.40
+  (shared constants, test-guarded).
+
+## 0.81.0 (87)
+- Split screen root cause: LAUNCH_ADJACENT is
+  relative to the calling ACTIVITY window; fired
+  from overlay service (v74-v80) no window to split
+  with -> full screen. Now transparent
+  SplitTrampolineActivity foreground window launches
+  target adjacent (12L fullscreen->split), then
+  hands its pane back to previously-front app
+  (usage-events capture, force-fresh) and finishes.
+  OEM refusal = full screen as before. Public APIs.
+- Capsule pancake shorter: 56->40dp sliver,
+  60->48dp tap strip; taskbar handle matches
+  (side 56->40, bottom width 56->44).
+- Option taskbarSideSwipeOnly (default ON, Barney):
+  only side-dock taskbar swipe-out summon; bottom
+  tap-only, swipe-up summon disabled there.
+  Settings > Dock > Taskbar switch, 19 languages.
+
+## 0.80.0 (86)
+- Taskbar long-press menu: opaque sheetSolid surface,
+  buttons stacked vertically anchored beside dock /
+  above bottom dock (chipBg alpha ~.62 horizontal
+  chips were fairly invisible over app text).
+- Split screen root cause: implicit launcher intent
+  (RESET_TASK_IF_NEEDED) + taskbar hid before launch
+  -> Samsung treated as task switch, LAUNCH_ADJACENT
+  ignored. Now explicit component ACTION_MAIN/
+  LAUNCHER, NEW_TASK|MULTIPLE_TASK|LAUNCH_ADJACENT,
+  launched before hiding taskbar (menu + drag).
+
+## 0.79.0 (85)
+- Taskbar handle at least as invisible as capsule
+  pancake: slimmer (side 8x56, bottom 56x7), fill
+  alpha .72->.30, border removed, faint grip dots.
+- Bottom handle at physical screen edge:
+  fitInsetsTypes=0 (default systemBars inset floated
+  it above gesture bar); shown taskbar dock now on
+  exact launcher pixels too.
+- Fused search half-disappearing fixed: icon sizing
+  never reserved fused section inside dock (side
+  column overflowed ~93dp, Surface clipped magnifier).
+  fusedSearchExtraDp reserved in DockBar + taskbar;
+  side/bottom fused reserve outside dock now margin
+  only (fused lives inside surface).
+
+## 0.78.0 (84)
+- Taskbar slide-in fixed (Animatable from own edge;
+  animateFloatAsState started at target, window jump
+  read as corner entry); swipe back hides.
+- Taskbar pancake handle peeking from edge per dock
+  side/bottom; bottom summon reachable; hides with IME.
+- Taskbar icon drag/long-press fixed (AppIcon own
+  detectors ate gestures; overlay owns them; shown
+  window full-screen so drags keep delivering).
+- Bubble menu entry only Pixel + Android 17+ (SDK 37).
+- Library/fused/hidden dock jump fixed (band content
+  top-aligned when pill absent; now bottom-anchored).
+- Fused search side dock vertical; reserve updated.
+- Long-press search buttons: Search options pop-up
+  (style + provider) home/Library/fused/taskbar.
+- Frameless dock & search option (default off,
+  taskbar copy follows).
+- Settings reordered most-used first; filler
+  comments stripped.
+- Taskbar quick toggle in page-edit menu (synced
+  Settings, showcase first enable).
+- Dock settings nested sections: Position & apps /
+  Behaviour / Search buttons / Taskbar.
+
+## 0.77.0 (83)
+- Search pill: App Library form (full 54x104,
+  circular buttons) at home position (bottom 6dp)
+  everywhere; home band was squeezing pill to 98dp,
+  Library pill sat at 14dp.
+- Search-button styles (David): Separate / Fused
+  with dock (separator, inside dock surface) /
+  Hidden (gesture search). Settings Dock + wizard;
+  taskbar copy follows style; fused magnifier opens
+  Library search on Library page.
+- Taskbar slides in from dock edge, swipe back
+  toward edge hides (bottom too); bottom summon
+  flick threshold lowered.
+- First-enable showcase: phone mock with trigger
+  zone highlighted on dock side.
+- What's new pop-up removed; changelog in
+  Settings only.
+- Minimised capsule: one icon per app with count
+  badge (no duplicate same-app icons).
+
+## 0.76.0 (82)
+- Bottom dock band fixed geometry: same placement
+  home/Library/Discover/category (lower Library
+  placement), search pill lowered to share centre,
+  page indicator clear above dock.
+- Taskbar trigger only in system nav/gesture area
+  on dock's side (bottom strip / side edge strip),
+  hides while IME open, never covers keyboard/content.
+- Trigger invisible (touch strip only), one-time
+  showcase pop-up on first enable.
+- Capsule seeds all shade notifications except
+  silent; X dismisses only that one; cap 24.
+- Media capsule live play/pause state (minimised
+  glyph was inverted), app-colour button.
+- Summoned taskbar 100% visual copy dock+search
+  (smart fill, recents setting, folders, icon size).
+
+## 0.75.0 (81)
+- Tutorial nav two rows (Next proper pill).
+- Bottom dock thicker/bigger icons, centred with
+  search pill; recents yield to thickness.
+- Capsule media play/pause glyph drawn geometry,
+  vertically centred minimised + expanded (was text
+  glyph, font padding put it off centre).
+
+## 0.74.0 (80)
+- Optional Taskbar overlay (default off): dock apps +
+  recents over other apps, handle above nav bar and
+  inset from back-gesture edges, tap/swipe/both summon.
+- Search buttons vertical even with bottom dock; dock
+  uses freed width.
+- Upscaled widget visual crop fixed (native-size
+  measure before scaling).
+- Tutorial rebuilt: sections, contents, skip
+  step/section/all, resume, mock illustrations,
+  Move to category taught explicitly.
+- Extended capsule 2s -> 3s; media play glyph centred.
+- In-app changelog starts here.
+
+## 0.73.0 (79)
+Tutorial, upscaled widget whole-area taps, wizard re-run.
+## 0.72.0 (78)
+Slab search, dock icon clip, search pill anchor, icon
+1px clip, widget clipping.
+## 0.71.0 (77)
+Dock recents toggle, side-dock grid squash, pinned first.
+## 0.70.0 (76)
+Background tint slider, label audit, dynamic assistants.
+- Taskbar drag up-left/up/up-right split, up pop-up;
+  long-press dock/taskbar Open/Split/Pop-up/Bubble-note.
+- Capsule X dismisses shade notification too.

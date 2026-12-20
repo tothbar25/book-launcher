@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<style name="Theme.Book" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@android:color/transparent</item><item name="android:windowShowWallpaper">true</item><item name="android:statusBarColor">#00000000</item><item name="android:navigationBarColor">#00000000</item></style>
+<!-- v32.1 safe mode: fully opaque, no wallpaper. -->
+<style name="Theme.BookSafe" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">#141A2E</item><item name="android:windowShowWallpaper">false</item><item name="android:statusBarColor">#141A2E</item><item name="android:navigationBarColor">#141A2E</item></style>
+</resources>

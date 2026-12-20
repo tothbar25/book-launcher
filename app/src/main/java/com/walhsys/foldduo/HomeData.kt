@@ -1,0 +1,1756 @@
+package com.walhsys.foldduo
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+/** Home-screen data: user pages, pinned apps, placed widgets. Persisted in
+ *  SharedPreferences as compact delimited strings (no JSON dependency needed).
+ *  v14 FREE GRID PLACEMENT: every icon/widget owns grid cells.
+ *  Pinned:  page|package/className|col|row   entries separated by ';'
+ *           (v13 entries page|key parse with col=row=-1 = unplaced, then
+ *           migrated into the first free cells in their old flow order)
+ *  Widgets: page|appWidgetId|cols|rows|col|row entries separated by ';'
+ *           (v13 4-field entries parse unplaced and migrate stacked)
+ *  col/row are grid cells on the page (columns from the grid-size setting);
+ *  a widget occupies cols x rows cells from (col,row). No sub-grids, no
+ *  forced flow: gaps are allowed and stay where Barnabas puts them. */
+@Immutable
+data class PinnedApp(val page: Int, val key: String, val col: Int = -1, val row: Int = -1)
+@Immutable
+data class PlacedWidget(val page: Int, val widgetId: Int, val cols: Int = 4, val rows: Int = 2,
+                        val col: Int = -1, val row: Int = -1,
+                        // v57 (Barney): custom scale-up %. cols/rows
+                        // stay the FOOTPRINT on the grid (occupied
+                        // cells, drag span); the host is told the
+                        // native span and the view is scaled up, so
+                        // a 1x2-only widget can fill 2x4 at 200%
+                        // without being re-laid-out at 2x4.
+                        val scalePct: Int = 100,
+                        // v101 (Barney): opt-in force the
+                        // widget into the squircle outline
+                        // shown in page edit (clip corners).
+                        val squircle: Boolean = false)
+
+fun appKey(app: AppEntry) = app.packageName + "/" + app.className
+
+/** v15 FOLDERS. A folder lives wherever an icon can: its pin key /
+ *  dock key is "folder/<id>" (synthetic AppEntry packageName="folder",
+ *  className=id), so free-grid placement, dock order and drag/drop all
+ *  work unchanged. Members are real app keys, in folder order.
+ *  Persisted: id~name~key1,key2 entries separated by ';'. */
+@Immutable
+data class AppFolder(val id: String, val name: String, val keys: List<String>)
+fun folderKey(id: String) = "folder/$id"
+fun isFolderKey(key: String) = key.startsWith("folder/")
+fun folderIdOf(key: String) = key.removePrefix("folder/")
+fun parseFolders(raw: String?): List<AppFolder> = (raw ?: "").split(";").mapNotNull { e ->
+    val p = e.split("~")
+    if (p.size == 3 && p[0].isNotBlank())
+        AppFolder(p[0], p[1].ifBlank { "Folder" },
+            p[2].split(",").filter { it.isNotBlank() }) else null
+}
+fun encodeFolders(list: List<AppFolder>) = list.joinToString(";") { f ->
+    val safeName = f.name.replace("~", " ").replace(";", " ").replace(",", " ")
+        .trim().ifBlank { "Folder" }
+    "${f.id}~$safeName~${f.keys.joinToString(",")}"
+}
+
+fun parsePinned(raw: String?): List<PinnedApp> = (raw ?: "").split(";").mapNotNull { e ->
+    val p = e.split("|")
+    when {
+        p.size == 2 -> p[0].toIntOrNull()?.let { PinnedApp(it, p[1]) }
+        p.size == 4 -> {
+            val page = p[0].toIntOrNull(); val col = p[2].toIntOrNull(); val row = p[3].toIntOrNull()
+            if (page != null && col != null && row != null) PinnedApp(page, p[1], col, row) else null
+        }
+        else -> null
+    }
+}
+fun encodePinned(list: List<PinnedApp>) =
+    list.joinToString(";") { "${it.page}|${it.key}|${it.col}|${it.row}" }
+
+fun parseWidgets(raw: String?): List<PlacedWidget> = (raw ?: "").split(";").mapNotNull { e ->
+    val p = e.split("|")
+    if (p.size == 4 || p.size == 6 || p.size == 7 || p.size == 8) {
+        val page = p[0].toIntOrNull(); val id = p[1].toIntOrNull()
+        val cols = p[2].toIntOrNull(); val rows = p[3].toIntOrNull()
+        val col = if (p.size >= 6) p[4].toIntOrNull() ?: -1 else -1
+        val row = if (p.size >= 6) p[5].toIntOrNull() ?: -1 else -1
+        val scalePct = if (p.size >= 7)
+            (p[6].toIntOrNull() ?: 100).coerceIn(100, 200) else 100
+        val squircle = p.size == 8 && p[7] == "1"
+        if (page != null && id != null && cols != null && rows != null)
+            PlacedWidget(page, id, cols.coerceIn(1, 8), rows.coerceIn(1, 8),
+                col, row, scalePct, squircle) else null
+    } else null
+}
+fun encodeWidgets(list: List<PlacedWidget>) =
+    list.joinToString(";") { "${it.page}|${it.widgetId}|${it.cols}|${it.rows}|${it.col}|${it.row}|${it.scalePct}|${if (it.squircle) 1 else 0}" }
+
+/** v57 widget scale-up maths (pure, tested). Footprint cells for a
+ *  native span at [scalePct]: rounds UP so the scaled content always
+ *  fits inside its footprint (1x2 at 200% = 2x4 exactly; 1x2 at
+ *  150% = 2x3 footprint with the 1.5x content centred). */
+fun widgetScaledSpan(native: Int, scalePct: Int): Int =
+    kotlin.math.ceil(native.coerceAtLeast(1) *
+        scalePct.coerceIn(100, 200) / 100f).toInt().coerceAtLeast(1)
+
+/** Native span behind a footprint at [scalePct] (inverse of
+ *  [widgetScaledSpan] for the offered 100/125/150/200 steps). */
+/** v61: widget footprint + native provider size (dp) for
+ *  a span on a surface. Footprint = span minus 6%-cell
+ *  pads; native = footprint/scale so scaled rendering
+ *  fills the footprint exactly on every surface (outer,
+ *  inner portrait/landscape, book/full). Pure, tested. */
+fun widgetFootprintDp(cols: Int, rows: Int, cellWDp: Float,
+                      cellHDp: Float, scalePct: Int,
+                      padVDp: Float = cellWDp * 0.06f):
+    Pair<Pair<Float, Float>, Pair<Float, Float>> {
+    val pad = cellWDp * 0.06f
+    val fw = cols * cellWDp - pad * 2
+    val fh = rows * cellHDp - padVDp * 2
+    val scale = scalePct.coerceIn(100, 200) / 100f
+    return (fw to fh) to (fw / scale to fh / scale)
+}
+
+fun widgetNativeSpan(footprint: Int, scalePct: Int): Int =
+    // Smallest native span whose scaled footprint reaches
+    // this footprint (1 at 125% -> footprint 2 -> back to 1;
+    // plain rounding gave 2 and broke the round trip).
+    (1..8).firstOrNull {
+        widgetScaledSpan(it, scalePct) >= footprint.coerceAtLeast(1)
+    } ?: 8
+
+val WIDGET_SCALE_OPTIONS = listOf(100, 125, 150, 200)
+
+/** v101 (Barney): built-in Suggested apps widget.
+ *  Negative ids far below any AppWidgetHost id; each
+ *  placement gets its own id so several can coexist. */
+const val SUGGESTED_WIDGET_ID_BASE = -100000
+fun isSuggestedWidget(widgetId: Int) =
+    widgetId <= SUGGESTED_WIDGET_ID_BASE
+fun nextSuggestedWidgetId(existing: List<PlacedWidget>): Int =
+    (existing.filter { isSuggestedWidget(it.widgetId) }
+        .minOfOrNull { it.widgetId } ?: (SUGGESTED_WIDGET_ID_BASE + 1)) - 1
+/** Icons shown for a native span: one per cell. */
+fun suggestedWidgetCount(cols: Int, rows: Int): Int =
+    (cols.coerceAtLeast(1) * rows.coerceAtLeast(1)).coerceAtMost(24)
+
+/** v101 (Barney): empty pages disappear when page edit
+ *  closes. Pure: which pages to remove (descending, so
+ *  indices stay valid while removing), always keeping
+ *  at least one page; the clock page counts as occupied.
+ *  [occupied] = pages holding pinned apps/widgets in
+ *  ANY layout store. */
+fun emptyPagesToRemove(pageCount: Int, occupied: Set<Int>,
+                       clockPage: Int?): List<Int> {
+    if (pageCount <= 1) return emptyList()
+    val keep = (0 until pageCount).filter {
+        it in occupied || it == clockPage }
+    val remove = (0 until pageCount).filter { it !in keep }
+    // All empty (and no clock): keep page 0.
+    val finalRemove = if (keep.isEmpty())
+        remove.filter { it != 0 } else remove
+    return finalRemove.sortedDescending()
+}
+
+/** v101: where [page] lands after removing [removed]
+ *  pages; a removed page lands on the nearest kept
+ *  page at or before it (else the first kept page). */
+fun remapPageAfterRemoval(page: Int, removed: List<Int>,
+                          pageCount: Int): Int {
+    if (removed.isEmpty()) return page.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val kept = (0 until pageCount).filter { it !in removed }
+    if (kept.isEmpty()) return 0
+    val target = kept.lastOrNull { it <= page } ?: kept.first()
+    return kept.indexOf(target)
+}
+
+/** v73: a touch at (x,y) in the scaled footprint maps
+ *  to native RemoteViews coordinates by dividing by
+ *  the scale — the whole footprint is clickable, not
+ *  just the original-size region. Pure, tested; the
+ *  native child transform performs this mapping. */
+fun widgetTouchToNative(x: Float, y: Float, scalePct: Int):
+    Pair<Float, Float> {
+    val scale = scalePct.coerceIn(100, 200) / 100f
+    return (x / scale) to (y / scale)
+}
+
+/** Cells occupied on a page by placed icons (1x1) and widgets (cols x rows),
+ *  clamped into a [columns] x [rows] grid. [exceptKey]/[exceptWidgetId]
+ *  exclude the item being moved so it does not collide with itself. */
+fun occupiedCells(pinned: List<PinnedApp>, widgets: List<PlacedWidget>, page: Int,
+                  columns: Int, rows: Int,
+                  exceptKey: String? = null, exceptWidgetId: Int? = null,
+                  reservedTopRows: Int = 0,
+                  reservedCells: Set<Pair<Int, Int>> = emptySet()):
+        Set<Pair<Int, Int>> {
+    if (columns < 1 || rows < 1) return emptySet()
+    val out = mutableSetOf<Pair<Int, Int>>()
+    // v24: the clock occupies whole grid rows on page 1 (it no
+    // longer pushes the grid down), so those cells are occupied.
+    // v54: the clock block is movable, so callers pass its exact
+    // cells; reservedTopRows stays for the widget size options.
+    for (c in 0 until columns) for (r in 0 until reservedTopRows.coerceIn(0, rows))
+        out += c to r
+    out += reservedCells.filter { it.first in 0 until columns &&
+        it.second in 0 until rows }
+    for (p in pinned) if (p.page == page && p.key != exceptKey && p.col >= 0 && p.row >= 0)
+        out += p.col.coerceIn(0, columns - 1) to p.row.coerceIn(0, rows - 1)
+    for (w in widgets) if (w.page == page && w.widgetId != exceptWidgetId && w.col >= 0 && w.row >= 0) {
+        val c0 = w.col.coerceIn(0, (columns - w.cols).coerceAtLeast(0))
+        val r0 = w.row.coerceIn(0, (rows - w.rows).coerceAtLeast(0))
+        for (c in c0 until minOf(columns, c0 + w.cols))
+            for (r in r0 until minOf(rows, r0 + w.rows)) out += c to r
+    }
+    return out
+}
+
+/** Nearest free cell to (wantCol,wantRow) for a [w]x[h] item, searching
+ *  outward ring by ring; null if the page grid is full. */
+fun nearestFreeCell(occupied: Set<Pair<Int, Int>>, columns: Int, rows: Int,
+                    wantCol: Int, wantRow: Int, w: Int = 1, h: Int = 1): Pair<Int, Int>? {
+    fun free(c: Int, r: Int): Boolean {
+        if (c < 0 || r < 0 || c + w > columns || r + h > rows) return false
+        for (cc in c until c + w) for (rr in r until r + h)
+            if (cc to rr in occupied) return false
+        return true
+    }
+    val wc = wantCol.coerceIn(0, (columns - w).coerceAtLeast(0))
+    val wr = wantRow.coerceIn(0, (rows - h).coerceAtLeast(0))
+    if (free(wc, wr)) return wc to wr
+    for (ring in 1..maxOf(columns, rows)) {
+        var best: Pair<Int, Int>? = null; var bestDist = Int.MAX_VALUE
+        for (c in 0..columns - w) for (r in 0..rows - h) {
+            val d = kotlin.math.abs(c - wc) + kotlin.math.abs(r - wr)
+            if (d == ring && d < bestDist && free(c, r)) { best = c to r; bestDist = d }
+        }
+        if (best != null) return best
+    }
+    return null
+}
+
+/** v54 widget drag: is a cols x rows span at (col,row) fully inside
+ *  the grid and clear of [occupied]? Pure, tested. */
+fun widgetSpanFree(occupied: Set<Pair<Int, Int>>, columns: Int,
+                   rows: Int, col: Int, row: Int,
+                   cols: Int, spanRows: Int): Boolean {
+    if (col < 0 || row < 0 || cols < 1 || spanRows < 1 ||
+        col + cols > columns || row + spanRows > rows) return false
+    for (c in col until col + cols)
+        for (r in row until row + spanRows)
+            if (c to r in occupied) return false
+    return true
+}
+
+/** v102 (Barney): page-edit push. Dropping a widget (or the
+ *  clock block) onto icons pushes each blocking icon to the
+ *  nearest free cell instead of refusing the drop, when
+ *  free cells exist. Pure plan: key -> new cell, or null
+ *  when any blocker has nowhere to go (drop then cancels
+ *  home as before). [occupiedOther] is everything that is
+ *  NOT a movable icon (other widgets, clock, icons outside
+ *  the span); the span itself is reserved. */
+fun planIconPush(pinned: List<PinnedApp>, page: Int,
+                 occupiedOther: Set<Pair<Int, Int>>,
+                 columns: Int, rows: Int,
+                 col: Int, row: Int,
+                 spanCols: Int, spanRows: Int,
+                 exceptKey: String? = null):
+        Map<String, Pair<Int, Int>>? {
+    if (col < 0 || row < 0 || col + spanCols > columns ||
+        row + spanRows > rows) return null
+    val span = mutableSetOf<Pair<Int, Int>>()
+    for (c in col until col + spanCols)
+        for (r in row until row + spanRows) span += c to r
+    if (span.any { it in occupiedOther }) return null
+    val blockers = pinned.filter {
+        it.page == page && it.key != exceptKey &&
+            it.col >= 0 && it.row >= 0 &&
+            (it.col.coerceIn(0, columns - 1) to
+                it.row.coerceIn(0, rows - 1)) in span }
+    if (blockers.isEmpty()) return emptyMap()
+    val occ = (occupiedOther + span +
+        pinned.filter {
+            it.page == page && it.key != exceptKey &&
+                it.col >= 0 && it.row >= 0 &&
+                it !in blockers }
+            .map { it.col.coerceIn(0, columns - 1) to
+                it.row.coerceIn(0, rows - 1) }).toMutableSet()
+    val plan = mutableMapOf<String, Pair<Int, Int>>()
+    for (b in blockers) {
+        val free = nearestFreeCell(occ, columns, rows,
+            b.col.coerceIn(0, columns - 1),
+            b.row.coerceIn(0, rows - 1)) ?: return null
+        plan[b.key] = free
+        occ += free
+    }
+    return plan
+}
+
+/** v102 (Barney): the other way round — dropping an icon
+ *  onto a widget pushes that widget to the nearest free
+ *  rect that fits its span, when one exists. Pure:
+ *  widgetId -> new top-left, or null. Only a single
+ *  covering widget is pushed; clock [reservedCells]
+ *  and every other item still block. */
+fun planWidgetPush(pinned: List<PinnedApp>,
+                   widgets: List<PlacedWidget>, page: Int,
+                   reservedCells: Set<Pair<Int, Int>>,
+                   columns: Int, rows: Int,
+                   targetCol: Int, targetRow: Int):
+        Pair<Int, Pair<Int, Int>>? {
+    val covering = widgets.filter { w ->
+        if (w.page != page || w.col < 0 || w.row < 0) false
+        else {
+            val c0 = w.col.coerceIn(0,
+                (columns - w.cols).coerceAtLeast(0))
+            val r0 = w.row.coerceIn(0,
+                (rows - w.rows).coerceAtLeast(0))
+            targetCol in c0 until minOf(columns, c0 + w.cols) &&
+                targetRow in r0 until minOf(rows, r0 + w.rows)
+        } }
+    if (covering.size != 1) return null
+    val w = covering.first()
+    val occ = occupiedCells(pinned, widgets, page,
+        columns, rows, exceptWidgetId = w.widgetId,
+        reservedCells = reservedCells) +
+        (targetCol to targetRow)
+    val free = nearestFreeCell(occ, columns, rows,
+        w.col.coerceAtLeast(0), w.row.coerceAtLeast(0),
+        w.cols.coerceAtMost(columns),
+        w.rows.coerceAtMost(rows)) ?: return null
+    if (free.first == w.col && free.second == w.row)
+        return null
+    return w.widgetId to free
+}
+
+/** v102 (Barney): adding a widget picks the largest
+ *  offered size (never larger than the default in either
+ *  axis) that fits the CURRENT page's free space, before
+ *  overflowing to a new page — Suggested 4x2 on a page
+ *  with only a 3x2 gap lands 3x2 there, not on a new
+ *  page. Pure: (size, cell) or null when nothing fits. */
+fun largestFittingWidgetSize(
+        options: List<Pair<Int, Int>>,
+        defaultCols: Int, defaultRows: Int,
+        occupied: Set<Pair<Int, Int>>,
+        columns: Int, rows: Int):
+        Pair<Pair<Int, Int>, Pair<Int, Int>>? {
+    val candidates = (options + (defaultCols to defaultRows))
+        .filter { it.first in 1..defaultCols &&
+            it.second in 1..defaultRows &&
+            it.first <= columns && it.second <= rows }
+        .distinct()
+        .sortedWith(compareByDescending<Pair<Int, Int>> {
+            it.first * it.second }
+            .thenByDescending { it.first })
+    for (size in candidates) {
+        val cell = nearestFreeCell(occupied, columns, rows,
+            0, 0, size.first, size.second)
+        if (cell != null) return size to cell
+    }
+    return null
+}
+
+/** Set when an app/widget long-press fires, so the home gesture detector does
+ *  not also open the edit menu for the same press. */
+object InteractionGuard {
+    @Volatile var appLongPressAt: Long = 0L
+    /** v14 HARD GATE: true while a widget is being edited/resized/dragged.
+     *  Compose state so pager scroll-lock recomposes; every home gesture
+     *  detector (pull, pinch, book strip, pager) checks it at touch-down
+     *  AND mid-gesture — v13 only checked at touch-down, so the touch that
+     *  long-pressed the widget was already being tracked by the home
+     *  detector and fired pull gestures when the finger then moved. */
+    var widgetEditing by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    // v15 ROOT CAUSE of "widget edit still allows pull gestures": every
+    // WidgetView ran LaunchedEffect(resizeMode){ update(false) } on first
+    // composition, so ANY other widget composing (page turn, recompose)
+    // cleared the gate for the widget actually being edited. Editing is
+    // now OWNER-COUNTED: each widget owns its own flag, the gate is on
+    // while any owner holds it.
+    private val editingOwners = mutableSetOf<Int>()
+    fun updateWidgetEditing(v: Boolean, owner: Int = 0) {
+        if (v) editingOwners += owner else editingOwners -= owner
+        widgetEditing = editingOwners.isNotEmpty()
+        if (widgetEditing) resizingSince = System.currentTimeMillis()
+        else resizingSince = 0L
+    }
+    /** Any drag (icon or widget) in flight: page gestures must not fire. */
+    var dragging by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    /** v10: true while a widget resize drag mode is active — home pull
+     *  gestures and book-strip drags must not fire (Barnabas: resizing
+     *  triggered pull gestures). Parent detectors see touches in the
+     *  Initial pass before the handles can consume them, hence the flag.
+     *  v11 BUG FIX: after editing a widget, NOTHING worked (no settings,
+     *  no page swipe, no gestures). Root cause: the old DisposableEffect
+     *  captured the delegated `resizeMode` state, so on dispose it read
+     *  the NEW value (false, already set by Done) and never cleared the
+     *  flag. The flag now has explicit set/clear with a timestamp and a
+     *  watchdog: any read after 90s auto-clears, and clearAll() runs on
+     *  resume / home intent / page change / back. */
+    @Volatile private var resizingSince: Long = 0L
+    @Volatile private var draggingSince: Long = 0L
+    val widgetResizing: Boolean
+        get() {
+            val since = resizingSince
+            if (since == 0L) return false
+            if (System.currentTimeMillis() - since > 90_000L) { resizingSince = 0L; return false }
+            return true
+        }
+    val iconDragging: Boolean
+        get() {
+            val since = draggingSince
+            if (since == 0L) return false
+            if (System.currentTimeMillis() - since > 30_000L) { draggingSince = 0L; return false }
+            return true
+        }
+    fun setWidgetResizing(v: Boolean) {
+        resizingSince = if (v) System.currentTimeMillis() else 0L
+        if (!v) { editingOwners.clear(); widgetEditing = false }
+    }
+    /** Clear only drag state (page turns must not clear widget editing). */
+    fun clearDragging() { draggingSince = 0L; dragging = false }
+    fun setIconDragging(v: Boolean) {
+        draggingSince = if (v) System.currentTimeMillis() else 0L
+        dragging = v
+    }
+    // v55 ROOT CAUSE (Barney video: page edit randomly triggered
+    // while swiping to the App Library): during a book-strip swipe
+    // the page content moves WITH the finger, so child long-press
+    // detectors (widget host view timer, icon drag-after-long-press)
+    // see a locally stationary touch and fire mid-swipe — their
+    // local coordinates never pass touch slop because the element
+    // travels under the finger. The strip/pager now raises this
+    // flag the moment a horizontal page drag passes slop; every
+    // long-press entry point checks it at fire time. The 400ms
+    // tail covers a timer that started during the swipe but fires
+    // just after release; a genuine long-press begun after the
+    // swipe fires 450ms+ after its own down, past the tail.
+    @Volatile private var swipingSince: Long = 0L
+    @Volatile private var swipeEndedAt: Long = 0L
+    val pageSwiping: Boolean
+        get() {
+            val since = swipingSince
+            if (since != 0L &&
+                System.currentTimeMillis() - since > 10_000L) {
+                swipingSince = 0L; return false }
+            return since != 0L
+        }
+    fun setPageSwiping(v: Boolean) {
+        if (v) { if (swipingSince == 0L)
+            swipingSince = System.currentTimeMillis() }
+        else if (swipingSince != 0L) {
+            swipingSince = 0L
+            swipeEndedAt = System.currentTimeMillis() }
+    }
+    /** True when a long-press firing NOW belongs to a page swipe,
+     *  not a stationary press: suppress page-edit entry. */
+    fun longPressSuppressed(): Boolean = pageSwiping ||
+        System.currentTimeMillis() - swipeEndedAt < 400L
+    // v61 (Barney: "page edit thinks I'm swiping to
+    // scroll when I drag widget sideways"): ROOT CAUSE —
+    // book strip and widget drag shared the same touch
+    // slop; a horizontal widget drag passed the strip's
+    // threshold first/simultaneously, the strip set
+    // pageSwiping, and the widget detector's
+    // !pageSwiping condition then refused the drag.
+    // Fix: pointer DOWN on a widget/clock in page edit
+    // claims the gesture immediately (before movement);
+    // strip/pager yield to the claim, drag owns the
+    // touch until drop/cancel (iconDragging takes over
+    // at session start). Page swipe in edit still works
+    // from empty areas/icons as before.
+    var editDragClaim by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    @Volatile private var claimSince: Long = 0L
+    fun claimEditDrag(v: Boolean) {
+        claimSince = if (v) System.currentTimeMillis() else 0L
+        editDragClaim = v
+    }
+    val editDragClaimed: Boolean
+        get() {
+            val since = claimSince
+            if (since == 0L) return false
+            if (System.currentTimeMillis() - since > 30_000L) {
+                claimSince = 0L; editDragClaim = false; return false }
+            return true
+        }
+    fun clearAll() {
+        resizingSince = 0L; draggingSince = 0L
+        claimSince = 0L; editDragClaim = false
+        swipingSince = 0L
+        editingOwners.clear()
+        widgetEditing = false; dragging = false
+    }
+}
+
+
+/**
+ * v15 canonical page geometry — Barney's clarification: ALL elements of a
+ * page, ratios included, scale consistently across cover/inner,
+ * portrait/landscape and book/full, so a page looks like the same page
+ * everywhere.
+ *
+ * One logical page is defined in cell-width units: fixed side/top/bottom
+ * padding, a fixed header band (same height on every user page — the
+ * clock only draws on page 1, the band is reserved everywhere), fixed
+ * cell aspect (width : height = 1 : 1.18), icon = 0.88 cell widths
+ * (v16 Duo proportions), label type = 0.20 x icon, clock type from the same scale. The whole
+ * page is then fitted UNIFORMLY (one scale factor, min of width-fit and
+ * height-fit) into whatever viewport the surface offers and centred.
+ * Nothing is stretched per-axis and no element has its own per-screen
+ * size: cover, inner portrait, inner landscape half and book half all
+ * show the identical page at a different overall scale.
+ */
+@Immutable
+data class PageMetrics(
+    val columns: Int, val rows: Int,
+    val cellWidthDp: Float, val cellHeightDp: Float,
+    val iconSizeDp: Float, val labelSp: Float,
+    val widgetPadVDp: Float = 0f,
+    val headerHeightDp: Float, val pageWidthDp: Float,
+    val pageHeightDp: Float, val scale: Float,
+    val sidePadDp: Float, val topPadDp: Float, val headerGapDp: Float
+)
+
+/** v32.1 layout styles (Barney 19:01): metrics only — grid
+ *  dimensions/placements never change per surface, so rotating
+ *  cannot re-home pins. All values sanitised finite/positive. */
+enum class PageLayoutStyle(val cellCapDp: Float, val aspect: Float,
+                           val iconCapDp: Float) {
+    // v36 (Barney): v35's icon/alignment changes reverted to
+    // v34 — inner surfaces scale up again (tablet / portrait
+    // caps + aspects as v32.1-v34), outer canonical unchanged.
+    Canonical(82f, 1.26f, 66f),
+    Tablet(118f, 1.08f, 72f),
+    PortraitBook(110f, 1.12f, 80f),
+    PortraitFull(96f, 1.32f, 72f)
+}
+
+fun pageMetrics(viewportWidthDp: Float, viewportHeightDp: Float,
+                columns: Int, rows: Int, showClock: Boolean,
+                showLabels: Boolean, showWeather: Boolean = false,
+                showGlance: Boolean = false,
+                style: PageLayoutStyle = PageLayoutStyle.Canonical): PageMetrics {
+    // v31.1: v31 layout-metric parameters reverted to the
+    // v30.2/v29 canonical page. Finite-viewport guard kept:
+    // a bad first frame must never yield NaN sizes.
+    val vw = if (viewportWidthDp.isFinite() && viewportWidthDp > 0f)
+        viewportWidthDp else 360f
+    val vh = if (viewportHeightDp.isFinite() && viewportHeightDp > 0f)
+        viewportHeightDp else 640f
+    val cols = columns.coerceIn(3, 8); val rws = rows.coerceIn(3, 9)
+    // v16 Duo proportions (Barney's iPhone Duo reference): the page
+    // fills its viewport like Duo — slimmer page padding, a header
+    // band sized to the clock lines actually shown (v15 reserved a
+    // fixed 2.45 cells yet the weather+glance lines still overflowed
+    // it and the battery line was clipped by the grid), tighter cell
+    // aspect and a much larger icon fraction (0.72 -> 0.82 of the
+    // cell). Same canonical ratios on every surface; only the
+    // uniform scale changes. Cell width is capped so the inner
+    // portrait page does not balloon past Duo icon sizes.
+    // v21: slimmer page padding + taller cells so home icons can
+    // grow again without labels clipping (icon 0.88 -> 0.94 cells).
+    val sidePadCells = 0.10f
+    // v23 (Barney's suggestion, evaluated): more padding above and
+    // under the page. The icon/folder tile itself is already square;
+    // the elongation read came from the tall 1.26 cell + empty
+    // folder half. Extra top/bottom padding gives the grid air and
+    // slightly shrinks icons on height-fit surfaces (landscape /
+    // book halves), which softens that tall-cell look without
+    // touching label fit. 0.08 -> 0.22 top, 0.06 -> 0.22 bottom.
+    val topPadCells = 0f // v28: page top inset = measured dock-frame top, so no extra pad — clock/grid top exactly level with dock frame
+    val headerCells = when {
+        // v23 (Barney): no clock on the page = NO gap held for it;
+        // the grid reclaims the whole header band.
+        !showClock -> 0f
+        showWeather && showGlance -> 2.15f
+        showGlance -> 1.70f
+        showWeather -> 1.50f
+        else -> 1.10f
+    }
+    val gapCells = if (showClock) 0.06f else 0f
+    val cellAspect = style.aspect.coerceIn(0.9f, 1.6f)
+    val bottomPadCells = 0.38f
+    val totalWidthCells = cols + sidePadCells * 2f
+    val totalHeightCells = topPadCells + headerCells + gapCells +
+        rws * cellAspect + bottomPadCells
+    // v26 (Barney: icons way too huge — 5x6 inner portrait and
+    // 4x5 generally): cell cap 100 -> 82dp and icon fraction
+    // 0.94 -> 0.78 of the cell (0.82 without labels). Max icon is
+    // now ~64dp instead of ~94dp; typical 4x5 cover icon ~62dp,
+    // 5x6 inner portrait no longer balloons. Labels keep their
+    // reserved line in the 1.26-aspect cell.
+    // v30.2 REVERT to v29 uniform fit: v30's per-axis cell
+    // sizing (and v30.1's hardening of it) is removed wholesale
+    // after the v30/v30.1 launch crash-loop. One scale factor,
+    // min of width-fit and height-fit, cell cap 82dp (v26).
+    val cap = style.cellCapDp.coerceIn(48f, 140f)
+    val base = minOf(vw / totalWidthCells,
+        vh / totalHeightCells).coerceIn(24f, cap)
+        .let { if (it.isFinite()) it else 64f }
+    val cellW = base
+    val cellH = base * cellAspect
+    val icon = (base * if (showLabels) 0.78f else 0.82f)
+        .coerceAtMost(style.iconCapDp.coerceIn(40f, 96f))
+    // v102 (Barney): icons aligned with same-span
+    // widgets at BOTH ends. Icon column content height
+    // C ~ 1.278 x icon (tile + label pad + label line);
+    // icons centre in their cell and the widget's
+    // vertical pad is half the cell slack, so first
+    // icon top = widget top and last label bottom =
+    // widget bottom for any span.
+    val iconContentDp = if (showLabels) icon * 1.278f
+        else icon
+    val widgetPadV = ((cellH - iconContentDp) / 2f)
+        .coerceAtLeast(cellW * 0.06f)
+    return PageMetrics(
+        columns = cols, rows = rws,
+        widgetPadVDp = widgetPadV,
+        cellWidthDp = cellW, cellHeightDp = cellH,
+        iconSizeDp = icon, labelSp = icon * 0.19f,
+        headerHeightDp = base * headerCells,
+        pageWidthDp = base * totalWidthCells,
+        pageHeightDp = base * totalHeightCells,
+        scale = base / 84f, // 84dp cell = the reference design size
+        sidePadDp = base * sidePadCells,
+        topPadDp = base * topPadCells,
+        headerGapDp = base * gapCells)
+}
+
+/** Canonical grid for "auto": the same columns/rows on every surface.
+ *  (v14 auto derived columns from the surface width, so the same page
+ *  reflowed between cover, inner and book halves.) */
+/** v51 (Barney): Discover defaults to News +
+ *  Entertainment. A stored choice always wins; the old
+ *  discoverPage boolean only still means "off" when it
+ *  was explicitly stored false. Fresh installs (and
+ *  installs that never chose a mode) get "combined";
+ *  "social" (v23/v24) still migrates to "entertainment". */
+fun defaultLeftPageMode(stored: String?,
+                        discoverPageStored: Boolean?): String =
+    when (stored) {
+        "social" -> "entertainment"
+        null -> if (discoverPageStored == false) "off"
+                else "combined"
+        else -> stored
+    }
+
+fun canonicalGrid(gridSize: String): Pair<Int, Int> {
+    val preset = gridSize.split("x").mapNotNull { it.toIntOrNull() }
+    return if (preset.size == 2)
+        preset[0].coerceIn(3, 10) to preset[1].coerceIn(3, 9)
+    else 4 to 5 // v23: default grid 4x5 (Barney)
+}
+
+/** v33 (Barney): TWO independent home-layout systems.
+ *  1. Canonical — outer screen, book-style halves and inner
+ *     portrait (book landscape) share the exact same grid and
+ *     placements; inner portrait only scales/adjusts metrics.
+ *  2. Full inner — with book style OFF, inner landscape is an
+ *     independent 8x6 tablet layout and inner portrait is its
+ *     rotated 6x8 counterpart. Placements are stored separately
+ *     from Canonical (and portrait is seeded by transposing the
+ *     landscape layout, so it starts as close as possible). */
+enum class HomeLayoutSystem { Canonical, FullLandscape, FullPortrait,
+    BottomDock }
+
+/** v37 (Barney): bottom dock (where it is a CHOICE — outer
+ *  screen, or inner landscape) gets its own independent 5x5
+ *  layout set, filling the screen more.
+ *  v39 (Barney): with bottom dock CHOSEN and book style on,
+ *  inner portrait mirrors that same 5x5 set too, inheriting
+ *  the outer screen's icons/placements (one shared store).
+ *  Inner portrait only LOOKS bottom-dock when a side dock is
+ *  chosen, so callers pass the user's dock CHOICE here, not
+ *  the forced portrait position. Book off + inner portrait
+ *  stays the rotated 6x8 full-inner layout, untouched. */
+fun homeLayoutSystem(inner: Boolean, landscape: Boolean,
+                     bookMode: Boolean,
+                     bottomDock: Boolean = false): HomeLayoutSystem = when {
+    bottomDock && (!inner || landscape || bookMode) ->
+        HomeLayoutSystem.BottomDock
+    inner && !bookMode && landscape -> HomeLayoutSystem.FullLandscape
+    inner && !bookMode -> HomeLayoutSystem.FullPortrait
+    else -> HomeLayoutSystem.Canonical
+}
+
+/** Grid for the independent systems; null = canonical grid.
+ *  v46 (Barney): sizes are flexible (sliders in Settings /
+ *  page edit), not fixed — the arguments are each system's
+ *  stored "CxR", defaulting to the old fixed grids. */
+fun fullInnerGrid(system: HomeLayoutSystem,
+                  bottomDock: String = "5x5",
+                  fullLandscape: String = "8x6",
+                  fullPortrait: String = "6x8"): Pair<Int, Int>? =
+    when (system) {
+        HomeLayoutSystem.FullLandscape -> canonicalGrid(fullLandscape)
+        HomeLayoutSystem.FullPortrait -> canonicalGrid(fullPortrait)
+        HomeLayoutSystem.BottomDock -> canonicalGrid(bottomDock)
+        HomeLayoutSystem.Canonical -> null
+    }
+
+private fun scaleCell(v: Int, from: Int, to: Int): Int =
+    if (v < 0 || from <= 1) v.coerceAtMost(to - 1)
+    else kotlin.math.round(v * (to - 1f) / (from - 1f)).toInt()
+        .coerceIn(0, to - 1)
+
+/** First full-inner landscape layout: canonical placements spread
+ *  across 8x6 keeping their relative positions. Collisions/clock
+ *  row are resolved by Prefs.ensurePlaced on first display. */
+fun seedScaledPinned(canonical: List<PinnedApp>,
+                     canonicalCols: Int, canonicalRows: Int,
+                     toCols: Int, toRows: Int): List<PinnedApp> =
+    canonical.map { pin ->
+        if (pin.col < 0 || pin.row < 0) pin
+        else pin.copy(col = scaleCell(pin.col, canonicalCols, toCols),
+                      row = scaleCell(pin.row, canonicalRows, toRows)) }
+
+fun seedFullLandscapePinned(canonical: List<PinnedApp>,
+                            canonicalCols: Int,
+                            canonicalRows: Int): List<PinnedApp> =
+    seedScaledPinned(canonical, canonicalCols, canonicalRows, 8, 6)
+
+/** v37: first bottom-dock layout — canonical placements
+ *  spread across the independent 5x5 grid. */
+fun seedBottomDockPinned(canonical: List<PinnedApp>,
+                         canonicalCols: Int,
+                         canonicalRows: Int): List<PinnedApp> =
+    seedScaledPinned(canonical, canonicalCols, canonicalRows, 5, 5)
+
+fun seedScaledWidgets(canonical: List<PlacedWidget>,
+                      canonicalCols: Int, canonicalRows: Int,
+                      toCols: Int, toRows: Int,
+                      scaleRows: Boolean = false): List<PlacedWidget> =
+    canonical.map { w ->
+        val cols = kotlin.math.round(
+            w.cols * toCols.toFloat() / canonicalCols.coerceAtLeast(1))
+            .toInt().coerceIn(1, toCols)
+        val rows = if (scaleRows) kotlin.math.round(
+            w.rows * toRows.toFloat() / canonicalRows.coerceAtLeast(1))
+            .toInt().coerceIn(1, toRows) else w.rows
+        if (w.col < 0 || w.row < 0) w.copy(cols = cols, rows = rows)
+        else w.copy(cols = cols, rows = rows,
+            col = scaleCell(w.col, canonicalCols, toCols)
+                .coerceAtMost(toCols - cols),
+            row = scaleCell(w.row, canonicalRows, toRows)
+                .coerceAtMost((toRows - rows).coerceAtLeast(0))) }
+
+fun seedFullLandscapeWidgets(canonical: List<PlacedWidget>,
+                             canonicalCols: Int,
+                             canonicalRows: Int): List<PlacedWidget> =
+    seedScaledWidgets(canonical, canonicalCols, canonicalRows, 8, 6)
+
+fun seedBottomDockWidgets(canonical: List<PlacedWidget>,
+                          canonicalCols: Int,
+                          canonicalRows: Int): List<PlacedWidget> =
+    seedScaledWidgets(canonical, canonicalCols, canonicalRows, 5, 5,
+        scaleRows = true)
+
+/** Rotated counterpart: transpose cells (8x6 <-> 6x8). */
+fun transposePinned(list: List<PinnedApp>): List<PinnedApp> =
+    list.map { if (it.col < 0 || it.row < 0) it
+               else it.copy(col = it.row, row = it.col) }
+
+fun transposeWidgets(list: List<PlacedWidget>): List<PlacedWidget> =
+    list.map { w ->
+        if (w.col < 0 || w.row < 0)
+            w.copy(cols = w.rows.coerceIn(1, 8),
+                   rows = w.cols.coerceIn(1, 8))
+        else w.copy(col = w.row, row = w.col,
+                    cols = w.rows.coerceIn(1, 8),
+                    rows = w.cols.coerceIn(1, 8)) }
+
+/** v34 (Barney): App Library proportions are the OUTER screen's
+ *  everywhere — same target tile width on inner/book/portrait,
+ *  so category height vs the (fixed-size) dock matches the
+ *  outer screen he likes. Columns derive from width only. */
+fun libraryTileColumns(contentWidthDp: Float): Int {
+    val w = if (contentWidthDp.isFinite() && contentWidthDp > 0f)
+        contentWidthDp else 360f
+    return (w / 148f).toInt().coerceIn(2, 6)
+}
+
+/** v71 (Dávid): app-grid geometry from the ACTUAL grid
+ *  width. The old maths derived columns from the Library
+ *  content width (before its 26dp side padding) and
+ *  clamped to a minimum of 4, while AppIcon stayed a
+ *  fixed 62dp with a 92dp label. On a slab with a side
+ *  dock that left ~43dp cells for 62dp icons: squashed,
+ *  clipped hexagon-ish icons and truncated labels.
+ *  Bottom dock had the full width, so it looked fine.
+ *  Now: start from the desired column count, drop
+ *  columns until each cell is at least 60dp, and scale
+ *  the icon/label to the cell. Layouts that already fit
+ *  keep their columns. Pure, unit-tested.
+ *  Grid chrome: 12dp content padding each side, 6dp
+ *  column spacing (AppGrid / folder grid). */
+data class AppGridLayout(val columns: Int, val cellDp: Float,
+                         val iconDp: Float, val labelDp: Float)
+
+fun appGridLayout(availableWidthDp: Float,
+                  desiredColumns: Int): AppGridLayout {
+    val w = if (availableWidthDp.isFinite() &&
+        availableWidthDp > 0f) availableWidthDp else 360f
+    var cols = desiredColumns.coerceIn(2, 9)
+    fun cell(c: Int) = (w - 24f - 6f * (c - 1)) / c
+    while (cols > 2 && cell(cols) < 60f) cols--
+    val cellDp = cell(cols).coerceAtLeast(40f)
+    return AppGridLayout(
+        columns = cols,
+        cellDp = cellDp,
+        iconDp = minOf(62f, cellDp - 6f).coerceAtLeast(40f),
+        // Labels may use the spacing either side, never
+        // the old fixed 92dp that overlapped neighbours
+        // in narrow cells.
+        labelDp = minOf(92f, cellDp + 12f))
+}
+
+/** v71 (Dávid): dock slot priority. The old capacity
+ *  maths reserved 2 slots for recents FIRST
+ *  (favCount = capacity - 2), so on a slab bottom dock
+ *  (maxExtent ~218dp beside the search pill, capacity
+ *  3) only 1 pinned app showed and the 2 recents took
+ *  the rest — "the apps set for the dock are not shown
+ *  if the dock is at the bottom, only the recent apps".
+ *  Now pinned/dock-set apps always show first (all of
+ *  them, icons shrink to fit); recents only fill what
+ *  is left, and only while icons stay >= 38dp (v72:
+ *  measured against the real intrinsic icon width,
+ *  see dockIconFitDp). Side dock (tall rail) normally
+ *  fits 5 + 2 unchanged.
+ *  Returns (favourites shown, recents shown).
+ *  Pure, unit-tested. */
+/** v93 (Barney): no dock duplicates, whatever the
+ *  reason an app is there. Priority pinned >
+ *  smart-fill/suggested > recents: a pinned app is
+ *  never suggested or shown as recent, a suggested
+ *  app never also shows as recent (and vice versa —
+ *  suggested wins the slot). Callers over-fetch
+ *  candidates so a skipped duplicate is replaced by
+ *  the next app on that list, not an empty slot.
+ *  Identity is the package (two launcher entries /
+ *  profiles of one app still read as a duplicate);
+ *  pinned folders are distinct by folder id, and
+ *  apps inside a pinned folder count as pinned via
+ *  [pinnedMemberKeys] (their appKeys). Also dedupes
+ *  within each list and guards stale async fill /
+ *  recents computed before a pin changed. Pure. */
+data class DockDeduped(val pinned: List<AppEntry>,
+                       val suggested: List<AppEntry>,
+                       val recents: List<AppEntry>)
+fun dedupeDockApps(pinned: List<AppEntry>,
+                   suggested: List<AppEntry>,
+                   recents: List<AppEntry>,
+                   suggestedSlots: Int,
+                   recentSlots: Int,
+                   pinnedMemberKeys: Set<String> = emptySet()):
+        DockDeduped {
+    fun identity(app: AppEntry) =
+        if (app.packageName == "folder") appKey(app)
+        else app.packageName
+    val seen = mutableSetOf<String>()
+    val cleanPinned = pinned.filter { seen.add(identity(it)) }
+    // Folder members are already in the dock (inside
+    // the folder) — never suggest/recent them either.
+    pinnedMemberKeys.forEach { seen += it.substringBefore('/') }
+    // Only apps actually shown claim their identity:
+    // an over-fetched suggested candidate past the
+    // slot count must not block itself from recents.
+    fun claim(candidates: List<AppEntry>, slots: Int):
+            List<AppEntry> {
+        val out = mutableListOf<AppEntry>()
+        for (app in candidates) {
+            if (out.size >= slots.coerceAtLeast(0)) break
+            if (seen.add(identity(app))) out += app
+        }
+        return out
+    }
+    val cleanSuggested = claim(suggested, suggestedSlots)
+    val cleanRecents = claim(recents, recentSlots)
+    return DockDeduped(cleanPinned, cleanSuggested,
+        cleanRecents)
+}
+
+/** v94 (Barney: dock recents did not match the
+ *  system recents — Settings/Browser shown while
+ *  My Files/Muse/Messenger were the actual recent
+ *  apps). Root causes: usage recents were capped
+ *  at 10 packages BEFORE pinned/suggested/
+ *  non-launchable filtering, so the true recents
+ *  could be cut and stale locally-tracked launches
+ *  filled the slots; and callers passed the whole
+ *  over-fetched smart-fill candidate pool (+8) as
+ *  "favourites", blocking apps that were never
+ *  actually shown as suggested. Now usage + local
+ *  launches merge by real timestamp, filtering
+ *  happens before the cap, and only pinned apps
+ *  are excluded here (dedupeDockApps still skips
+ *  shown suggested). Local entries without a
+ *  timestamp (pre-v94) count as old filler after
+ *  usage recents; with no usage access they keep
+ *  their stored order. Pure, unit-tested. */
+fun mergeRecentPackages(
+    usage: List<Pair<String, Long>>,
+    local: List<Pair<String, Long>>,
+    excluded: Set<String>,
+    launchable: Set<String>,
+    max: Int): List<String> {
+    val latest = mutableMapOf<String, Long>()
+    for ((pkg, at) in usage + local)
+        if (at > (latest[pkg] ?: Long.MIN_VALUE))
+            latest[pkg] = at
+    val ordered = if (usage.isEmpty())
+        local.map { it.first } +
+            latest.keys.sortedByDescending { latest[it] }
+    else latest.keys.sortedByDescending { latest[it] }
+    return ordered.distinct()
+        .filter { it in launchable && it !in excluded }
+        .take(max.coerceAtLeast(0))
+}
+
+/** v93 (Barney: uninstall did nothing): route for
+ *  long-press Uninstall. Root cause was the missing
+ *  REQUEST_DELETE_PACKAGES permission — Android
+ *  silently refuses ACTION_DELETE without it and the
+ *  old catch swallowed the failure. System apps and
+ *  other-profile apps cannot be uninstalled this
+ *  way, so they route to App info (where Android
+ *  offers disable/uninstall-updates if allowed)
+ *  instead of pretending. Pure, unit-tested. */
+enum class UninstallRoute { DELETE, APP_INFO }
+fun uninstallRoute(isSystemApp: Boolean,
+                   isMainUser: Boolean): UninstallRoute =
+    if (!isSystemApp && isMainUser)
+        UninstallRoute.DELETE else UninstallRoute.APP_INFO
+
+fun dockSlotCounts(favouriteCount: Int, recentCount: Int,
+                   maxExtentDp: Int,
+                   vertical: Boolean = false): Pair<Int, Int> {
+    val favs = favouriteCount.coerceIn(0, 5)
+    val extent = maxExtentDp.coerceAtLeast(80)
+    var recs = 0
+    while (recs < minOf(recentCount, 2) &&
+        dockIconFitDp(favs + recs + 1, extent,
+            divider = true, vertical = vertical) >=
+            // v75 (Barney): bottom dock thickness over
+            // recents — recents only when icons stay
+            // big; side rail keeps the old threshold.
+            if (vertical) 38f else 48f)
+        recs++
+    return favs to recs
+}
+
+/** v72 (Barney screenshot: last dock icon clipped/
+ *  distorted, others full circles): AppIcon and
+ *  FolderIcon carry 5% horizontal padding each side,
+ *  so a dock icon's intrinsic width is iconSize x
+ *  1.10 — but the v71 fit maths divided the extent
+ *  by the bare icon size. The Row's intrinsic width
+ *  overflowed its constraint by ~10% of every icon
+ *  and Compose starved the LAST child, squeezing it
+ *  against the dock's rounded end. Fit against the
+ *  real intrinsic size. Chrome: 20dp dock padding,
+ *  6dp gaps between every child (the divider is a
+ *  child too), divider itself 3dp. Vertical dock:
+ *  icon height has no padding factor. Pure. */
+fun dockIconFitDp(total: Int, maxExtentDp: Int,
+                  divider: Boolean,
+                  vertical: Boolean = false): Float {
+    if (total <= 0) return 54f
+    val children = total + if (divider) 1 else 0
+    val chrome = 20f + 6f * (children - 1) +
+        if (divider) 3f else 0f
+    val perIcon = if (vertical) 1f else 1.10f
+    return (maxExtentDp - chrome) / (total * perIcon)
+}
+
+/** v72: the dock icon size DockBar actually renders
+ *  (count cap + fit), shared with the search-pill
+ *  anchor maths so home/Library pill position and
+ *  dock height can never drift apart again. */
+fun dockIconSizeDp(total: Int, maxExtentDp: Int,
+                   divider: Boolean,
+                   vertical: Boolean = false): Float {
+    if (total <= 0) return 54f
+    val cap = when { total <= 3 -> 62f
+        total <= 5 -> if (vertical) 58f else 64f
+        else -> 54f }
+    return minOf(cap, dockIconFitDp(total, maxExtentDp,
+        divider, vertical).coerceIn(32f,
+            if (vertical) 58f else 64f))
+}
+
+/** v76 (Barney screenshots): ONE bottom dock band
+ *  geometry for home/Library/Discover/category AND
+ *  the taskbar overlay. Root cause of the mismatch:
+ *  on home the 104dp search pill drove the container
+ *  height and lifted the dock; on Library the pill is
+ *  a separate overlay, so the dock sat 14dp lower
+ *  (the placement Barney prefers) and the home dock
+ *  covered the page indicator. Now the band is fixed:
+ *  pill 104 tall, dock surface fixed 92 tall, dock
+ *  bottom 12dp from the screen edge, pill lowered to
+ *  bottom 6dp so both share one centre line (58dp).
+ *  Band top = 110dp; page indicator sits above it. */
+const val SEARCH_PILL_HEIGHT_DP = 104f
+const val BOTTOM_DOCK_HEIGHT_DP = 92f
+const val BOTTOM_DOCK_BOTTOM_DP = 12f
+const val BOTTOM_PILL_BOTTOM_DP = 6f
+const val BOTTOM_BAND_TOP_DP = 110f
+const val SIDE_RAIL_WIDTH_DP = 92f
+const val SIDE_PILL_BOTTOM_DP = 14f
+fun bottomDockCentreDp(): Float =
+    BOTTOM_DOCK_BOTTOM_DP + BOTTOM_DOCK_HEIGHT_DP / 2f
+fun bottomPillCentreDp(): Float =
+    BOTTOM_PILL_BOTTOM_DP + SEARCH_PILL_HEIGHT_DP / 2f
+
+/** v77 (Barney screenshots): search pill FORM from
+ *  App Library (full 54x104, circular buttons),
+ *  POSITION from home (bottom 6dp). Root cause of
+ *  the mismatch: the home band container was 104dp
+ *  tall with 6dp bottom padding, squeezing the pill
+ *  into 98dp (oval buttons); the Library pill was
+ *  full-size but padded 14dp from the bottom. The
+ *  band is now BOTTOM_BAND_TOP_DP (110 = 6 + 104)
+ *  tall everywhere, so the pill is never squeezed
+ *  and sits at the home position on every page.
+ *  Dávid's search-button styles: "separate" (the
+ *  original pill), "fused" (search section inside
+ *  the dock surface after a separator), "hidden"
+ *  (no visual buttons; search via gesture). Pure. */
+fun searchStyleValid(style: String): Boolean =
+    style in listOf("separate", "fused", "hidden")
+/** Extent the fused search section consumes INSIDE
+ *  the dock surface, beyond the icon-fit chrome
+ *  (20dp padding + 6dp gaps + divider) that
+ *  dockIconFitDp already accounts for: one more
+ *  6dp gap + 3dp divider + 6dp gap + the section
+ *  itself (vertical column 2x36 dots + 6dp gap =
+ *  78dp tall in a side dock; 36dp wide in a bottom
+ *  dock). v79 ROOT CAUSE (Barney screenshot: half
+ *  the fused search buttons disappeared in a side
+ *  dock — only the G dot visible, magnifier clipped
+ *  by the dock's rounded end): v78 made the fused
+ *  section vertical but icon sizing never reserved
+ *  its height, so icons were sized for the whole
+ *  rail extent and the column overflowed its
+ *  container by ~93dp, Surface clipping the last
+ *  dot. The v78 side reserve (118dp UNDER the dock)
+ *  was also the wrong place — fused lives inside
+ *  the dock, nothing sits below it. Pure. */
+fun fusedSearchExtraDp(vertical: Boolean): Int =
+    if (vertical) 93 else 51
+/** Width the bottom dock must leave OUTSIDE its
+ *  surface for search. Fused/hidden: nothing sits
+ *  beside the dock (16dp = the band's side
+ *  padding); the fused section's width is reserved
+ *  inside the dock via fusedSearchExtraDp. */
+fun bottomSearchReserveDp(style: String): Int =
+    when (style) { "separate" -> 92
+        else -> 16 }
+/** Bottom reserve under a side dock for search.
+ *  Separate: the pill below the dock. Fused/hidden:
+ *  nothing below the dock — just the bottom margin
+ *  (v79: fused height is reserved inside the dock
+ *  column, see fusedSearchExtraDp). */
+fun sideSearchReserveDp(style: String): Int =
+    when (style) { "separate" -> 124
+        else -> 24 }
+
+/** v79 (Barney screenshots: taskbar handles too
+ *  visible): handle geometry/alpha, at least as
+ *  invisible as the capsule pancake (10x56dp,
+ *  0.45 alpha fill, no frame, 0.75 grip dots) —
+ *  in fact fainter and slimmer: no border, 0.30
+ *  fill, 0.40 dots. The touch strip around it
+ *  stays generous; only the visible sliver
+ *  shrinks. Pure constants so a test guards the
+ *  alpha against creeping back up. */
+const val TASKBAR_HANDLE_FILL_ALPHA = 0.30f
+const val TASKBAR_HANDLE_DOT_ALPHA = 0.40f
+const val TASKBAR_HANDLE_SIDE_WIDTH_DP = 8f
+const val TASKBAR_HANDLE_SIDE_HEIGHT_DP = 40f
+const val TASKBAR_HANDLE_BOTTOM_WIDTH_DP = 44f
+const val TASKBAR_HANDLE_BOTTOM_HEIGHT_DP = 7f
+
+/** v83 (Barney: trigger touch area interfered with
+ *  the chat send button at the screen edge): the
+ *  trigger TOUCH window shrinks — side strip
+ *  36x220 -> 22x150dp, bottom strip 190x40 ->
+ *  140x28dp. v84 (Barney): that was too small to
+ *  hit reliably — now the midpoint of the two
+ *  tried sizes (side 29x185, bottom 165x34).
+ *  Visible handle unchanged; tap and
+ *  inward swipe still summon (drag threshold is
+ *  18px, well inside 22dp), IME still hides it.
+ *  Pure constants, test-guarded. */
+const val TASKBAR_TRIGGER_SIDE_WIDTH_DP = 29
+const val TASKBAR_TRIGGER_SIDE_HEIGHT_DP = 185
+const val TASKBAR_TRIGGER_BOTTOM_WIDTH_DP = 165
+const val TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP = 34
+
+/** v81 (Barney): capsule pancake shorter — visible
+ *  sliver height (was 56dp) and its tap strip. */
+const val PANCAKE_HEIGHT_DP = 40f
+const val PANCAKE_TAP_HEIGHT_DP = 48f
+/** v82 (Barney): capsule pancake only as visible
+ *  as the taskbar trigger — same sliver width and
+ *  alphas as the v79 handle (was 10dp / 0.45 fill /
+ *  0.75 dots). Tap strip unchanged. */
+const val PANCAKE_WIDTH_DP = TASKBAR_HANDLE_SIDE_WIDTH_DP
+const val PANCAKE_FILL_ALPHA = TASKBAR_HANDLE_FILL_ALPHA
+const val PANCAKE_DOT_ALPHA = TASKBAR_HANDLE_DOT_ALPHA
+
+/** v95 (Barney): the dock's ACTUAL position on
+ *  this surface. Inner portrait permanently uses
+ *  the bottom dock (v13) whatever Left/Right/Bottom
+ *  was chosen for the other surfaces, so anything
+ *  copying the dock — taskbar trigger, slide,
+ *  summoned bar, capsule side, search origin —
+ *  must resolve through here, never read the raw
+ *  chosen position. Pure. */
+fun effectiveDockPosition(chosen: String,
+                          inner: Boolean,
+                          landscape: Boolean): String =
+    if (inner && !landscape) "bottom" else chosen
+
+/** v90 (Barney): summoning is automatic and
+ *  follows the phone, no setting to get wrong.
+ *  Side dock: tap AND swipe both summon. Bottom
+ *  dock: gesture navigation = tap the handle
+ *  (swipe-up is the system home gesture); button
+ *  navigation = swipe up (a tap would sit over
+ *  the navigation buttons). Pure. */
+fun taskbarSwipeSummonAllowed(dockPosition: String,
+        gestureNavigation: Boolean): Boolean =
+    dockPosition != "bottom" || !gestureNavigation
+
+fun taskbarTapSummonAllowed(dockPosition: String,
+        gestureNavigation: Boolean): Boolean =
+    dockPosition != "bottom" || gestureNavigation
+
+/** v90: AOSP navigation_mode values. 0 = 3-button,
+ *  1 = 2-button, 2 = gesture. Anything else is
+ *  unknown -> null, caller falls back. Pure. */
+fun gestureNavigationFromMode(mode: Int): Boolean? =
+    when (mode) { 0, 1 -> false; 2 -> true; else -> null }
+
+/** v85 (Barney video: side taskbar summoned over
+ *  the Messenger keyboard, overlapping keys and the
+ *  send area): keyboard-open decision from the IME
+ *  bottom inset. A real keyboard is well over
+ *  100dp; 24dp catches it early in the open
+ *  animation and releases it as it closes, while
+ *  ignoring stray small insets. Pure. */
+const val TASKBAR_IME_OPEN_THRESHOLD_DP = 24
+fun taskbarImeOpen(imeBottomInsetDp: Int): Boolean =
+    imeBottomInsetDp >= TASKBAR_IME_OPEN_THRESHOLD_DP
+
+/** v91 (Barney: keyboard hides pop-up menus in
+ *  other apps — was it us? Yes, likely: v86's probe
+ *  set FLAG_ALT_FOCUSABLE_IM with
+ *  FLAG_NOT_FOCUSABLE, which per Android docs
+ *  "requests for the window to be the input method
+ *  target even though the window is not focusable".
+ *  A full-height overlay asking to be the IME target
+ *  can take keyboard insets away from the foreground
+ *  app, so that app never resizes for the keyboard
+ *  and its bottom pop-up menus draw behind it. The
+ *  probe window is gone. Keyboard state now comes
+ *  from WindowMetrics IME inset sampled by the
+ *  service (no window of ours is an IME target);
+ *  the navigation-bar inset is subtracted so a
+ *  phantom nav-height IME inset (hardware keyboard)
+ *  does not count. Pure. */
+fun taskbarImeOpenFromMetrics(imeBottomInsetDp: Int,
+        navBottomInsetDp: Int): Boolean =
+    imeBottomInsetDp - navBottomInsetDp >=
+        TASKBAR_IME_OPEN_THRESHOLD_DP
+
+/** v91 (Barney: button navigation does not let the
+ *  bottom swipe engage): the trigger strip sat at
+ *  the physical bottom edge, inside the button
+ *  navigation bar — that system window is above
+ *  app overlays, so the swipe never reached Boo(k).
+ *  With button navigation the strip now sits just
+ *  above the navigation bar (offset = its height);
+ *  gesture navigation keeps the very-edge handle
+ *  (tap summon, home gesture untouched). Pure. */
+fun taskbarBottomTriggerOffsetDp(gestureNavigation: Boolean,
+        navBarHeightDp: Int): Int =
+    if (gestureNavigation) 0 else navBarHeightDp
+
+/** v78 (Barney): taskbar slide offset in dp for a
+ *  given dock position and slide fraction (1 = fully
+ *  off its own edge, 0 = in place). Pure so the
+ *  animation can never drift to a corner again:
+ *  side docks move only in x, bottom only in y. */
+/** v87 (Barney: side taskbar ever so slightly
+ *  lower than the dock — exact same spot or
+ *  immersion is lost): ROOT CAUSE the launcher
+ *  rail lives in a content frame padded by the
+ *  status bar (top) and navigation bar (bottom),
+ *  while the shown taskbar overlay is full
+ *  physical height (fitInsetsTypes=0 since v79).
+ *  The copied rail geometry (72dp top reserve,
+ *  search reserve, -0.35 bias) therefore resolved
+ *  in a taller frame and the dock/search pill
+ *  landed off the launcher pixels. Fix: the shown
+ *  taskbar pads its content by the same system
+ *  bars, so both rails share one frame. Returns
+ *  (topPad, bottomPad, contentHeight) in dp.
+ *  Pure. */
+fun taskbarFrameDp(screenHeightDp: Float,
+        statusBarDp: Float,
+        navBarDp: Float): Triple<Float, Float, Float> {
+    val top = statusBarDp.coerceAtLeast(0f)
+    val bottom = navBarDp.coerceAtLeast(0f)
+    return Triple(top, bottom,
+        (screenHeightDp - top - bottom).coerceAtLeast(0f))
+}
+
+/** v88 (Barney screenshots: dock/taskbar STILL
+ *  different — taskbar ~25dp lower, pill at the
+ *  physical edge): v87 guessed the frame from
+ *  WindowMetrics insets, but the overlay window's
+ *  own placement already accounts for part of the
+ *  system bars, so padding by the full insets
+ *  double-counted them. Now the launcher RECORDS
+ *  its exact frame (status/nav pads + screen size)
+ *  and the taskbar subtracts its measured window
+ *  offset/gap, so the pads are exactly what is
+ *  still missing — pixel-exact side and bottom,
+ *  any screen/orientation. Pure. */
+fun taskbarPadsDp(recordedTopDp: Float,
+        recordedBottomDp: Float,
+        windowTopOffsetDp: Float,
+        windowBottomGapDp: Float): Pair<Float, Float> =
+    (recordedTopDp - windowTopOffsetDp).coerceAtLeast(0f) to
+        (recordedBottomDp - windowBottomGapDp)
+            .coerceAtLeast(0f)
+
+/** v88 (Barney): foldable users choose where the
+ *  taskbar lives — both screens, inner only, or
+ *  outer only. Slab (not foldable) always allowed.
+ *  Pure. */
+fun taskbarScreensValid(v: String): Boolean =
+    v in listOf("both", "inner", "outer")
+fun taskbarAllowedOnScreen(screens: String,
+        foldable: Boolean, inner: Boolean): Boolean =
+    !foldable || when (screens) {
+        "inner" -> inner
+        "outer" -> !inner
+        else -> true
+    }
+
+/** v87 (Barney): swipe up/down on the extended
+ *  capsule only scrolls between notification
+ *  cards; at either end (or with a single card)
+ *  it does nothing — no minimise on swipe down
+ *  past the first, no dismiss on swipe up past
+ *  the last (both removed). Returns target index
+ *  or null for no-op. Pure. */
+fun capsuleSwipeTarget(index: Int, count: Int,
+                       dir: Int): Int? {
+    if (count <= 0 || dir == 0) return null
+    val next = index.coerceIn(0, count - 1) + dir
+    return next.takeIf { it in 0 until count }
+}
+
+// v98: one slide duration for open and close;
+// the shown window is removed only after the
+// slide-out has fully played (plus a frame or
+// two), never resized mid-animation.
+const val TASKBAR_SLIDE_MS = 280
+fun taskbarShownWindowRemovalDelayMs(): Long =
+    TASKBAR_SLIDE_MS + 60L
+
+fun taskbarSlideOffsetDp(dockPosition: String,
+                         slide: Float): Pair<Float, Float> =
+    when (dockPosition) {
+        "left" -> -104f * slide to 0f
+        "right" -> 104f * slide to 0f
+        else -> 0f to 128f * slide
+    }
+
+/** v78 (Barney): taskbar icon drag zone from total
+ *  drag px. Root cause of "cannot drag to split":
+ *  the old first condition (dy > -80 && dx > -80)
+ *  swallowed every rightward drag, and the small
+ *  overlay window stopped delivering moves once the
+ *  finger left it. Zones are directional from the
+ *  icon: left/right/top = split, up = pop-up. Pure. */
+fun taskbarDragHint(dx: Float, dy: Float,
+                    popupAvailable: Boolean = true): String? = when {
+    dx < -120f && dy < -40f -> "Split left"
+    dx > 120f && dy < -40f -> "Split right"
+    dy < -300f -> "Split top"
+    // v89 (Barney): no pop-up zone where pop-up
+    // windows are unavailable — drag up is split.
+    dy < -110f -> if (popupAvailable) "Pop-up window"
+        else "Split top"
+    else -> null
+}
+
+/** v102 (Barney: taskbar Library swipe clunky /
+ *  unresponsive, back gesture covering it, out of
+ *  bounds): the whole-taskbar swipe is replaced by
+ *  a visible handle on the taskbar's inner edge
+ *  (tap or swipe inward opens the Library) and a
+ *  matching handle on the Library's opposite edge
+ *  (tap or swipe back toward the dock side returns
+ *  to the taskbar). One pure decision for both, in
+ *  dp (the old detectors used raw px, so thresholds
+ *  shrank on dense screens): direction-locked —
+ *  consume once the travel toward the target is
+ *  12dp and dominant, fire at 36dp with at most
+ *  24dp of cross travel, reject (latch out for this
+ *  drag) when cross or outward travel dominates
+ *  first, so a diagonal scroll never fires late.
+ *  opening=true: taskbar handle, travel is inward
+ *  away from the dock edge. opening=false: Library
+ *  handle, travel is back toward the dock side.
+ *  Callers latch Fire so it acts exactly once. */
+enum class LibraryHandleSwipe { Ignore, Consume, Fire, Reject }
+
+fun libraryHandleSwipe(dockPosition: String,
+                       dxDp: Float, dyDp: Float,
+                       opening: Boolean): LibraryHandleSwipe {
+    val toward = when (dockPosition) {
+        "left" -> if (opening) dxDp else -dxDp
+        "right" -> if (opening) -dxDp else dxDp
+        else -> if (opening) -dyDp else dyDp }
+    val cross = kotlin.math.abs(
+        if (dockPosition == "bottom") dxDp else dyDp)
+    return when {
+        toward >= 36f && cross <= 24f ->
+            LibraryHandleSwipe.Fire
+        toward >= 12f && toward > cross ->
+            LibraryHandleSwipe.Consume
+        (cross >= 12f && cross >= toward) ||
+            (toward <= -12f && -toward > cross) ->
+            LibraryHandleSwipe.Reject
+        else -> LibraryHandleSwipe.Ignore }
+}
+
+/** v89 (Barney): only show pop-up window where it
+ *  can actually work, like bubble gating. Freeform
+ *  window management is the system feature for
+ *  floating windows; Samsung pop-up view honours
+ *  launch bounds without always declaring it
+ *  (proven on Barney's Fold), so Samsung counts.
+ *  Everywhere else the entry/hint is hidden. Pure. */
+fun popupWindowAvailable(manufacturer: String,
+                         hasFreeformFeature: Boolean): Boolean =
+    hasFreeformFeature ||
+        manufacturer.equals("samsung", ignoreCase = true)
+
+/** v78 (Barney): only show bubble mode where it can
+ *  actually work — Pixel devices on Android 17+
+ *  (SDK 37). Everywhere else the menu entry is
+ *  hidden instead of shown unavailable. Pure. */
+fun bubbleModeAvailable(manufacturer: String,
+                        sdkInt: Int): Boolean =
+    sdkInt >= 37 &&
+        manufacturer.equals("Google", ignoreCase = true)
+
+/** v60 (Barney: App Library bottom labels still cut off
+ *  "regardless of fade"): a fade cannot fix a grid that
+ *  ALMOST fits — the last row's labels sat half-clipped
+ *  at rest in inner landscape. When the tiles are within
+ *  30% of fitting the available height, shrink the tile
+ *  width so every row + label fits exactly (grid centred
+ *  at the narrower width). Far-from-fitting layouts
+ *  (outer portrait, many rows) keep the width-derived
+ *  tile and scroll, with bottom padding so the last row
+ *  is fully reachable. Returns tile width dp, or null
+ *  for the normal full-width grid. Pure, unit-tested.
+ *  Label block under each tile is 27dp (7 pad + 20 line),
+ *  grid top padding 10, bottom 16 when fitted, row
+ *  spacing 16. */
+fun libraryFittedTileWidth(contentWidthDp: Float,
+                           gridHeightDp: Float,
+                           itemCount: Int,
+                           columns: Int): Float? {
+    if (itemCount <= 0 || columns <= 0 ||
+        !contentWidthDp.isFinite() || !gridHeightDp.isFinite() ||
+        contentWidthDp <= 0f || gridHeightDp <= 0f) return null
+    val rows = (itemCount + columns - 1) / columns
+    val widthTile = (contentWidthDp - 52f -
+        16f * (columns - 1)) / columns
+    if (widthTile <= 0f) return null
+    val fitTile = (gridHeightDp - 10f - 16f -
+        16f * (rows - 1)) / rows - 27f
+    if (fitTile >= widthTile) return null // already fits
+    if (fitTile < widthTile * 0.70f) return null // scroll instead
+    return fitTile
+}
+
+/** v34: top of the first App Library category frame, below the
+ *  status bar: 16dp column pad + 38dp title/Sort row + 12dp
+ *  gap + 10dp grid top padding. The home icon grid top aligns
+ *  to this line (Barney), not to the title. */
+const val LIBRARY_FRAME_TOP_DP = 76f
+
+/** v37 (Barney): on the OUTER screen the icon grid and the
+ *  App Library category frame align with the top of the side
+ *  dock when it holds all 5 favourites (+2 recents), like
+ *  they already do on the inner screen (inner untouched).
+ *  Deterministic full-dock geometry, mirroring the rail in
+ *  HomeScreen (72dp top / 124dp bottom reserve, -0.35 bias)
+ *  and DockBar (10dp padding, 7 x 54dp icons, 6dp gaps,
+ *  divider) — so the anchor is the FULL dock's top and does
+ *  not move when the dock currently holds fewer icons. */
+fun outerDockTopInsetDp(contentHeightDp: Float): Float {
+    // v39 (Barney: outer grid too low, never matching): the
+    // argument MUST be the measured content height (below
+    // status bar, above nav bar) — the rail lives in that
+    // box. v37 passed Configuration.screenHeightDp, which
+    // includes the system bars, over-estimating the rail
+    // area and pushing the grid ~26dp below the dock top.
+    val h = if (contentHeightDp.isFinite() && contentHeightDp > 0f)
+        contentHeightDp else 780f
+    val railArea = h - 72f - 124f
+    val fullDockHeight = 20f + 7f * 54f + 7f * 6f + 3f // 443dp
+    val top = 72f + (railArea - fullDockHeight)
+        .coerceAtLeast(0f) * 0.325f // BiasAlignment(0f, -0.35f)
+    return top.coerceAtLeast(LIBRARY_FRAME_TOP_DP)
+}
+
+/** v47 (Pixel 10 Pro Fold): effective "landscape" for
+ *  Boo(k) layout on a foldable inner display is BOOK
+ *  posture — natural display rotation (0/180, hinge
+ *  vertical) — regardless of the width/height ratio.
+ *  The Pixel inner display is slightly taller than wide
+ *  naturally, so configuration orientation said portrait
+ *  in book posture and landscape when rotated sideways:
+ *  exactly inverted versus the Z Fold, whose inner
+ *  display is wider than tall naturally. Rotation-based
+ *  posture leaves the Z Fold unchanged (natural was
+ *  already landscape/book, rotated already portrait) and
+ *  makes the Pixel match: natural = book spread + side
+ *  dock, rotated = single pages + bottom dock. Tablets,
+ *  slabs, cover screens and multi-window keep the plain
+ *  configuration/dimension reading. Pure for tests.
+ *  rotation: Surface.ROTATION_* (0,1,2,3), -1 unknown. */
+fun effectiveInnerLandscape(inner: Boolean,
+                            genuineFoldable: Boolean,
+                            multiWindow: Boolean,
+                            rotation: Int,
+                            configLandscape: Boolean): Boolean =
+    if (inner && genuineFoldable && !multiWindow &&
+        rotation in 0..3)
+        rotation == 0 || rotation == 2
+    else configLandscape
+
+/** v47: tailored widget size list for the widget editor.
+ *  Barney: dragging handles while fighting page gestures
+ *  is clunky — offer sizes tailored to the widget itself.
+ *  Widths/heights are the provider's own target, one step
+ *  either side, and its min/max, clamped to the grid and
+ *  to the rows actually available below the clock; a
+ *  non-resizable axis keeps only its target. Sorted by
+ *  closeness to the target size, capped at eight chips.
+ *  Pure for tests. */
+fun widgetSizeOptions(targetCols: Int, targetRows: Int,
+                      minCols: Int, minRows: Int,
+                      maxCols: Int, maxRows: Int,
+                      gridCols: Int, gridRows: Int,
+                      reservedTopRows: Int,
+                      resizeHorizontal: Boolean,
+                      resizeVertical: Boolean): List<Pair<Int, Int>> {
+    val availRows = (gridRows - reservedTopRows).coerceAtLeast(1)
+    val tc = targetCols.coerceIn(1, gridCols.coerceAtLeast(1))
+    val tr = targetRows.coerceIn(1, availRows)
+    fun axis(target: Int, lo: Int, hi: Int, cap: Int,
+             resizable: Boolean): List<Int> {
+        if (!resizable) return listOf(target)
+        val cands = listOf(lo, target - 1, target, target + 1, hi)
+        return cands.map { it.coerceIn(1, cap.coerceAtLeast(1)) }
+            .distinct().sorted()
+    }
+    val widths = axis(tc, minCols, maxCols, gridCols,
+        resizeHorizontal)
+    val heights = axis(tr, minRows, maxRows, availRows,
+        resizeVertical)
+    val all = widths.flatMap { w -> heights.map { h -> w to h } }
+    return all.sortedWith(compareBy(
+        { kotlin.math.abs(it.first - tc) +
+          kotlin.math.abs(it.second - tr) },
+        { it.first * it.second })).take(8)
+        .sortedWith(compareBy({ it.first }, { it.second }))
+}
+
+/** v47: search bars are full length on every surface.
+ *  The old 680dp portrait cap left the Pixel inner
+ *  search bar starting well in from the left edge while
+ *  its content card ran full width. Pure for tests. */
+fun searchBarWidthDp(surfaceWidthDp: Float): Float =
+    (surfaceWidthDp - 28f).coerceAtLeast(120f)
+
+/** v47: bottom padding that keeps the expanded Library
+ *  search bar directly above the keyboard on both
+ *  Samsung and Pixel IME reporting. If the window itself
+ *  shrank for the IME, the bar sits 12dp above the
+ *  window bottom (which is already the keyboard top);
+ *  if the window did not shrink (edge-to-edge, inset
+ *  reported over the content), it sits 12dp above the
+ *  reported IME top. Never below the collapsed pill
+ *  line. Pure for tests. */
+fun librarySearchBottomPadDp(collapsedPadDp: Float,
+                             morph: Float,
+                             imeBottomDp: Float,
+                             windowShrinkDp: Float): Float {
+    val morphed = collapsedPadDp +
+        (14f - collapsedPadDp) * morph.coerceIn(0f, 1f)
+    if (imeBottomDp <= 0f) return morphed
+    // Whatever part of the IME the window did NOT shrink
+    // for still overlaps the content and must be padded;
+    // a full shrink needs only the 12dp gap. This covers
+    // Samsung adjustResize, Pixel edge-to-edge and the
+    // partial-shrink split keyboard alike.
+    val remaining = (imeBottomDp - windowShrinkDp)
+        .coerceAtLeast(0f)
+    return maxOf(morphed, remaining + 12f)
+}
+
+/** v72 (Dávid, slab): device/provider search bar was
+ *  vertically squashed to ~half height, placeholder
+ *  clipped. The overlay column is height-capped and
+ *  the panel content cap reserved a flat 188dp for
+ *  the fixed chrome below it, but the real chrome is
+ *  panel padding 24 + spacer 10 + mode row 48 (the
+ *  Close TextButton's minimum height, not the 36dp
+ *  chips) + spacer 10 + bar 58 + bottom gap 14 +
+ *  cap margin 8 = 172dp PLUS whichever of the
+ *  un-shrunk IME remainder / navigation bar the
+ *  bottom padding must clear. On a slab with a
+ *  3-button nav bar the reserve undercounted by
+ *  ~30dp and the column starved its last child —
+ *  the search bar. Pure for tests; the panel also
+ *  carries a layout weight so it, never the bar,
+ *  absorbs any remaining misestimate (large font
+ *  scale etc). */
+fun searchOverlayContentMaxDp(maxHeightDp: Float,
+                              effectiveImeDp: Float,
+                              statusTopDp: Float,
+                              navBottomDp: Float): Float =
+    (maxHeightDp - statusTopDp -
+        maxOf(effectiveImeDp, navBottomDp) - 172f)
+        .coerceIn(72f, 560f)
+
+/** v72: bottom padding for the search overlay column.
+ *  The IME inset already spans the navigation-bar
+ *  area, so padding for both (the old
+ *  effectiveIme + 14 plus navigationBarsPadding)
+ *  double-counted the nav bar — visible as the
+ *  dead gap between bar and keyboard in Dávid's
+ *  screenshot, and part of the squeeze above. Clear
+ *  whichever is taller, plus the 14dp gap. */
+fun searchOverlayBottomPadDp(effectiveImeDp: Float,
+                             navBottomDp: Float): Float =
+    maxOf(effectiveImeDp, navBottomDp) + 14f
+
+/** v72 (Barney: "Again different position for the
+ *  search buttons in app library"): home SearchDots
+ *  centre on the bottom dock's actual height, but
+ *  the Library fused pill used a fixed 25dp bottom
+ *  pad — correct only for a 76dp dock (58dp icons).
+ *  On slab widths dock icons shrink to fit beside
+ *  the pill (v71/v72 fit), the dock is ~59dp tall,
+ *  and the home pill sat ~8.5dp lower than the
+ *  Library pill. Anchor both to the same computed
+ *  dock height: dock bottom pad 14 + half the
+ *  dock/pill height difference (dock = icon + 18dp
+ *  vertical padding, pill 54dp). Pure. */
+fun searchPillBottomPadDp(dockIconDp: Float): Float =
+    (14f + ((dockIconDp + 18f) - 54f) / 2f)
+        .coerceAtLeast(8f)
+
+/** v48: the user page nearest the App Library (the Library
+ *  sits after the last user page), for Library icon drags. */
+fun nearestPageToLibrary(userPageCount: Int): Int =
+    (userPageCount - 1).coerceAtLeast(0)
+
+/** v48: jump to an overflow page only when the item came
+ *  from a page currently on screen — background migration
+ *  on a neighbouring page must not steal the view. */
+fun overflowJumpAllowed(sourcePage: Int, targetPage: Int,
+                        visiblePages: List<Int>): Boolean =
+    targetPage >= 0 && targetPage != sourcePage &&
+        sourcePage in visiblePages
+
+/** v48: category drag target from column/row steps. */
+fun categoryDragTarget(current: Int, dCol: Int, dRow: Int,
+                       columns: Int, lastIndex: Int): Int =
+    (current + dRow * columns.coerceAtLeast(1) + dCol)
+        .coerceIn(0, lastIndex.coerceAtLeast(0))
+
+/**
+ * v64: Library-edit category drop index from the dragged
+ * ghost's centre in root coordinates. [originX]/[originY]
+ * are the first category cell's top-left (root), [cellW]/
+ * [cellH] the cell pitch including spacing. The index is
+ * the cell the centre sits in, clamped to the category
+ * range — unlike the v48 step maths it cannot over-correct
+ * on row wraps, because it never derives an offset from an
+ * index delta.
+ */
+fun categoryDropIndex(centreX: Float, centreY: Float,
+                      originX: Float, originY: Float,
+                      cellW: Float, cellH: Float,
+                      columns: Int, count: Int): Int {
+    if (count < 1 || columns < 1 || cellW <= 0f || cellH <= 0f)
+        return 0
+    val col = kotlin.math.floor((centreX - originX) / cellW)
+        .toInt().coerceIn(0, columns - 1)
+    val row = kotlin.math.floor((centreY - originY) / cellH)
+        .toInt().coerceAtLeast(0)
+    return (row * columns + col).coerceIn(0, count - 1)
+}
+
+/** v56 widget edge-dwell page target, same rule as icons:
+ *  one page in the dwell direction, never past the ends, no
+ *  silently created page. Widgets page (-2) steps to page 0. */
+fun widgetEdgeTarget(current: Int, dir: Int, pageCount: Int): Int? {
+    if (pageCount < 1 || dir == 0) return null
+    val target = if (current == -2 && dir > 0) 0 else current + dir
+    return target.takeIf { it in 0 until pageCount }
+}
+
+/** v56 landing cell from the ghost's root top-left against a
+ *  page grid's root geometry: nearest cell, clamped so the
+ *  whole span stays inside the grid. */
+fun widgetLandingCell(ghostLeft: Float, ghostTop: Float,
+                      gridLeft: Float, gridTop: Float,
+                      cellW: Float, cellH: Float,
+                      columns: Int, rows: Int,
+                      spanCols: Int, spanRows: Int): Pair<Int, Int> {
+    if (cellW <= 0f || cellH <= 0f || columns < 1 || rows < 1)
+        return 0 to 0
+    val col = Math.round((ghostLeft - gridLeft) / cellW)
+        .coerceIn(0, (columns - spanCols).coerceAtLeast(0))
+    val row = Math.round((ghostTop - gridTop) / cellH)
+        .coerceIn(0, (rows - spanRows).coerceAtLeast(0))
+    return col to row
+}
+
+/** v54 widget/clock drag, v56 root-level session like icons
+ *  (Barney: drag widgets to another page the same way as
+ *  icons). The page-local detector only STARTS the session;
+ *  the root drag tracker owns moves/release and HomeScreen
+ *  owns edge-dwell page turns + landing recompute, so the
+ *  ghost survives the origin page sliding away/unmounting
+ *  (book half-clip and pager disposal included). Landing
+ *  span: accent = will land, red = blocked, blocked drop
+ *  returns to origin page+cell. widgetId -777 = clock. */
+object WidgetDragState {
+    const val CLOCK_ID = -777
+    var widgetId by androidx.compose.runtime.mutableStateOf<Int?>(null)
+    /** Destination page (changes on edge-dwell turns). */
+    var page by androidx.compose.runtime.mutableIntStateOf(-1)
+    var originPage by androidx.compose.runtime.mutableIntStateOf(-1)
+    var col by androidx.compose.runtime.mutableIntStateOf(0)
+    var row by androidx.compose.runtime.mutableIntStateOf(0)
+    var cols by androidx.compose.runtime.mutableIntStateOf(1)
+    var rows by androidx.compose.runtime.mutableIntStateOf(1)
+    var gridCols by androidx.compose.runtime.mutableIntStateOf(4)
+    var gridRows by androidx.compose.runtime.mutableIntStateOf(5)
+    var valid by androidx.compose.runtime.mutableStateOf(false)
+    var landingPage by androidx.compose.runtime.mutableIntStateOf(-1)
+    var centerPx by androidx.compose.runtime.mutableStateOf(Offset.Zero)
+    var topLeftPx by androidx.compose.runtime.mutableStateOf(Offset.Zero)
+    var ghostWidthPx by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var ghostHeightPx by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var label by androidx.compose.runtime.mutableStateOf("")
+    /** v59: remove-by-drag-up only in widget-edit drags;
+     *  the remove pill must not show otherwise. */
+    var removeAware by androidx.compose.runtime.mutableStateOf(false)
+    var startCenter: Offset = Offset.Zero
+        private set
+    private var beganAt: Long = 0L
+    val active: Boolean get() = widgetId != null
+    fun isStale(): Boolean =
+        beganAt > 0L && System.currentTimeMillis() - beganAt > 30_000L
+    /** Registered by HomeScreen: edge dwell + landing. */
+    var moveHandler: ((Offset) -> Unit)? = null
+    private var dropHandler: (() -> Unit)? = null
+    private var cancelHandler: (() -> Unit)? = null
+
+    fun begin(id: Int, originPage: Int, originCol: Int,
+              originRow: Int, cols: Int, rows: Int,
+              gridCols: Int, gridRows: Int,
+              center: Offset, topLeft: Offset,
+              widthPx: Float, heightPx: Float, label: String,
+              onDrop: () -> Unit, onCancel: () -> Unit,
+              removeAware: Boolean = false) {
+        this.removeAware = removeAware
+        widgetId = id; page = originPage; landingPage = originPage
+        this.originPage = originPage
+        col = originCol; row = originRow
+        this.cols = cols; this.rows = rows
+        this.gridCols = gridCols; this.gridRows = gridRows
+        valid = true
+        centerPx = center; topLeftPx = topLeft
+        startCenter = center
+        ghostWidthPx = widthPx; ghostHeightPx = heightPx
+        this.label = label
+        dropHandler = onDrop; cancelHandler = onCancel
+        beganAt = System.currentTimeMillis()
+        InteractionGuard.setIconDragging(true)
+        // v61: session owns the drag now; down-claim ends.
+        InteractionGuard.claimEditDrag(false)
+        moveHandler?.invoke(center)
+    }
+    fun move(center: Offset, topLeft: Offset) {
+        if (!active) return
+        centerPx = center; topLeftPx = topLeft
+        moveHandler?.invoke(center)
+    }
+    fun updateLanding(page: Int, col: Int, row: Int,
+                      valid: Boolean) {
+        this.page = page; landingPage = page
+        this.col = col; this.row = row
+        this.valid = valid
+    }
+    /** Back-compat landing update from page-local code. */
+    fun update(id: Int, page: Int, col: Int, row: Int,
+               cols: Int, rows: Int, valid: Boolean) {
+        widgetId = id; this.cols = cols; this.rows = rows
+        updateLanding(page, col, row, valid)
+    }
+    fun finish() {
+        if (!active) return
+        val handler = dropHandler
+        // Handler reads page/col/row/valid: run before clear.
+        handler?.invoke()
+        clear()
+    }
+    fun cancel() {
+        if (!active) return
+        val handler = cancelHandler
+        handler?.invoke()
+        clear()
+    }
+    fun clear() {
+        widgetId = null; page = -1; originPage = -1; landingPage = -1
+        valid = false; label = ""; removeAware = false
+        dropHandler = null; cancelHandler = null
+        beganAt = 0L
+        InteractionGuard.setIconDragging(false)
+    }
+}
+
+/** v57: a home reset runs only for a NEW home press, not
+ *  when HomeScreen remounts (returning from hidden apps)
+ *  with the counter from an earlier press. Pure, tested. */
+fun homeResetShouldRun(counter: Int, handledCounter: Int): Boolean =
+    counter > handledCounter

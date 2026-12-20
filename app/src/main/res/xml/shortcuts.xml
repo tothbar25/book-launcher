@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v12: static App Shortcut for Boo(k) device search. Good Lock /
+     One Hand Operation+ can bind a side gesture to this shortcut. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="fold_duo_search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="com.walhsys.foldduo.action.SEARCH"
+            android:targetPackage="com.walhsys.foldduo"
+            android:targetClass="com.walhsys.foldduo.SearchActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,184 @@
+package com.walhsys.foldduo
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** v31.1 crash guard + safe mode.
+ *
+ * v30 and v31 both crash-looped on Barney's phone with no stack
+ * trace available, so each fix was guesswork. From now on an
+ * uncaught exception:
+ *  1. writes the full stack trace to filesDir/crash/last-crash.txt
+ *     (plus a short summary in prefs),
+ *  2. arms safe mode, so the NEXT launch of MainActivity shows a
+ *     minimal safe screen with the summary instead of crash-looping
+ *     as the home app, with copy/share of the log and a
+ *     "try normal launch" button that disarms safe mode, then
+ *  3. delegates to the previous handler, so the process still dies
+ *     exactly as Android expects (system "keeps stopping" dialog).
+ * The handler itself is fully guarded: it must never throw.
+ */
+object CrashGuard {
+    // v32.1: crash state lives in its OWN prefs file. It used to
+    // share "foldduo" with launcher settings — if those prefs
+    // were the corruption crashing launch, safe mode armed/read
+    // through the same broken file.
+    private const val PREFS = "book_crash"
+    private const val LEGACY_PREFS = "foldduo"
+    private const val KEY_SAFE = "orbitSafeMode"
+    private const val KEY_SUMMARY = "orbitLastCrashSummary"
+    // v32: safe mode is version-scoped. A crash in an older build
+    // must not trap the fixed build in safe mode on first launch
+    // (v31.1 armed it; v32 must open normally).
+    private const val KEY_SAFE_VERSION = "orbitSafeModeVersion"
+    @Volatile private var installed = false
+
+    fun install(context: Context) {
+        if (installed) return
+        installed = true
+        val appContext = context.applicationContext
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try { record(appContext, thread, error) } catch (e: Throwable) { }
+            // Never swallow: hand back to the system handler so the
+            // process terminates normally.
+            if (previous != null) previous.uncaughtException(thread, error)
+            else {
+                try { android.os.Process.killProcess(android.os.Process.myPid()) }
+                catch (e: Throwable) { }
+                System.exit(10)
+            }
+        }
+    }
+
+    /** Record + arm safe mode (also used by MainActivity's
+     *  guarded onCreate catch). Never throws. */
+    fun recordCrash(context: Context, error: Throwable) {
+        try { record(context, Thread.currentThread(), error) }
+        catch (e: Throwable) { }
+    }
+
+    private fun record(context: Context, thread: Thread, error: Throwable) {
+        val whenText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK)
+            .format(Date())
+        val sw = StringWriter()
+        error.printStackTrace(PrintWriter(sw))
+        var versionCode = -1L
+        val version = try {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            versionCode = pi.longVersionCode
+            "${pi.versionName} (${pi.longVersionCode})"
+        } catch (e: Throwable) { "unknown" }
+        val report = buildString {
+            appendLine("Boo(k) Launcher crash")
+            appendLine("When: $whenText")
+            appendLine("Version: $version")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("Thread: ${thread.name}")
+            appendLine()
+            append(sw.toString())
+        }
+        try {
+            val dir = File(context.filesDir, "crash").apply { mkdirs() }
+            File(dir, "last-crash.txt").writeText(report)
+        } catch (e: Throwable) { }
+        // Short summary for the safe screen: exception + first
+        // Boo(k) frame, e.g. "IllegalStateException: ... at
+        // MainActivity.kt:1234".
+        val bookFrame = error.stackTrace.firstOrNull {
+            it.className.startsWith("com.walhsys.foldduo") }
+        val summary = buildString {
+            append(error.javaClass.simpleName)
+            error.message?.takeIf { it.isNotBlank() }?.let { append(": $it") }
+            if (bookFrame != null) append(
+                "\nat ${bookFrame.fileName}:${bookFrame.lineNumber}" +
+                    " (${bookFrame.methodName})")
+            append("\n$whenText · Boo(k) $version")
+        }.take(600)
+        try {
+            // commit(), not apply(): the process is about to die.
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_SAFE, true)
+                .putLong(KEY_SAFE_VERSION, versionCode)
+                .putString(KEY_SUMMARY, summary)
+                .commit()
+        } catch (e: Throwable) { }
+    }
+
+    fun safeModeArmed(context: Context): Boolean = try {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // One-time legacy read: v31.1/v32 armed in "foldduo".
+        if (!sp.contains(KEY_SAFE)) try {
+            val legacy = context.getSharedPreferences(
+                LEGACY_PREFS, Context.MODE_PRIVATE)
+            if (legacy.contains(KEY_SAFE)) {
+                sp.edit().putBoolean(KEY_SAFE,
+                        legacy.getBoolean(KEY_SAFE, false))
+                    .putLong(KEY_SAFE_VERSION,
+                        legacy.getLong(KEY_SAFE_VERSION, -1L))
+                    .putString(KEY_SUMMARY,
+                        legacy.getString(KEY_SUMMARY, null)).commit()
+                legacy.edit().remove(KEY_SAFE)
+                    .remove(KEY_SAFE_VERSION).remove(KEY_SUMMARY).apply()
+            }
+        } catch (e: Throwable) { }
+        if (!sp.getBoolean(KEY_SAFE, false)) false
+        else {
+            val current = context.packageManager
+                .getPackageInfo(context.packageName, 0).longVersionCode
+            val armedFor = sp.getLong(KEY_SAFE_VERSION, -1L)
+            if (armedFor == current) true
+            else {
+                // Armed by an older build (or pre-v32, no version):
+                // this build gets a normal launch.
+                sp.edit().putBoolean(KEY_SAFE, false).apply()
+                false
+            }
+        }
+    } catch (e: Throwable) { false }
+
+    fun lastCrashSummary(context: Context): String = try {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SUMMARY, null)
+    } catch (e: Throwable) { null } ?: "No crash summary recorded."
+
+    fun lastCrashReport(context: Context): String = try {
+        File(File(context.filesDir, "crash"), "last-crash.txt")
+            .takeIf { it.exists() }?.readText()
+    } catch (e: Throwable) { null } ?: lastCrashSummary(context)
+
+    /** Disarm safe mode (user chose "try normal launch"). The log
+     *  file is kept; a fresh crash re-arms safe mode. */
+    fun disarmSafeMode(context: Context) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_SAFE, false).commit()
+        } catch (e: Throwable) { }
+    }
+}
+
+/** Installs the crash guard before any activity/service runs. */
+class BookApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        CrashGuard.install(this)
+        // v62: package install/remove/change watcher, once per
+        // process, event-driven (no polling) so newly installed
+        // apps reach the library/search without a restart.
+        try { AppInventoryWatcher.register(this) } catch (e: Throwable) { }
+        // v60: custom language from process start, so
+        // overlay/safe surfaces translate before Prefs.
+        try { I18nState.applyChoice(
+            getSharedPreferences("foldduo", MODE_PRIVATE)
+                .getString("languageChoiceV58", "system")
+                ?: "system") } catch (e: Throwable) { }
+    }
+}

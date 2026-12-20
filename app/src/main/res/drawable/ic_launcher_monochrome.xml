@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- v59 Material You themed icon: ghost + book silhouette. -->
+    <path android:fillColor="#000000"
+        android:pathData="M54,29c-11.6,0 -20,9 -20,21v17.2l6.7,-5.2 6.6,5.2 6.7,-5.2 6.6,5.2 6.7,-5.2 6.7,5.2V50c0,-12 -8.4,-21 -20,-21z"/>
+    <path android:fillColor="#000000"
+        android:pathData="M54,68c-5.5,-3.4 -12,-4.6 -20,-3.6v14.4c8,-1 14.5,0.2 20,3.6 5.5,-3.4 12,-4.6 20,-3.6V64.4c-8,-1 -14.5,0.2 -20,3.6z"/>
+</vector>

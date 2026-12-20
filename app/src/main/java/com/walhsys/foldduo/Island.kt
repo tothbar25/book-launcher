@@ -1,0 +1,1976 @@
+package com.walhsys.foldduo
+
+import android.app.Notification
+import android.app.ActivityOptions
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.os.Bundle
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+
+data class IslandEvent(
+    val id: Int,
+    val appLabel: String,
+    val title: String,
+    val text: String,
+    val pkg: String,
+    // Tap target: the notification's own contentIntent (opens the app / live
+    // activity that triggered it). Null only if the posting app supplied none;
+    // the UI then falls back to launching the package.
+    val contentIntent: PendingIntent? = null,
+    val ongoing: Boolean = false,
+    val icon: ImageBitmap? = null,
+    val key: String = "",
+    // v26 live activity / media (Barney: YouTube playing shows
+    // media controls/progress in the capsule, not a plain
+    // notification card; live activities take precedence).
+    val isMedia: Boolean = false,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
+    val positionAtElapsedMs: Long = 0L,
+    val mediaControls: MediaControls? = null,
+    /** v76: app brand colour (ARGB) for the coloured
+     *  media button; 0 = none/grey, use theme accent. */
+    val appColour: Int = 0,
+    // v29 call live activity + notification actions (Answer /
+    // Decline / Hang up / Mute, Reply, Mark read...). Actions are
+    // the notification's own PendingIntents, sent with BAL opt-in.
+    val isCall: Boolean = false,
+    /** v58: incoming ringing call (answer/decline present) —
+     *  stays full until answered/declined; ongoing calls
+     *  follow the normal 2s pancake rule. */
+    val callRinging: Boolean = false,
+    val callStartedAtMs: Long = 0L,
+    val actions: List<CapsuleAction> = emptyList(),
+    /** v102: StatusBarNotification.postTime of the shade
+     *  notification behind this event (0 = synthetic/
+     *  unknown). The media X records it so the same
+     *  stopped notification cannot re-seed the capsule,
+     *  while a genuinely newer post can. */
+    val postTimeMs: Long = 0L
+) {
+    fun callElapsedMs(): Long =
+        if (callStartedAtMs > 0L)
+            (System.currentTimeMillis() - callStartedAtMs)
+                .coerceAtLeast(0L) else 0L
+    /** Live position, extrapolated while playing. */
+    fun livePositionMs(): Long {
+        if (durationMs <= 0) return positionMs
+        val pos = if (isPlaying && positionAtElapsedMs > 0)
+            positionMs + ((SystemClock.elapsedRealtime() -
+                positionAtElapsedMs) * playbackSpeed).toLong()
+            else positionMs
+        return pos.coerceIn(0L, durationMs)
+    }
+    fun progressFraction(): Float =
+        if (durationMs > 0) (livePositionMs().toFloat() / durationMs)
+            .coerceIn(0f, 1f) else 0f
+}
+
+class CapsuleAction(val label: String, val intent: PendingIntent?,
+                    val semanticAction: Int = 0,
+                    // v68: RemoteInputs were dropped, so tapping
+                    // Reply sent the bare PendingIntent and the
+                    // app opened its reply screen instead of
+                    // replying inline (Barney: action buttons
+                    // "just open the app itself").
+                    val remoteInputs: Array<RemoteInput>? = null) {
+    // Identity for the post() update dedupe: PendingIntents
+    // are recreated on every repost, so compare what the
+    // user sees, not the PI object.
+    override fun equals(other: Any?): Boolean =
+        other is CapsuleAction && label == other.label &&
+            semanticAction == other.semanticAction &&
+            (remoteInputs == null) == (other.remoteInputs == null)
+    override fun hashCode(): Int =
+        31 * label.hashCode() + semanticAction
+}
+
+/** v68 (Barney: capsule buttons like End call just open
+ *  the app): what a notification action IS, from its
+ *  semantic action first (reliable), label words second.
+ *  Pure for tests. Semantic values are
+ *  Notification.Action.SEMANTIC_ACTION_*. */
+enum class CapsuleActionKind { EndCall, Answer, Reply, Dismissive, Generic }
+fun capsuleActionKind(label: String, semanticAction: Int,
+                      hasRemoteInput: Boolean): CapsuleActionKind {
+    if (hasRemoteInput ||
+        semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY)
+        return CapsuleActionKind.Reply
+    when (semanticAction) {
+        Notification.Action.SEMANTIC_ACTION_MARK_AS_READ,
+        Notification.Action.SEMANTIC_ACTION_DELETE,
+        Notification.Action.SEMANTIC_ACTION_ARCHIVE ->
+            return CapsuleActionKind.Dismissive
+    }
+    val t = label.trim().lowercase()
+    val endWords = setOf("end call", "hang up", "decline",
+        "reject", "hívás vége", "elutasítás", "ablehnen",
+        "auflegen", "refuser", "raccrocher", "rechazar",
+        "colgar", "rifiuta", "riattacca")
+    if (t in endWords || "end call" in t || "hang up" in t)
+        return CapsuleActionKind.EndCall
+    val answerWords = setOf("answer", "accept", "fogadás",
+        "annehmen", "répondre", "responder", "rispondi")
+    if (t in answerWords) return CapsuleActionKind.Answer
+    val dismissWords = setOf("mark as read", "mark read",
+        "archive", "delete", "olvasottnak jelölés",
+        "archiválás", "törlés")
+    if (t in dismissWords) return CapsuleActionKind.Dismissive
+    if (t == "reply" || t == "válasz")
+        return CapsuleActionKind.Reply
+    return CapsuleActionKind.Generic
+}
+
+/** Capsule state after an action fires successfully.
+ *  Pure for tests. */
+enum class CapsuleAfterAction { DismissCapsule, Minimise, Stay }
+fun capsuleAfterAction(kind: CapsuleActionKind): CapsuleAfterAction =
+    when (kind) {
+        CapsuleActionKind.Dismissive ->
+            CapsuleAfterAction.DismissCapsule
+        // v69 (Barney video: Hang up tapped, capsule
+        // vanished, status-bar call timer kept counting):
+        // sending the PendingIntent does not prove the
+        // call ended — BAL can swallow it silently, and
+        // dismiss() then hid a live call. End call
+        // minimises to the bubble and performAction
+        // verifies: the call notification leaving the
+        // shade is what clears the capsule; if it is
+        // still there seconds later, say so and stay.
+        CapsuleActionKind.EndCall -> CapsuleAfterAction.Minimise
+        // Answered: call UI may come forward; capsule
+        // minimises so returning never finds it expanded.
+        CapsuleActionKind.Answer -> CapsuleAfterAction.Minimise
+        CapsuleActionKind.Reply,
+        CapsuleActionKind.Generic -> CapsuleAfterAction.Stay
+    }
+
+/** Media transport: MediaSession controller preferred (state +
+ *  controls), notification action PendingIntents as fallback. */
+class MediaControls(
+    val controller: MediaController?,
+    val prevIntent: PendingIntent?,
+    val playPauseIntent: PendingIntent?,
+    val nextIntent: PendingIntent?
+) {
+    private fun send(pi: PendingIntent?): Boolean = try {
+        if (pi == null) false else { pi.send(); true }
+    } catch (e: Exception) { false }
+    fun previous() { try { controller?.transportControls?.skipToPrevious()
+        ?: send(prevIntent) } catch (e: Exception) { send(prevIntent) } }
+    fun next() { try { controller?.transportControls?.skipToNext()
+        ?: send(nextIntent) } catch (e: Exception) { send(nextIntent) } }
+    /** v102 (Barney): X on the player capsule closes
+     *  the WHOLE player, not just pause. v101 called
+     *  stop() and then pause() as a floor — pause after
+     *  stop can move the session back to a paused state
+     *  the player reposts as a live media notification,
+     *  resurrecting the capsule. Controller path is now
+     *  stop() ONLY. The notification-action toggle is
+     *  kept solely for sessions with no controller at
+     *  all (no stop route exists there), and only while
+     *  playing so it can never start playback. */
+    fun stop(playing: Boolean) {
+        try {
+            val tc = controller?.transportControls
+            if (tc != null) tc.stop()
+            else if (playing) send(playPauseIntent)
+        } catch (e: Exception) { if (playing) send(playPauseIntent) }
+    }
+    fun playPause(playing: Boolean) {
+        try {
+            val tc = controller?.transportControls
+            if (tc != null) { if (playing) tc.pause() else tc.play() }
+            else send(playPauseIntent)
+        } catch (e: Exception) { send(playPauseIntent) }
+    }
+}
+
+/**
+ * v23 capsule tap-to-open ROOT CAUSE fix (Barney: "Island is still
+ * not opening the corresponding app up on pressing it!!!").
+ *
+ * The tap detector was firing all along. The failure was the send:
+ * a notification's contentIntent is a PendingIntent CREATED BY THE
+ * POSTING APP, and since Android 14/15 background-activity-launch
+ * (BAL) restrictions silently block a third party (Boo(k)) sending
+ * it unless the sender explicitly opts in with
+ * ActivityOptions.setPendingIntentBackgroundActivityStartMode(
+ * MODE_BACKGROUND_ACTIVITY_START_ALLOWED). Plain pi.send() does
+ * NOT throw when BAL blocks it — it just does nothing, and the old
+ * code assumed success and dismissed the capsule, so the tap
+ * looked dead. Now: opt in on API 34+, and if the send throws (or
+ * there is no contentIntent) fall back to launching the package.
+ * Returns true if something was dispatched.
+ */
+fun launchIslandPackage(context: Context, ev: IslandEvent): Boolean = try {
+    val launch = context.packageManager
+        .getLaunchIntentForPackage(ev.pkg)
+        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    if (launch != null) { context.startActivity(launch); true }
+    else false
+} catch (e: Exception) {
+    Log.w("Boo(k)", "capsule package launch failed", e); false
+}
+
+/** Send another app's PendingIntent with the Android 14/15 BAL
+ *  opt-in, without which One UI silently swallows it. */
+fun sendCapsulePendingIntent(context: Context, pi: PendingIntent?): Boolean {
+    if (pi == null) return false
+    return try {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val opts = ActivityOptions.makeBasic()
+            opts.setPendingIntentBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            pi.send(context, 0, null, null, null, null, opts.toBundle())
+        } else pi.send()
+        true
+    } catch (e: Exception) {
+        Log.w("Boo(k)", "capsule PendingIntent failed", e); false
+    }
+}
+
+/** v68: fire a notification ACTION exactly. Only an
+ *  activity PendingIntent gets the BAL opt-in (it is the
+ *  only kind that can start an activity, e.g. a Reply
+ *  screen with no RemoteInput); broadcast/service actions
+ *  (End call, Decline, Mark read, media) are sent plain,
+ *  so nothing can turn them into an app launch. A reply
+ *  carries its RemoteInput results in the fill-in intent.
+ *  Returns false on a cancelled/stale PendingIntent so
+ *  the caller can say so instead of opening the app. */
+fun sendCapsuleAction(context: Context, action: CapsuleAction,
+                      replyText: String? = null,
+                      forceBalOptIn: Boolean = false): Boolean {
+    val pi = action.intent ?: return false
+    return try {
+        val fillIn = if (replyText != null &&
+                !action.remoteInputs.isNullOrEmpty()) {
+            val intent = Intent()
+            val results = Bundle()
+            action.remoteInputs.forEach {
+                results.putCharSequence(it.resultKey, replyText) }
+            RemoteInput.addResultsToIntent(
+                action.remoteInputs, intent, results)
+            intent
+        } else null
+        // v69: call actions (Hang up/Decline/Answer) get
+        // the opt-in whatever the PI kind — Samsung
+        // Phone's Hang up sent plain from the capsule
+        // did not end the call (Barney video), the same
+        // silent BAL swallow as contentIntents. The
+        // opt-in cannot turn a broadcast into a launch
+        // by itself; it only stops Android blocking
+        // whatever the receiver legitimately does.
+        if (pi.isActivity || forceBalOptIn) {
+            val opts = ActivityOptions.makeBasic()
+            opts.setPendingIntentBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            pi.send(context, 0, fillIn, null, null, null,
+                opts.toBundle())
+        } else pi.send(context, 0, fillIn, null, null)
+        true
+    } catch (e: Exception) {
+        Log.w("Boo(k)", "capsule action failed label=${action.label}", e)
+        false
+    }
+}
+
+fun openIslandEvent(context: Context, ev: IslandEvent): Boolean {
+    // v29 (Barney: capsule opens the app but not the conversation):
+    // the notification's OWN contentIntent goes FIRST again, with
+    // the BAL opt-in, so Messenger/WhatsApp open the exact thread
+    // (v26's direct-package-first traded the deep link away).
+    // BAL can still swallow a send silently, so when Boo(k) was
+    // foreground we verify the outcome: if Boo(k) is STILL
+    // foreground 1.2s later, nothing opened and we fall back to
+    // the direct package launch. In overlay mode the tap comes
+    // from over another app and the contentIntent is trusted
+    // (that path demonstrably worked), avoiding a double-open.
+    val pi = ev.contentIntent
+    if (pi != null && sendCapsulePendingIntent(context, pi)) {
+        Log.i("Boo(k)", "capsule open contentIntent pkg=${ev.pkg}")
+        if (IslandState.launcherForeground.value) {
+            val appCtx = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (IslandState.launcherForeground.value) {
+                    Log.w("Boo(k)",
+                        "capsule contentIntent swallowed, direct launch pkg=${ev.pkg}")
+                    launchIslandPackage(appCtx, ev)
+                }
+            }, 1200L)
+        }
+        return true
+    }
+    if (launchIslandPackage(context, ev)) {
+        Log.i("Boo(k)", "capsule open direct pkg=${ev.pkg}")
+        return true
+    }
+    Log.w("Boo(k)", "capsule open FAILED pkg=${ev.pkg} pi=${pi != null}")
+    Toast.makeText(context,
+        tr("Capsule: couldn't open") + " ${ev.appLabel} (${ev.pkg})",
+        Toast.LENGTH_LONG).show()
+    return false
+}
+
+/** v28 Live Capsule CLEAN-SHEET rebuild (Barney: "rework the
+ *  whole thing under the hood as a clean sheet — it pops up
+ *  randomly, extends when I switch to another app, and still
+ *  does not work").
+ *
+ *  Why the old one misbehaved, structurally:
+ *  - expanded/index lived in `remember` inside the composable, so
+ *    EVERY fresh composition (returning to the launcher, overlay
+ *    window showing, fold/rotate) reset them, and a
+ *    LaunchedEffect(firstEventKey) then auto-expanded — the
+ *    random pop/extend on app switch.
+ *  - That same effect re-fired whenever the first event changed
+ *    (dismissal, media repost, ranking), expanding unasked.
+ *  - Two competing auto-collapse timers (5s + 8s).
+ *  - One hand-rolled pointer detector fighting media-button
+ *    clicks and animateContentSize resizes mid-gesture.
+ *
+ *  Clean sheet: ONE state machine here, shared by the launcher
+ *  capsule and the overlay capsule (identical component). The UI
+ *  is a pure rendering of this state; composing/disposing it
+ *  (app switch, fold, overlay show/hide) changes nothing.
+ *
+ *  Transitions, exhaustively:
+ *  - genuinely NEW notification key -> Expanded(selected=new),
+ *    auto-minimise after 5s. Updates to an existing key (media
+ *    progress, reposts) update in place and NEVER change mode
+ *    or selection.
+ *  - tap minimised capsule -> Expanded(selected=that), user-held
+ *    (no auto-minimise timer).
+ *  - tap expanded card -> minimise first, then open the app;
+ *    non-ongoing event is dismissed, ongoing stays minimised.
+ *  - long-press expanded -> minimise. Long-press minimised ->
+ *    dismiss that event (suppressed until the notification is
+ *    actually removed, so reposts cannot resurrect it).
+ *  - swipe towards the dock edge: expanded -> minimise,
+ *    minimised -> dismiss.
+ *  - swipe up/down on expanded card: next/previous card
+ *    only; at either end it does nothing (v87).
+ *  - selected event removed: select the first remaining; if it
+ *    was only auto-expanded, minimise; empty -> Minimised.
+ *  Media/live activities sort before notifications (v26, kept);
+ *  silent filtering lives in the listener (kept). */
+enum class CapsuleMode { Minimised, Expanded }
+
+/** v38 overlay phase: 0 hidden, 1 full capsule, 2 edge pancake.
+ *  Over other apps the capsule no longer vanishes when its
+ *  pop-up window ends (Barney) — it squashes to a thin pancake
+ *  on the screen edge until tapped or he returns to Boo(k).
+ *  Expanded and calls (ringing AND ongoing, v69)
+ *  always stay full. Pure for tests. */
+/** v70: capsule keys with no shade backing (orphans). */
+fun orphanCapsuleKeys(eventKeys: List<String>,
+                      activeKeys: Set<String>): Set<String> =
+    eventKeys.filter { it != "test" && it !in activeKeys }
+        .toSet()
+
+fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
+                        expanded: Boolean, callActive: Boolean,
+                        nowMs: Long, showUntilMs: Long): Int = when {
+    !hasEvents || launcherForeground -> 0
+    expanded || callActive || nowMs < showUntilMs -> 1
+    else -> 2
+}
+
+/** v69 (Barney: "When call is on even on the launcher
+ *  the capsule just retracts quickly to pancake"):
+ *  an ONGOING call never pancakes — minimised it stays
+ *  the bubble (icon + live mm:ss) on the launcher and
+ *  over apps, expanded it may idle-minimise to that
+ *  bubble, and only the call ending clears it. This
+ *  reverses v58's "ongoing follows the 2s rule" for
+ *  calls only; media/timer/navigation keep it. Pure. */
+fun capsuleCallActive(isCall: Boolean): Boolean = isCall
+
+/** v58 (Barney): live activities (ongoing call/media/timer/
+ *  navigation/progress) retract to the pancake after 2s like
+ *  everything else — only a RINGING call stays full. Pure. */
+fun isLiveActivity(ongoing: Boolean, isCall: Boolean,
+                   isMedia: Boolean): Boolean =
+    ongoing || isCall || isMedia
+fun callIsRinging(actionLabels: List<String>,
+                  semanticActions: List<Int>,
+                  callTypeExtra: Int): Boolean {
+    if (callTypeExtra == 1) return true // CallStyle incoming
+    // (Android has no ANSWER/DECLINE semantic actions.)
+    val answerWords = setOf("answer", "accept", "decline",
+        "reject", "fogadás", "elutasítás", "annehmen",
+        "ablehnen", "répondre", "refuser", "responder",
+        "rechazar", "rispondi", "rifiuta")
+    return actionLabels.any {
+        it.trim().lowercase() in answerWords }
+}
+
+/** v43 (Barney): the full capsule shows for 3s ONLY when
+ *  it opens while already over another app (new pop-up,
+ *  pancake summon, or after a minimise there). If the
+ *  capsule was already live on the launcher and an app
+ *  opens, it pancakes IMMEDIATELY — no grace window. */
+const val OVERLAY_SHOW_MS = 3000L // v74: 2s -> 3s (Barney)
+const val OVERLAY_AFTER_MINIMISE_MS = 3000L
+const val OVERLAY_LEAVE_LAUNCHER_MS = 0L
+
+/** v44 (Barney, video): leaving the launcher pancakes
+ *  IMMEDIATELY (no full-capsule beat over the app), and
+ *  for this guard window afterwards nothing may bring
+ *  the full capsule back over the app — a brief
+ *  foreground flip during the app transition, or a
+ *  notification repost landing as "new", previously
+ *  re-showed it full briefly before pancaking again
+ *  (the repeat in his video). User summon (tap on the
+ *  pancake), expanded and ongoing calls are exempt:
+ *  summon sets the phase directly, never via refresh.
+ *  Pure for tests. */
+const val OVERLAY_CROSSING_GUARD_MS = 2500L
+
+fun overlayReFullSuppressed(nowMs: Long,
+                            leaveLauncherAtMs: Long,
+                            expanded: Boolean,
+                            callActive: Boolean): Boolean =
+    leaveLauncherAtMs > 0L && !expanded && !callActive &&
+        nowMs - leaveLauncherAtMs in
+            0L until OVERLAY_CROSSING_GUARD_MS
+
+/** Minimised capsule height: 22dp icon + 2dp row padding,
+ *  inside 9dp bubble padding top and bottom. */
+const val CAPSULE_MINI_HEIGHT_DP = 44f
+
+/** v40 (Barney: capsule went slightly too high — centre it
+ *  between the top of the dock and the bottom of the status
+ *  bar). Returns the capsule's top offset BELOW the status
+ *  bar. v43 (Barney): bottom-dock mode places the capsule
+ *  in the EXACT same location as right-dock mode, so this
+ *  maths no longer branches on dock position at all — the
+ *  measured (right-)dock top when known, else the
+ *  deterministic full-dock geometry. Launcher and overlay
+ *  call this with the same inputs, so the capsule sits at
+ *  the identical height on both sides of an app switch and
+ *  in every dock mode. Pure for tests. */
+fun capsuleTopOffsetDp(dockTopBelowStatusDp: Float?,
+                       contentHeightDp: Float): Float {
+    val dockTop = dockTopBelowStatusDp
+        ?.takeIf { it.isFinite() && it > CAPSULE_MINI_HEIGHT_DP }
+        ?: outerDockTopInsetDp(contentHeightDp)
+    return ((dockTop - CAPSULE_MINI_HEIGHT_DP) / 2f)
+        .coerceIn(8f, 72f)
+}
+
+/** v40 (Barney): Discover with the bottom dock in book style
+ *  must fade away BEFORE reaching the dock and never overlap
+ *  it. The feed viewport therefore ends above the bottom
+ *  dock/search pill (118dp, matching the App Library), and
+ *  the feed's bottom edge fade runs inside that viewport.
+ *  Side dock keeps the small reserve (dock is on the side).
+ *  Pure for tests. */
+fun discoverBottomInsetDp(sideDock: Boolean): Int =
+    if (sideDock) 28 else 118
+
+/** v43 (Barney): bottom-dock capsule = right-dock capsule,
+ *  exact same location. The minimised bubble centres in
+ *  this fixed rail box anchored to the right edge (left
+ *  dock mirrors it), whatever the dock position. The v41
+ *  search-button-gap centring is gone. */
+const val CAPSULE_RAIL_WIDTH_DP = 92f
+
+/** v96 (Barney screenshots 20 Dec: expanded capsule
+ *  over Drive sat higher/tighter top-right than on
+ *  the home screen, whose placement is the right
+ *  one): expanded card edge inset from the dock-side
+ *  screen edge. One constant, used by the shared
+ *  SideIsland card in launcher AND overlay, so the
+ *  horizontal placement cannot drift. */
+const val CAPSULE_EXPANDED_EDGE_INSET_DP = 19f
+
+/** v96: expanded overlay top placement. On the home
+ *  screen the expanded card top = status bar +
+ *  capsuleTopOffsetDp (statusBarsPadding + padding).
+ *  Over other apps the overlay window used to carry
+ *  that offset in its window Y, but expanding grows
+ *  the window to MATCH_PARENT height for tap-outside,
+ *  and a full-height window cannot keep a Y offset —
+ *  Android clamps it to the screen top, so the card
+ *  jumped up and cropped against the top edge. The
+ *  offset now lives INSIDE the full-screen window as
+ *  top padding (window Y = 0 while expanded), giving
+ *  the identical card top as home on every surface.
+ *  Minimised/pancake keep the window-Y anchor
+ *  unchanged. Pure for tests. */
+fun capsuleExpandedOverlayTopDp(statusBarDp: Float,
+                                capsuleTopDp: Float): Float =
+    (statusBarDp.coerceAtLeast(0f) +
+        capsuleTopDp.coerceAtLeast(0f))
+
+/** v96: overlay window Y by state — 0 while expanded
+ *  (full-screen window, offset is internal padding,
+ *  see above), the centred capsule anchor otherwise. */
+fun capsuleOverlayWindowYDp(expanded: Boolean,
+                            capsuleWindowYDp: Float): Float =
+    if (expanded) 0f else capsuleWindowYDp
+
+/** v97 (Barney screenshots 20 Dec 00:49, outer
+ *  screen: expanded capsule over My Files still sat
+ *  ~36dp — one status bar — LOWER than home): the
+ *  capsule overlay window never opted out of system
+ *  window insets, so Android inset its frame below
+ *  the status bar and v96's internal status-bar
+ *  padding counted the status bar a second time
+ *  (minimised window Y double-counted it too).
+ *  fitInsetsTypes = 0 (as the taskbar has had since
+ *  v79) makes window Y/height physical-screen
+ *  coordinates, so status + capsuleTopOffsetDp is
+ *  the exact home card top. Pure for tests. */
+const val CAPSULE_OVERLAY_FIT_INSETS_TYPES = 0
+
+/** v99 (Barney 01:06 outer screenshots, same
+ *  measurement as v97: card top home y=60px vs
+ *  over My Files y=169px, density ~3): v97's
+ *  fitInsetsTypes=0 changed nothing, because the
+ *  status bar was never double-counted — on home
+ *  WindowInsets.statusBars reads 0 (no status bar
+ *  in his screenshots), so the home card top is
+ *  capsuleTopOffsetDp alone (~20dp), while the
+ *  overlay added the status_bar_height RESOURCE
+ *  (~36dp) on top. Guessing the status term from
+ *  either side oscillates; anchor to the measured
+ *  home card top instead, recorded per surface
+ *  like the v88 taskbar frame. Fallback is the
+ *  old status+offset maths until home is shown
+ *  once on that surface. Pure for tests. */
+fun capsuleOverlayTopDp(recordedTopDp: Float,
+                        recordedWDp: Int, recordedHDp: Int,
+                        screenWDp: Int, screenHDp: Int,
+                        fallbackDp: Float): Float =
+    if (recordedTopDp.isFinite() &&
+        recordedTopDp in 0f..200f &&
+        recordedWDp == screenWDp &&
+        recordedHDp == screenHDp)
+        recordedTopDp
+    else fallbackDp.coerceAtLeast(0f)
+
+/** v101 (Barney 09:47: expanded media over YouTube
+ *  lower than home again): v99 kept ONE recorded
+ *  frame, overwritten by whichever surface (inner/
+ *  outer) showed home last — on the other surface
+ *  the exact-match failed and the status-resource
+ *  fallback sat it one status bar lower. Record
+ *  per surface.
+ *
+ *  v102 (Barney inner-landscape screenshots: home
+ *  card top near the screen top, over YouTube ~one
+ *  status bar lower — the fourth oscillation):
+ *  v101's lookup returned the FIRST recorded entry
+ *  whenever the exact dims missed ("any recorded
+ *  home top beats the status guess"). Entries are
+ *  insertion-ordered, so on inner landscape a miss
+ *  applied the inner-PORTRAIT top — and portrait's
+ *  taller content height centres the capsule lower
+ *  (capsuleTopOffsetDp), which is exactly the
+ *  reported drop. A miss is easy: home records the
+ *  ACTIVITY's Configuration dims while the overlay
+ *  looked up the SERVICE's, and the two need not
+ *  agree to the dp (inset basis / rounding), quite
+ *  apart from a service configuration lagging a
+ *  rotation. The overlay now keys by the actual
+ *  window metrics (IslandOverlay), and this lookup
+ *  is orientation-aware so a wrong-orientation top
+ *  can never be applied again:
+ *  - exact dims win, whatever order entries are in;
+ *  - else the NEAREST entry of the same dims shape
+ *    (landscape-shaped / portrait-shaped / square —
+ *    shape, not posture label, so the Pixel inner
+ *    display whose natural dims are portrait-shaped
+ *    stays consistent between record and lookup)
+ *    within CAPSULE_FRAME_NEAR_DP total dimension
+ *    distance — absorbs activity-vs-service basis
+ *    and px->dp rounding differences;
+ *  - swapped dims (the other orientation of the same
+ *    display) and far surfaces are NEVER used:
+ *    -1 tells the caller to use its fallback maths
+ *    for the actual surface instead. Pure. */
+const val CAPSULE_FRAME_NEAR_DP = 96
+fun capsuleFrameTopFor(frames: String, screenWDp: Int,
+                       screenHDp: Int): Float {
+    if (screenWDp <= 0 || screenHDp <= 0) return -1f
+    val shape = screenWDp.compareTo(screenHDp)
+    var bestTop = -1f
+    var bestDist = Int.MAX_VALUE
+    frames.split(';').forEach { entry ->
+        val parts = entry.split(':')
+        if (parts.size == 2) {
+            val dims = parts[0].split('x')
+            val top = parts[1].toFloatOrNull()
+            val w = dims.getOrNull(0)?.toIntOrNull()
+            val h = dims.getOrNull(1)?.toIntOrNull()
+            if (w != null && h != null && w > 0 && h > 0 &&
+                top != null && top.isFinite() &&
+                top in 0f..200f) {
+                if (w == screenWDp && h == screenHDp)
+                    return top
+                if (w.compareTo(h) == shape) {
+                    val dist = kotlin.math.abs(w - screenWDp) +
+                        kotlin.math.abs(h - screenHDp)
+                    if (dist <= CAPSULE_FRAME_NEAR_DP &&
+                        dist < bestDist) {
+                        bestDist = dist; bestTop = top } } } } }
+    return bestTop }
+fun capsuleFramesWith(frames: String, top: Float,
+                      w: Int, h: Int): String {
+    val kept = frames.split(';').filter { entry ->
+        entry.isNotBlank() &&
+            !entry.startsWith("${w}x${h}:") }
+    return (kept + "${w}x${h}:$top").joinToString(";") }
+
+/** v102 (Barney: X on the player capsule must close
+ *  the WHOLE player): one deliberate media X, by
+ *  notification key. postTimeMs is the dismissed
+ *  notification's post time; dismissedAtMs is when
+ *  he tapped X. */
+data class MediaDismissal(val postTimeMs: Long,
+                          val dismissedAtMs: Long)
+/** Stop/cancel churn window: a player reposting its
+ *  stopped/paused notification with a fresh post
+ *  time inside this long after X is the same player
+ *  being closed, not a new one. */
+const val MEDIA_DISMISS_RESEED_GRACE_MS = 30_000L
+/** v102: may this media event re-enter the capsule
+ *  after a deliberate X on the same key? v101 relied
+ *  on dismissedKeys, but removeByKey/reconcile clear
+ *  that the moment the shade removal lands — and
+ *  onNotificationRemoved then re-seeds from the
+ *  shade, so a player reposting its stopped state
+ *  (same key) brought the capsule straight back.
+ *  Rules: playback running again is genuinely new
+ *  (never suppressed, caller clears the record);
+ *  the same notification (post time not newer than
+ *  the dismissed one) stays suppressed however long
+ *  the shade keeps it; a newer post time inside the
+ *  churn grace is still the closing player; a newer
+ *  post time after the grace is a genuinely new
+ *  notification (caller clears). Pure. */
+fun mediaReseedSuppressed(dismissal: MediaDismissal?,
+                          eventPostTimeMs: Long,
+                          eventPlaying: Boolean,
+                          nowMs: Long): Boolean {
+    if (dismissal == null || eventPlaying) return false
+    if (eventPostTimeMs <= dismissal.postTimeMs) return true
+    return nowMs <= dismissal.dismissedAtMs +
+        MEDIA_DISMISS_RESEED_GRACE_MS
+}
+
+/** v99 softened this to .16 thinking the divider
+ *  was Barney's light line; v100 (Barney): that
+ *  line is vertical, not the divider — set the
+ *  divider back as it was. */
+const val DOCK_DIVIDER_ALPHA = 0.35f
+
+/** v83 (Barney screenshot): a WIDE minimised capsule
+ *  may sit as close to the screen edge as the dock.
+ *  The side-dock surface (58dp icon + 20dp padding
+ *  = 78dp) centres in the same 92dp rail, so its
+ *  edge inset is (92-78)/2 = 7dp on paper, but the
+ *  rendered dock surface is icon*1.10+20dp padding
+ *  (7 icons at 54dp = 79.4dp, inset ~6.3dp) and the
+ *  bubble width estimate over-counted "+1" text
+ *  (20dp vs ~14dp rendered), so centring maths left
+ *  a ~10dp inset in Barney's v83 screenshot. v84:
+ *  wide bubbles anchor their actual edge at this
+ *  inset directly — no estimate in the result. */
+const val CAPSULE_WIDE_EDGE_INSET_DP = 6f
+/** Dock surface width the rule compares against:
+ *  58dp icon + 20dp padding. Narrower capsules
+ *  keep their existing centred inset (Barney
+ *  refinement); as-wide-or-wider get exactly the
+ *  dock's 7dp. */
+const val DOCK_SURFACE_WIDTH_DP = 78f
+
+/** v61 (Barney: 2 apps + "+" flush against the screen
+ *  edge): minimised bubble width estimate. The bubble is
+ *  centred in the 92dp rail anchored at the edge, so a
+ *  bubble wider than the rail (2 icons + overflow, call
+ *  timer) drew past the edge. Estimate from the same
+ *  metrics SharedMiniBubble uses. Pure, tested. */
+/** v75 (Barney: play triangle still off centre
+ *  VERTICALLY in minimised capsule): media glyphs are
+ *  DRAWN geometry, never text. The old minimised glyph
+ *  was a Text "\u25b6"/"\u2016" — font ascent/descent
+ *  padding puts the ink off the row centre and no
+ *  padding nudge fixes it across fonts. Vertices in a
+ *  24x24 box: play triangle spans y 5..19 (centre 12 =
+ *  box centre), pause bars y 5..19, both symmetric
+ *  about the horizontal midline. Pure, tested. */
+fun mediaPlayTriangle24(): List<Pair<Float, Float>> =
+    listOf(8f to 5f, 19f to 12f, 8f to 19f)
+fun mediaPauseBars24(): List<FloatArray> = listOf(
+    floatArrayOf(6f, 5f, 4f, 14f),
+    floatArrayOf(14f, 5f, 4f, 14f))
+
+/** v77 (Barney): minimised capsule shows ONE icon
+ *  per app — two Clock notifications must not show
+ *  the Clock icon twice. Distinct packages in
+ *  order, with their notification counts (badge).
+ *  Expanded still lists every notification. Pure. */
+fun miniCapsuleApps(pkgs: List<String>):
+        List<Pair<String, Int>> {
+    val counts = linkedMapOf<String, Int>()
+    pkgs.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+    return counts.entries.map { it.key to it.value }
+}
+
+fun miniBubbleWidthDp(shownCount: Int, total: Int,
+                      hasCall: Boolean, hasMedia: Boolean): Float {
+    var w = 20f + shownCount * 26f // padding + icon+pad
+    val items = shownCount + if (total > 2) 1 else 0
+    if (items > 1) w += 7f * (items - 1) // spacing
+    if (total > 2) w += 14f // "+N" overflow text ~14dp at 11sp
+    if (hasCall) w += 42f // spacer + mm:ss timer
+    else if (hasMedia) w += 16f // spacer + play/pause glyph
+    return w
+}
+
+/** v69: container the minimised bubble centres in.
+ *  The rail alone (92dp) CLIPPED a 2-icon + call-timer
+ *  bubble — Barney's video shows the timer as just
+ *  "0". Widening the container by twice the edge
+ *  shift keeps the bubble centred in it with exactly
+ *  the dock's 7dp edge inset, and fitting bubbles keep the
+ *  plain 92dp rail centred on the dock column. Pure. */
+/** v84: as-wide-or-wider-than-dock bubble (the
+ *  edge-anchoring rule's threshold). Pure. */
+fun miniCapsuleIsWide(shownCount: Int, total: Int,
+                      hasCall: Boolean,
+                      hasMedia: Boolean): Boolean =
+    miniBubbleWidthDp(shownCount, total, hasCall,
+        hasMedia) >= DOCK_SURFACE_WIDTH_DP
+
+fun miniCapsuleContainerWidthDp(shownCount: Int, total: Int,
+                                hasCall: Boolean,
+                                hasMedia: Boolean): Float =
+    // v84: never narrower than the 92dp rail — a
+    // narrow bubble centres in the full rail with
+    // its proper inset, never clipped at the edge
+    // (Barney screenshot: Messenger icon half off
+    // screen when container maths shrank/mismatched).
+    maxOf(CAPSULE_RAIL_WIDTH_DP,
+        CAPSULE_RAIL_WIDTH_DP + 2f * miniBubbleEdgeShiftDp(
+            shownCount, total, hasCall, hasMedia))
+
+/** v84 ROOT CAUSE (narrow capsule clipped at edge):
+ *  outer/overlay container maths used raw events
+ *  (take 2, total = event count) while the bubble
+ *  itself dedupes to one icon per app (v77) — the
+ *  two widths disagreed and the transition/window
+ *  could clip the rendered bubble. One deduped
+ *  metrics source for launcher, overlay and bubble:
+ *  shown = first 2 distinct apps, total = distinct
+ *  app count. Pure. */
+fun miniCapsuleContainerForApps(orderedPkgs: List<String>,
+                                shownHasCall: Boolean,
+                                shownHasMedia: Boolean): Float {
+    val apps = miniCapsuleApps(orderedPkgs)
+    return miniCapsuleContainerWidthDp(
+        minOf(2, apps.size), apps.size,
+        shownHasCall, shownHasMedia)
+}
+
+/** Inward shift so a wider-than-rail bubble keeps the
+ *  dock's 7dp edge inset (v83, was 10dp); fitting
+ *  bubbles stay centred on the dock column (shift 0).
+ *  Pure, tested. */
+fun miniBubbleEdgeShiftDp(shownCount: Int, total: Int,
+                          hasCall: Boolean, hasMedia: Boolean): Float {
+    val w = miniBubbleWidthDp(shownCount, total, hasCall, hasMedia)
+    // v83 refinement: only as-wide-or-wider-than-dock
+    // capsules take the dock inset; narrower keep
+    // the existing centred inset (shift 0).
+    return if (w < DOCK_SURFACE_WIDTH_DP) 0f
+        else (w - CAPSULE_RAIL_WIDTH_DP) / 2f +
+            CAPSULE_WIDE_EDGE_INSET_DP
+}
+
+/** v76: is this ARGB a real colour (not grey/black/
+ *  white)? Grey buttons stay grey (Barney). Pure. */
+fun isBrandColour(argb: Int): Boolean {
+    if (argb == 0) return false
+    val r = (argb shr 16) and 0xFF
+    val g = (argb shr 8) and 0xFF
+    val b = argb and 0xFF
+    val max = maxOf(r, g, b); val min = minOf(r, g, b)
+    return max > 40 && (max - min) > 48
+}
+
+/** v76: dominant saturated colour from icon pixels,
+ *  0 when the icon is essentially grey. Pure. */
+fun brandColourFromPixels(pixels: IntArray): Int {
+    var rSum = 0L; var gSum = 0L; var bSum = 0L; var n = 0
+    for (px in pixels) {
+        val a = (px ushr 24) and 0xFF
+        if (a < 200) continue
+        if (!isBrandColour(px)) continue
+        rSum += (px shr 16) and 0xFF
+        gSum += (px shr 8) and 0xFF
+        bSum += px and 0xFF; n++
+    }
+    if (n < 12) return 0
+    return (0xFF shl 24) or
+        ((rSum / n).toInt() shl 16) or
+        ((gSum / n).toInt() shl 8) or (bSum / n).toInt()
+}
+
+/** v83 pure guard: tap-outside minimises only an
+ *  expanded capsule, never while reply-typing. */
+fun capsuleTapOutsideMinimises(expanded: Boolean,
+                               replyEditing: Boolean): Boolean =
+    expanded && !replyEditing
+
+object IslandState {
+    val events = mutableStateOf<List<IslandEvent>>(emptyList())
+    val current = mutableStateOf<IslandEvent?>(null)
+    val mode = mutableStateOf(CapsuleMode.Minimised)
+    val selectedKey = mutableStateOf<String?>(null)
+    /** True when the user expanded it (tap) — no auto-minimise. */
+    val expandedByUser = mutableStateOf(false)
+    /** Epoch ms at which an auto-expanded capsule minimises. */
+    val autoMinimiseAtMs = mutableStateOf(0L)
+    /** Keys the user dismissed; reposts stay suppressed until the
+     *  notification itself is removed (removeByKey clears). */
+    private val dismissedKeys = mutableSetOf<String>()
+    /** v102: deliberate media X by notification key.
+     *  Unlike dismissedKeys this SURVIVES the shade
+     *  removal (removeByKey/reconcile must not clear
+     *  it) — clearing on removal is what let the
+     *  stopped player re-seed. Cleared only by
+     *  playback starting again or a genuinely newer
+     *  post after the churn grace (mediaSuppressed /
+     *  updateMediaPlaying). Calls never enter it. */
+    private val dismissedMedia =
+        mutableMapOf<String, MediaDismissal>()
+    /** v102: filter for post/postSeeded. True = keep
+     *  this media event out of the capsule. A churn
+     *  repost with a newer post time inside the grace
+     *  is adopted into the record, so later seeds of
+     *  that same stopped notification stay suppressed
+     *  by post time, not just by the grace clock
+     *  (which stays anchored to the X tap). When the
+     *  event is genuinely new / playing again, the
+     *  record and the plain dismissedKeys entry both
+     *  clear, or dismissedKeys would keep blocking a
+     *  player whose cancel was refused. */
+    private fun mediaSuppressed(event: IslandEvent): Boolean {
+        if (!event.isMedia || event.isCall) return false
+        val record = dismissedMedia[event.key] ?: return false
+        if (!mediaReseedSuppressed(record, event.postTimeMs,
+                event.isPlaying, System.currentTimeMillis())) {
+            dismissedMedia.remove(event.key)
+            dismissedKeys.remove(event.key)
+            return false }
+        if (event.postTimeMs > record.postTimeMs)
+            dismissedMedia[event.key] =
+                record.copy(postTimeMs = event.postTimeMs)
+        return true
+    }
+    /** v59: identity -> removal time, for repost guard. */
+    private val recentlyRemovedAt = mutableMapOf<String, Long>()
+    private fun identityOf(e: IslandEvent) =
+        e.key.ifBlank { e.pkg + "/" + e.id }
+    /** v29 (Barney): new notifications pop up MINIMISED only by
+     *  default; auto-extend is opt-in (Settings / wizard). Set
+     *  from Prefs; default false even before Prefs loads. */
+    val autoExpand = mutableStateOf(false)
+    /** v29 overlay: epoch ms until which the OVERLAY capsule
+     *  shows minimised. Over other apps it disappears shortly
+     *  after popping up (Barney); in the launcher it stays until
+     *  dismissed. Expanded-by-user and ongoing calls stay. */
+    val overlayShowUntilMs = mutableStateOf(0L)
+    /** v58: in-launcher live-activity full window (3s). */
+    val launcherLiveShowUntilMs = mutableStateOf(0L)
+    fun noteLiveInteraction() {
+        val now = System.currentTimeMillis()
+        launcherLiveShowUntilMs.value = now + OVERLAY_SHOW_MS
+        if (mode.value == CapsuleMode.Expanded) {
+            val ev = selectedEvent()
+            if (ev != null && isLiveActivity(ev.ongoing,
+                    ev.isCall, ev.isMedia) && !ev.callRinging)
+                autoMinimiseAtMs.value = now + OVERLAY_SHOW_MS
+        }
+    }
+    /** v38: true while the OVERLAY capsule is squashed to its
+     *  thin edge pancake. Cleared by a new notification, a tap
+     *  on the pancake, or returning to the launcher. */
+    val overlayPancaked = mutableStateOf(false)
+    /** v39: set when returning to Boo(k) from the pancake,
+     *  so the in-launcher spring-out only plays then — if the
+     *  capsule was already full over the other app (or on the
+     *  launcher), switching screens is not a visible change. */
+    val pancakeReturnPending = mutableStateOf(false)
+    /** v39: a genuinely new pop-up over another app may play
+     *  the appearing animation; a capsule that was already
+     *  displayed on the launcher must cross to the overlay
+     *  seamlessly, with no flash/re-appear. */
+    val overlayAppearAnimated = mutableStateOf(false)
+    /** v61 battery: overlay service registers here and
+     *  refreshes event-driven instead of polling every
+     *  400ms forever. Called after every state mutation
+     *  that can change the overlay phase. */
+    var onChanged: (() -> Unit)? = null
+    fun notifyChanged() { try { onChanged?.invoke() } catch (e: Exception) { } }
+
+    /** Tap on the pancake: spring back out to the minimised
+     *  capsule and restart the pop-up window before it
+     *  squashes again. */
+    fun summonOverlay() {
+        if (events.value.isEmpty()) return
+        // v43: the pancake->capsule AnimatedContent is the
+        // ONE animation; SideIsland must not replay its
+        // appearing scale/fade on top (the 2x repeat).
+        overlayAppearAnimated.value = false
+        overlayPancaked.value = false
+        overlayShowUntilMs.value =
+            System.currentTimeMillis() + OVERLAY_SHOW_MS
+        launcherLiveShowUntilMs.value =
+            overlayShowUntilMs.value
+        Haptics.islandExpand()
+        notifyChanged()
+    }
+
+    fun selectedEvent(): IslandEvent? =
+        events.value.firstOrNull { it.key == selectedKey.value }
+            ?: events.value.firstOrNull()
+
+    private fun syncCurrent() {
+        current.value = selectedEvent()
+    }
+
+    /** v12: synthetic test event from Settings -> Live Capsule.
+     *  v70 (Dávid via Barney): the test capsule could orphan —
+     *  it has no shade notification, so no removal callback
+     *  ever clears it; tapped/opened without X-ing, a small
+     *  untappable icon stayed forever. Re-sending now resets
+     *  capsule state fresh, and an ignored test expires. */
+    fun postTest(packageName: String, contentIntent: android.app.PendingIntent?) {
+        dismissedKeys.remove("test")
+        events.value = events.value.filter { it.key != "test" }
+        mode.value = CapsuleMode.Minimised
+        expandedByUser.value = false
+        autoMinimiseAtMs.value = 0L
+        overlayPancaked.value = false
+        pancakeReturnPending.value = false
+        post(IslandEvent(
+            id = -999, appLabel = "Boo(k)", pkg = packageName,
+            title = tr("Live Capsule test"),
+            text = tr("Tap the minimised capsule to extend it, tap again to open. Swipe up or down when extended to scroll between notification cards. Long-press collapses, or dismisses when minimised."),
+            ongoing = false, contentIntent = contentIntent, key = "test"))
+        // Synthetic event, no shade backing: expire it if
+        // ignored (one extension while user-expanded).
+        val handler = Handler(Looper.getMainLooper())
+        fun expire(extended: Boolean) {
+            handler.postDelayed({
+                val ev = events.value.firstOrNull { it.key == "test" }
+                if (ev != null) {
+                    if (!extended && expandedByUser.value &&
+                        selectedKey.value == "test" &&
+                        mode.value == CapsuleMode.Expanded)
+                        expire(true)
+                    else removeByKey("test", -999, packageName)
+                }
+            }, 60_000L)
+        }
+        expire(false)
+    }
+
+    /** v76 (Barney): live playback state from the
+     *  MediaSession callback — pausing in YouTube does
+     *  not repost the notification, so the capsule kept
+     *  showing pause. Update in place, no mode change.
+     *  Returns true when this cleared a v102 media-X
+     *  suppression (playback started again after X) —
+     *  the listener then re-seeds from the shade so
+     *  the capsule can come back for the new playback.
+     *  The dismissed event itself is already gone from
+     *  the list, so this runs before the index check. */
+    fun updateMediaPlaying(key: String, playing: Boolean,
+                           positionMs: Long, speed: Float): Boolean {
+        var clearedDismissal = false
+        if (playing && dismissedMedia.remove(key) != null) {
+            dismissedKeys.remove(key)
+            clearedDismissal = true }
+        val idx = events.value.indexOfFirst { it.key == key }
+        if (idx < 0) return clearedDismissal
+        val old = events.value[idx]
+        if (old.isPlaying == playing) return clearedDismissal
+        events.value = events.value.toMutableList().also {
+            it[idx] = old.copy(isPlaying = playing,
+                positionMs = positionMs.coerceAtLeast(0L),
+                playbackSpeed = if (speed > 0f) speed else 1f,
+                positionAtElapsedMs =
+                    SystemClock.elapsedRealtime()) }
+        syncCurrent()
+        notifyChanged()
+        return clearedDismissal
+    }
+
+    /** v70: reconcile capsule events with the shade.
+     *  A notification tapped/auto-cancelled while the
+     *  listener was disconnected never delivered its
+     *  removal, orphaning its capsule icon. Active shade
+     *  keys are authoritative; the synthetic test event
+     *  (no shade entry) is exempt and expires itself. */
+    fun reconcileWithShade(activeKeys: Set<String>) {
+        val orphans = orphanCapsuleKeys(
+            events.value.map { it.key }, activeKeys)
+        // v102: a media event the user X-closed must
+        // not survive a reconcile either (e.g. it was
+        // re-added by a seed racing the X), and the
+        // media-X record itself is NOT cleared here —
+        // clearing dismissal state on shade removal is
+        // what let the stopped player re-seed in v101.
+        val suppressed = events.value.filter {
+            it.isMedia && !it.isCall && !it.isPlaying &&
+                it.key in dismissedMedia }.map { it.key }.toSet()
+        if (orphans.isEmpty() && suppressed.isEmpty()) return
+        events.value = events.value.filter {
+            it.key !in orphans && it.key !in suppressed }
+        orphans.forEach { dismissedKeys.remove(it) }
+        afterRemoval()
+        notifyChanged()
+    }
+
+    /** v76 (Barney): seed from the shade — capsule
+     *  contains ALL current shade notifications except
+     *  silent ones. Insert/update without stealing
+     *  selection or changing mode. */
+    fun postSeeded(event: IslandEvent) {
+        // v102: X-closed player stays out of seeds
+        // until genuinely new playback/post (see
+        // mediaReseedSuppressed); checked before
+        // dismissedKeys so a playing-again event can
+        // clear both records.
+        if (mediaSuppressed(event)) return
+        if (event.key in dismissedKeys) return
+        val existing = events.value.indexOfFirst {
+            it.key == event.key }
+        events.value = if (existing >= 0)
+            events.value.toMutableList()
+                .also { it[existing] = event }
+            else (events.value + event)
+                .sortedByDescending {
+                    (if (it.isCall) 2 else 0) +
+                        (if (it.isMedia) 1 else 0) }
+                .take(24)
+        if (selectedKey.value == null)
+            selectedKey.value = events.value.firstOrNull()?.key
+        syncCurrent()
+        notifyChanged()
+    }
+
+    fun post(event: IslandEvent) {
+        if (mediaSuppressed(event)) return
+        if (event.key in dismissedKeys) return
+        val existing = events.value.indexOfFirst { it.key == event.key }
+        if (existing >= 0) {
+            // Update in place: no mode/selection change, ever.
+            val old = events.value[existing]
+            // v61 battery: progress/download/media reposts
+            // with nothing displayable changed must not
+            // churn state (recomposition storm in launcher
+            // + overlay). Position extrapolates from the
+            // stored anchor while playing, so skipping a
+            // position-only update is invisible.
+            if (old.title == event.title && old.text == event.text &&
+                old.isPlaying == event.isPlaying &&
+                old.callRinging == event.callRinging &&
+                old.durationMs == event.durationMs &&
+                old.ongoing == event.ongoing &&
+                old.actions == event.actions) {
+                // v69: a call notification reposts every
+                // second (chronometer) and the dialer may
+                // replace its action PendingIntents;
+                // actions compare equal by label, so the
+                // dedupe kept the FIRST Hang up PI forever
+                // — a stale/cancelled PI sends without
+                // error and does nothing. Refresh the
+                // stored call event silently (1/s during a
+                // call, when the timer recomposes anyway).
+                if (event.isCall) {
+                    events.value = events.value.toMutableList()
+                        .also { it[existing] = event }
+                    syncCurrent()
+                }
+                return
+            }
+            events.value = events.value.toMutableList()
+                .also { it[existing] = event }.take(24)
+            // v58: ringing -> answered/ongoing starts the 2s
+            // retract window (media progress reposts don't).
+            if (old.callRinging && !event.callRinging &&
+                isLiveActivity(event.ongoing, event.isCall,
+                    event.isMedia)) {
+                val until = System.currentTimeMillis() +
+                    OVERLAY_SHOW_MS
+                launcherLiveShowUntilMs.value = until
+                if (!launcherForeground.value) {
+                    overlayShowUntilMs.value = until
+                    overlayPancaked.value = false
+                }
+                if (mode.value == CapsuleMode.Expanded)
+                    autoMinimiseAtMs.value = until
+            }
+            syncCurrent()
+            notifyChanged()
+            return
+        }
+        // v59 repost guard: live activity removed+reposted
+        // by its app while ticking = update in place. No
+        // re-expand, no selection steal, no window reset,
+        // pancake stays pancaked — retract plays once.
+        val liveEvent = isLiveActivity(event.ongoing,
+            event.isCall, event.isMedia) && !event.callRinging
+        if (capsuleRepostIsUpdate(
+                recentlyRemovedAt[identityOf(event)] ?: 0L,
+                System.currentTimeMillis(), liveEvent)) {
+            events.value = (listOf(event) + events.value.filter {
+                identityOf(it) != identityOf(event) })
+                .sortedByDescending {
+                    (if (it.isCall) 2 else 0) +
+                        (if (it.isMedia) 1 else 0) }.take(24)
+            if (selectedKey.value == null)
+                selectedKey.value = event.key
+            syncCurrent()
+            notifyChanged()
+            return
+        }
+        // Genuinely new: media/live first, newest first within group.
+        val rest = events.value.filter {
+            !(it.pkg == event.pkg && it.id == event.id) }
+        // Priority: calls, then media/live, then notifications.
+        events.value = (listOf(event) + rest)
+            .sortedByDescending {
+                (if (it.isCall) 2 else 0) + (if (it.isMedia) 1 else 0)
+            }.take(24)
+        if (!expandedByUser.value) selectedKey.value = event.key
+        // v29: minimised pop-up only unless auto-extend is on.
+        // Never steal an expansion the user is holding.
+        if (autoExpand.value && !expandedByUser.value) {
+            mode.value = CapsuleMode.Expanded
+            expandedByUser.value = false
+            autoMinimiseAtMs.value =
+                System.currentTimeMillis() +
+                    if (isLiveActivity(event.ongoing,
+                            event.isCall, event.isMedia) &&
+                        !event.callRinging)
+                        OVERLAY_SHOW_MS else 5000L
+        } else if (!expandedByUser.value) {
+            mode.value = CapsuleMode.Minimised
+            autoMinimiseAtMs.value = 0L
+        }
+        // v43: 2s full capsule only when it opens while
+        // already over another app. Posted on the launcher
+        // it gets NO overlay window — leaving for an app
+        // pancakes it immediately.
+        val wasPancaked = overlayPancaked.value
+        overlayShowUntilMs.value =
+            if (launcherForeground.value) 0L
+            else System.currentTimeMillis() + OVERLAY_SHOW_MS
+        overlayPancaked.value = false
+        if (isLiveActivity(event.ongoing, event.isCall,
+                event.isMedia) && !event.callRinging)
+            launcherLiveShowUntilMs.value =
+                System.currentTimeMillis() + OVERLAY_SHOW_MS
+        // Appearing animation only for a fresh pop-up over
+        // another app. If it was resting as the pancake,
+        // the pancake->capsule transition is the one
+        // animation (no second scale/fade on top).
+        overlayAppearAnimated.value =
+            !launcherForeground.value && !wasPancaked
+        Haptics.islandExpand()
+        syncCurrent()
+        notifyChanged()
+    }
+
+    private fun afterRemoval() {
+        if (events.value.isEmpty()) {
+            mode.value = CapsuleMode.Minimised
+            selectedKey.value = null
+            expandedByUser.value = false
+            autoMinimiseAtMs.value = 0L
+            overlayPancaked.value = false
+            // v54: cancelling the LAST capsule leaves nothing
+            // behind — no pancake, no pop-up window, no pending
+            // return animation, so the overlay goes fully
+            // touch-transparent (v51 dead-Done must not return).
+            overlayShowUntilMs.value = 0L
+            pancakeReturnPending.value = false
+            overlayAppearAnimated.value = false
+        } else if (events.value.none { it.key == selectedKey.value }) {
+            selectedKey.value = events.value.first().key
+            if (mode.value == CapsuleMode.Expanded &&
+                !expandedByUser.value) minimise()
+        }
+        syncCurrent()
+    }
+
+    /** User dismissal: gone from the capsule and suppressed until
+     *  the notification itself leaves the shade. */
+    fun dismiss(event: IslandEvent, cancelShade: Boolean = false) {
+        // v74 (Barney): deliberate X also dismisses the
+        // shade notification. Ongoing call/media are
+        // non-dismissible: capsule-only fallback.
+        // v76: X dismisses ONLY this notification.
+        // Ongoing media (paused YouTube) is dismissible
+        // in the shade, so try; calls stay capsule-only.
+        // Other capsule notifications remain untouched.
+        // v102 (Barney): X on the player capsule
+        // closes the WHOLE player — record the
+        // suppression FIRST (stop/cancel churn reposts
+        // must already be filtered), stop() only (no
+        // pause after it, see MediaControls.stop),
+        // then cancel the shade notification via the
+        // listener. Ongoing media may refuse the
+        // cancel; the capsule still clears and the
+        // suppression keeps it from re-seeding until
+        // playback starts again or a genuinely newer
+        // post arrives after the churn grace. Calls
+        // are untouched: no stop, no cancel, no
+        // media suppression.
+        if (cancelShade && event.isMedia && !event.isCall) {
+            if (event.key.isNotEmpty()) {
+                dismissedMedia[event.key] = MediaDismissal(
+                    postTimeMs = event.postTimeMs,
+                    dismissedAtMs = System.currentTimeMillis())
+                while (dismissedMedia.size > 24)
+                    dismissedMedia.remove(
+                        dismissedMedia.keys.first()) }
+            event.mediaControls?.stop(event.isPlaying) }
+        if (cancelShade && !event.isCall &&
+            event.key.isNotEmpty())
+            IslandNotificationService.cancelShade(event.key)
+        dismissedKeys += event.key
+        events.value = events.value.filter { it.key != event.key }
+        afterRemoval()
+        notifyChanged()
+    }
+
+    fun removeByKey(key: String?, id: Int, pkg: String? = null) {
+        // v59: remember live removals for the repost guard.
+        events.value.filter {
+            if (key != null) it.key == key
+            else it.id == id && (pkg == null || it.pkg == pkg)
+        }.forEach {
+            if (isLiveActivity(it.ongoing, it.isCall, it.isMedia))
+                recentlyRemovedAt[identityOf(it)] =
+                    System.currentTimeMillis() }
+        if (recentlyRemovedAt.size > 24) {
+            val cutoff = System.currentTimeMillis() -
+                LIVE_REPOST_UPDATE_MS
+            recentlyRemovedAt.entries.removeAll {
+                it.value < cutoff } }
+        if (key != null) dismissedKeys.remove(key)
+        // v102: dismissedMedia deliberately NOT
+        // cleared here — the shade removal landing is
+        // exactly when the stopped player may repost
+        // and re-seed (seedFromShade runs right after
+        // this in the listener).
+        // IDs are only unique within a package.
+        events.value = events.value.filter {
+            if (key != null) it.key != key
+            else !(it.id == id && (pkg == null || it.pkg == pkg)) }
+        afterRemoval()
+        notifyChanged()
+    }
+
+    fun tapMinimised(key: String) {
+        overlayPancaked.value = false
+        selectedKey.value = key
+        mode.value = CapsuleMode.Expanded
+        expandedByUser.value = true
+        // v58: expanded live activity retracts after 3s
+        // (interaction resets it); plain notifications keep
+        // the settled user-held expansion.
+        val ev = events.value.firstOrNull { it.key == key }
+        autoMinimiseAtMs.value =
+            if (ev != null && isLiveActivity(ev.ongoing,
+                    ev.isCall, ev.isMedia) && !ev.callRinging)
+                System.currentTimeMillis() + OVERLAY_SHOW_MS
+            else 0L
+        launcherLiveShowUntilMs.value =
+            System.currentTimeMillis() + OVERLAY_SHOW_MS
+        Haptics.islandExpand()
+        syncCurrent()
+        notifyChanged()
+    }
+
+    /** v83 (Barney): tap outside the EXTENDED capsule
+     *  retracts to minimised (launcher + overlay).
+     *  Reply typing exempt; minimise() keeps the
+     *  ongoing-call bubble rule (never pancake). */
+    fun tapOutsideExpanded() {
+        if (capsuleTapOutsideMinimises(
+                mode.value == CapsuleMode.Expanded,
+                replyEditing.value)) minimise()
+    }
+
+    fun minimise(liveRetract: Boolean = false) {
+        mode.value = CapsuleMode.Minimised
+        expandedByUser.value = false
+        autoMinimiseAtMs.value = 0L
+        // v69: idle-minimising an expanded call lands on
+        // the bubble, never the pancake, while any call
+        // is active (even alongside other capsules).
+        if (liveRetract && events.value.none { it.isCall }) {
+            // v59: ONE retract — expanded straight to the
+            // pancake. The old path minimised full for 2s
+            // THEN pancaked: two animations, and any tick
+            // in between re-expanded it (Barney video).
+            overlayPancaked.value = !launcherForeground.value
+            overlayShowUntilMs.value = 0L
+            // Past deadline = pancaked in-launcher too.
+            launcherLiveShowUntilMs.value =
+                System.currentTimeMillis() - 1L
+            notifyChanged()
+            return
+        }
+        overlayPancaked.value = false
+        // v43: 2s after a minimise over another app, then
+        // pancake. On the launcher no overlay window at
+        // all (leaving pancakes immediately).
+        overlayShowUntilMs.value =
+            if (launcherForeground.value) 0L
+            else System.currentTimeMillis() +
+                OVERLAY_AFTER_MINIMISE_MS
+        launcherLiveShowUntilMs.value =
+            System.currentTimeMillis() + OVERLAY_SHOW_MS
+        notifyChanged()
+    }
+
+    /** dir: +1 = swipe up (next card), -1 = swipe
+     *  down. v87 (Barney): scrolling only — at
+     *  either end, or with one card, swipe does
+     *  nothing (no minimise/dismiss). */
+    fun swipeCard(dir: Int) {
+        if (mode.value != CapsuleMode.Expanded) return
+        val list = events.value
+        val idx = list.indexOfFirst { it.key == selectedKey.value }
+            .coerceAtLeast(0)
+        val next = capsuleSwipeTarget(idx, list.size, dir)
+            ?: return
+        selectedKey.value = list[next].key
+        expandedByUser.value = true
+        autoMinimiseAtMs.value = 0L
+        noteLiveInteraction()
+        Haptics.hover()
+        syncCurrent()
+    }
+
+    fun autoMinimiseIfDue() {
+        val ev = selectedEvent()
+        val liveRetract = ev != null &&
+            isLiveActivity(ev.ongoing, ev.isCall, ev.isMedia) &&
+            !ev.callRinging
+        if (mode.value == CapsuleMode.Expanded &&
+            !replyEditing.value &&
+            (!expandedByUser.value || liveRetract) &&
+            autoMinimiseAtMs.value > 0L &&
+            System.currentTimeMillis() >= autoMinimiseAtMs.value)
+            minimise(liveRetract = liveRetract)
+    }
+
+    /** Tap on the expanded card: minimise FIRST (so returning to
+     *  the launcher never finds it expanded), then open. */
+    fun openSelected(context: Context) {
+        val ev = selectedEvent() ?: return
+        // v58: locked app — unlock first, capsule stays.
+        if (AppLockGate.isLockedPackage(context, ev.pkg) &&
+            AppLockGate.lockedKeys(context).any {
+                it.startsWith(ev.pkg + "/") }) {
+            val key = AppLockGate.lockedKeys(context)
+                .first { it.startsWith(ev.pkg + "/") }
+            val grace = context.getSharedPreferences(
+                "foldduo", Context.MODE_PRIVATE)
+                .getString("appLockGraceV58", "screenoff")
+            if (grace == "every" ||
+                !AppLockGate.isUnlockedFor(key)) {
+                minimise()
+                AppLockGate.pendingCapsule = ev
+                return
+            }
+        }
+        minimise()
+        RecentApps.record(context, ev.pkg)
+        if (!ev.ongoing) dismiss(ev)
+        var handled = openIslandEvent(context, ev)
+        if (!handled) handled =
+            GestureAccessibilityService.expandNotifications()
+        if (!handled) Toast.makeText(context,
+            tr("Couldn't open") + " ${ev.appLabel} " + tr("from the Live Capsule — pull down for notifications."),
+            Toast.LENGTH_LONG).show()
+    }
+
+    /** v68: inline reply field open in the expanded
+     *  capsule. The overlay window drops FLAG_NOT_FOCUSABLE
+     *  while true so the keyboard can actually type into
+     *  it over other apps; auto-minimise waits too. */
+    val replyEditing = mutableStateOf(false)
+    fun setReplyEditing(editing: Boolean) {
+        if (replyEditing.value != editing) {
+            replyEditing.value = editing
+            notifyChanged()
+        }
+    }
+
+    /** v68: a capsule action button was tapped. Fires the
+     *  notification's own action PendingIntent and ONLY
+     *  that — never openSelected. State follows the
+     *  action kind; a stale/cancelled PendingIntent is
+     *  reported, not papered over by opening the app. */
+    fun performAction(context: Context, ev: IslandEvent,
+                      action: CapsuleAction,
+                      replyText: String? = null): Boolean {
+        val kind = capsuleActionKind(action.label,
+            action.semanticAction,
+            !action.remoteInputs.isNullOrEmpty())
+        noteLiveInteraction()
+        val sent = sendCapsuleAction(context, action, replyText,
+            forceBalOptIn = kind == CapsuleActionKind.EndCall ||
+                kind == CapsuleActionKind.Answer)
+        if (!sent) {
+            Toast.makeText(context,
+                tr("Couldn't run that action") +
+                    " (${action.label})",
+                Toast.LENGTH_LONG).show()
+            return false
+        }
+        Log.i("Boo(k)", "capsule action label=${action.label} kind=$kind pkg=${ev.pkg}")
+        if (kind == CapsuleActionKind.EndCall) {
+            // v69 verification: if the call notification
+            // is still live seconds later the action did
+            // not end the call — say so; the bubble (never
+            // pancaked during a call) stays for a retry or
+            // a tap into the dialer. If it ended, removal
+            // already cleared the capsule and this no-ops.
+            val appCtx = context.applicationContext
+            val key = ev.key
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (events.value.any { it.key == key && it.isCall }) {
+                    Log.w("Boo(k)",
+                        "capsule End call did not end call pkg=${ev.pkg}")
+                    Toast.makeText(appCtx,
+                        tr("Couldn't run that action") +
+                            " (${action.label})",
+                        Toast.LENGTH_LONG).show()
+                    notifyChanged()
+                }
+            }, 4000L)
+        }
+        when (capsuleAfterAction(kind)) {
+            CapsuleAfterAction.DismissCapsule -> dismiss(ev)
+            CapsuleAfterAction.Minimise -> minimise()
+            CapsuleAfterAction.Stay -> notifyChanged()
+        }
+        return true
+    }
+
+    val connected = mutableStateOf(false)
+    /** True while Boo(k) is foreground: overlay island hides, the
+     *  in-launcher island takes over (no duplicates). */
+    val launcherForeground = mutableStateOf(false)
+    /** v41 (Barney): true while the App Library is the
+     *  current/targeted page — the minimised capsule
+     *  pancakes to the screen edge there so it does not
+     *  cover the Sort button. Set by HomeScreen. */
+    val libraryForeground = mutableStateOf(false)
+    /** v47: true while search (global or Library) is open
+     *  — the capsule pancakes there too instead of sitting
+     *  over the search card (Pixel screenshot 9096). */
+    val searchForeground = mutableStateOf(false)
+}
+
+/** v41 (Barney): capsule pancakes on the App Library —
+ *  the minimised bubble sits over the Sort button in the
+ *  Library title row. On the Library it squashes to the
+ *  edge pancake (tap summons it full); expanded and
+ *  ongoing calls stay full, and leaving the Library
+ *  brings the full capsule back. Pure for tests. */
+fun libraryCapsulePancaked(hasEvents: Boolean,
+                           libraryForeground: Boolean,
+                           expanded: Boolean,
+                           callActive: Boolean,
+                           summoned: Boolean): Boolean =
+    hasEvents && libraryForeground && !expanded &&
+        !callActive && !summoned
+
+/** v58: in-launcher live-activity pancake — full for the 2s
+ *  window after appearing/answering/summoning, then edge. */
+fun launcherLivePancaked(hasLive: Boolean, callActive: Boolean,
+                         expanded: Boolean, nowMs: Long,
+                         showUntilMs: Long): Boolean =
+    hasLive && !callActive && !expanded && showUntilMs > 0L &&
+        nowMs >= showUntilMs
+
+/** v59 (Barney video: retract animation played twice /
+ *  capsule bounced extended<->pancake with call + clock
+ *  alarm + screen recording live): timer/recording/alarm
+ *  notifications are REMOVED and REPOSTED by their apps
+ *  as they tick, so post() treated each tick as a brand
+ *  new arrival — re-expanding (auto-extend), stealing
+ *  selection and resetting the 2s window, alternating
+ *  cards. A live activity reposting shortly after
+ *  removal is an UPDATE, not a new arrival. Pure. */
+const val LIVE_REPOST_UPDATE_MS = 20_000L
+fun capsuleRepostIsUpdate(removedAtMs: Long, nowMs: Long,
+                          live: Boolean): Boolean =
+    live && removedAtMs > 0L &&
+        nowMs - removedAtMs in 0L..LIVE_REPOST_UPDATE_MS
+
+/** v15.1 notification-dot counts: package -> badge count, maintained
+ *  by the island listener from the ACTIVE notification list. Compose
+ *  state, so icons badge/unbadge live. Empty until notification
+ *  access is granted and the listener connects. */
+object NotificationDots {
+    val counts = mutableStateOf<Map<String, Int>>(emptyMap())
+    fun update(next: Map<String, Int>) {
+        if (counts.value != next) counts.value = next
+    }
+}
+
+class IslandNotificationService : NotificationListenerService() {
+    companion object {
+        @Volatile var instance: IslandNotificationService? = null
+        fun cancelShade(key: String) {
+            try { instance?.cancelNotification(key) }
+            catch (e: Exception) { }
+        }
+    }
+    private val labelIconCache =
+        mutableMapOf<String, Pair<String, ImageBitmap?>>()
+    // v76: live MediaSession callbacks by notification
+    // key, so play/pause state updates without a repost.
+    private val mediaCallbacks = mutableMapOf<String,
+        Pair<MediaController, MediaController.Callback>>()
+    override fun onListenerConnected() {
+        // v32: safe mode must not be bypassed by system-bound
+        // services restarting after a crash.
+        if (CrashGuard.safeModeArmed(this)) return
+        instance = this
+        IslandState.connected.value = true
+        // v70: clear capsules orphaned while disconnected.
+        try { IslandState.reconcileWithShade(
+            (activeNotifications ?: emptyArray())
+                .map { it.key }.toSet()) } catch (e: Exception) { }
+        refreshBadgeCounts()
+        seedFromShade()
+    }
+
+    /** v76 (Barney): capsule contains ALL current
+     *  shade notifications except silent ones. Seed on
+     *  connect and reconcile after post/remove. */
+    private fun seedFromShade() {
+        try {
+            (activeNotifications ?: emptyArray()).forEach {
+                try { onNotificationPostedInner(it, seed = true) }
+                catch (e: Throwable) { }
+            }
+        } catch (e: Throwable) { }
+    }
+    override fun onListenerDisconnected() {
+        instance = null
+        IslandState.connected.value = false
+        NotificationDots.update(emptyMap())
+    }
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        if (CrashGuard.safeModeArmed(this)) return
+        refreshBadgeCounts()
+    }
+
+    /** Recompute dot counts from ACTIVE notifications only — i.e.
+     *  notifications still in the shade; dismissed ones are gone
+     *  from the active list (and onNotificationRemoved excludes the
+     *  key immediately). v16: SILENT notifications never badge —
+     *  ranking/channel importance LOW or below (Android's silent
+     *  section), importance NONE (not shown in the shade at all),
+     *  suspended notifications and legacy priority LOW/MIN are all
+     *  excluded. Also excluded: Boo(k) itself, group summaries
+     *  (children carry the count), ongoing notifications
+     *  (media/calls/progress are not badges) and channels that
+     *  opted out of badges. A notification's own `number`
+     *  (e.g. "5 unread") counts when it is larger than 1. */
+    // v61 battery: badge recompute is a full active-
+    // notification scan with ranking/channel checks.
+    // Media/progress/download reposts + ranking updates
+    // fired it many times a second. Coalesce to at most
+    // one scan per 300ms, latest include/exclude wins;
+    // dots still update effectively instantly.
+    private val badgeHandler = Handler(Looper.getMainLooper())
+    private var pendingInclude: StatusBarNotification? = null
+    private var pendingExclude: String? = null
+    private val badgeRunnable = Runnable {
+        val inc = pendingInclude; val exc = pendingExclude
+        pendingInclude = null; pendingExclude = null
+        refreshBadgeCountsNow(inc, exc)
+    }
+    private fun refreshBadgeCounts(include: StatusBarNotification? = null,
+                                   excludeKey: String? = null) {
+        if (include != null) pendingInclude = include
+        if (excludeKey != null) pendingExclude = excludeKey
+        badgeHandler.removeCallbacks(badgeRunnable)
+        badgeHandler.postDelayed(badgeRunnable, 300L)
+    }
+
+    private fun refreshBadgeCountsNow(include: StatusBarNotification? = null,
+                                   excludeKey: String? = null) {
+        try {
+            val active = (activeNotifications ?: emptyArray()).toMutableList()
+            if (include != null && active.none { it.key == include.key })
+                active += include
+            // v70: shade is authoritative — drop orphan
+            // capsules (tapped/auto-cancelled/snoozed while
+            // a removal was missed).
+            IslandState.reconcileWithShade(active
+                .map { it.key }
+                .filter { it != excludeKey }.toSet())
+            val next = mutableMapOf<String, Int>()
+            for (item in active) {
+                if (excludeKey != null && item.key == excludeKey) continue
+                val n = item.notification ?: continue
+                if (item.packageName == packageName) continue
+                if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+                if (item.isOngoing) continue
+                @Suppress("DEPRECATION")
+                if (n.priority <= Notification.PRIORITY_LOW) continue
+                try {
+                    val ranking = Ranking()
+                    if (currentRanking?.getRanking(item.key, ranking) == true) {
+                        if (ranking.channel?.canShowBadge() == false) continue
+                        if (ranking.isSuspended) continue
+                        // Silent = importance LOW/MIN/NONE in the
+                        // ranking or on the channel itself.
+                        val importance = minOf(ranking.importance,
+                            ranking.channel?.importance ?: Int.MAX_VALUE)
+                        if (importance <= NotificationManager.IMPORTANCE_LOW)
+                            continue
+                    }
+                } catch (e: Exception) { }
+                val add = maxOf(1, n.number)
+                next[item.packageName] =
+                    minOf(99, (next[item.packageName] ?: 0) + add)
+            }
+            NotificationDots.update(next)
+        } catch (e: Exception) { }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        // v32: one malformed notification must never crash-loop
+        // the home app on every listener rebind.
+        try { onNotificationPostedInner(sbn); seedFromShade() }
+        catch (e: Throwable) { Log.w("Boo(k)", "notification parse failed", e) }
+    }
+    private fun onNotificationPostedInner(
+        sbn: StatusBarNotification?, seed: Boolean = false) {
+        if (sbn == null) return
+        if (CrashGuard.safeModeArmed(this)) return
+        // Dots first (non-silent shade notifications only, see
+        // refreshBadgeCounts), before the island filtering.
+        if (!seed) refreshBadgeCounts(include = sbn)
+        val n = sbn.notification ?: return
+        // Ongoing notifications only for live-activity-like categories (media,
+        // calls, navigation); silent ongoing system noise is ignored.
+        val liveCats = setOf(Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_CALL,
+            Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_PROGRESS)
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (!seed) learnFromNotificationTitle(sbn, n)
+        // v11: never show SILENT notifications in the island. Silent =
+        // ranking/channel importance MIN or LOW, or legacy priority low/min.
+        // Exempt only ongoing live activities (media/calls/navigation/
+        // progress), which Android itself posts at low importance but which
+        // are exactly what an island is for.
+        val isLive = (sbn.isOngoing ||
+            n.category == Notification.CATEGORY_CALL) &&
+            n.category in liveCats
+        // v76: seeding includes ongoing shade entries;
+        // the silent check below still excludes silent.
+        if (sbn.isOngoing && !isLive && !seed) return
+        if (!isLive) {
+            var importance = Int.MAX_VALUE
+            try {
+                val ranking = Ranking()
+                if (currentRanking?.getRanking(sbn.key, ranking) == true) {
+                    importance = minOf(importance, ranking.importance)
+                    ranking.channel?.let { importance = minOf(importance, it.importance) }
+                }
+            } catch (e: Exception) { }
+            @Suppress("DEPRECATION")
+            if (n.priority <= Notification.PRIORITY_LOW) return
+            if (importance <= NotificationManager.IMPORTANCE_LOW) return
+        }
+        val extras = n.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: ""
+        if (title.isBlank() && text.isBlank() &&
+            n.category != Notification.CATEGORY_TRANSPORT &&
+            !extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return
+        // v61 battery: label + shaped 144px icon were
+        // regenerated on EVERY post (media/progress
+        // reposts included). Cache per package+shape.
+        val shape = iconStyleConfig(this).shape
+        val cacheKey = sbn.packageName + "|" + shape
+        val cached = labelIconCache[cacheKey]
+        val label = cached?.first ?: try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        } catch (e: Exception) { sbn.packageName }
+        val icon = cached?.second ?: try { shapedIconBitmap(packageManager.getApplicationIcon(sbn.packageName), 144, shape)?.asImageBitmap() }
+                   catch (e: Exception) { null }
+        if (cached == null) {
+            if (labelIconCache.size > 64) labelIconCache.clear()
+            labelIconCache[cacheKey] = label to icon
+        }
+        // v26 media live activity: TRANSPORT category, a media
+        // session token, or MediaStyle template. Parse session
+        // state/metadata for controls + progress; fall back to
+        // the notification's own action PendingIntents.
+        @Suppress("DEPRECATION")
+        val sessionToken = try {
+            extras.getParcelable<MediaSession.Token>(
+                Notification.EXTRA_MEDIA_SESSION)
+        } catch (e: Exception) { null }
+        val template = extras.getString(Notification.EXTRA_TEMPLATE) ?: ""
+        val isMedia = n.category == Notification.CATEGORY_TRANSPORT ||
+            sessionToken != null || template.contains("MediaStyle")
+        var mediaTitle = title
+        var mediaText = text
+        var isPlaying = false
+        var positionMs = 0L
+        var durationMs = 0L
+        var speed = 1f
+        var controller: MediaController? = null
+        if (isMedia && sessionToken != null) {
+            try {
+                controller = MediaController(this, sessionToken)
+                val md = controller.metadata
+                md?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                    ?.takeIf { it.isNotBlank() }?.let { mediaTitle = it }
+                (md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                    ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))
+                    ?.takeIf { it.isNotBlank() }?.let { mediaText = it }
+                durationMs = md?.getLong(
+                    MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                val ps = controller.playbackState
+                if (ps != null) {
+                    isPlaying = ps.state == PlaybackState.STATE_PLAYING ||
+                        ps.state == PlaybackState.STATE_BUFFERING
+                    positionMs = ps.position.coerceAtLeast(0L)
+                    speed = if (ps.playbackSpeed > 0f) ps.playbackSpeed else 1f
+                }
+            } catch (e: Exception) { controller = null }
+        }
+        if (isMedia && durationMs <= 0L) {
+            // Progress extras fallback (some players only post these).
+            val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val prog = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+            if (max > 0) { durationMs = max.toLong(); positionMs = prog.toLong() }
+        }
+        val controls = if (!isMedia) null else {
+            var prev: PendingIntent? = null
+            var playPause: PendingIntent? = null
+            var next: PendingIntent? = null
+            n.actions?.forEach { action ->
+                val t = action.title?.toString()?.lowercase() ?: ""
+                when {
+                    "previous" in t || "prev" in t || "rewind" in t ->
+                        prev = action.actionIntent
+                    "next" in t || "forward" in t -> next = action.actionIntent
+                    "play" in t || "pause" in t -> {
+                        playPause = action.actionIntent
+                        if (controller == null) isPlaying = "pause" in t
+                    }
+                }
+            }
+            MediaControls(controller, prev, playPause, next)
+        }
+        if (isMedia && controller != null) {
+            val key = sbn.key ?: ""
+            if (key.isNotBlank() &&
+                mediaCallbacks[key]?.first !== controller) {
+                mediaCallbacks.remove(key)?.let { (c, cb) ->
+                    try { c.unregisterCallback(cb) }
+                    catch (e: Exception) { } }
+                val cb = object : MediaController.Callback() {
+                    override fun onPlaybackStateChanged(
+                        state: PlaybackState?) {
+                        if (state == null) return
+                        // v102: playback starting again
+                        // after a media X clears the
+                        // suppression; re-seed so the
+                        // capsule returns for the new
+                        // playback even if the player does
+                        // not repost its notification.
+                        if (IslandState.updateMediaPlaying(key,
+                            state.state ==
+                                PlaybackState.STATE_PLAYING ||
+                            state.state ==
+                                PlaybackState.STATE_BUFFERING,
+                            state.position,
+                            state.playbackSpeed))
+                            seedFromShade()
+                    }
+                    override fun onSessionDestroyed() {
+                        mediaCallbacks.remove(key)
+                    }
+                }
+                try {
+                    controller.registerCallback(cb)
+                    mediaCallbacks[key] = controller to cb
+                } catch (e: Exception) { }
+            }
+        }
+        // v76: coloured media button mimics app colour.
+        val brandColour = if (!isMedia) 0
+            else if (isBrandColour(n.color)) n.color
+            else try {
+                val bmp = shapedIconBitmap(
+                    packageManager.getApplicationIcon(
+                        sbn.packageName), 48, shape)
+                if (bmp == null) 0 else {
+                    val px = IntArray(bmp.width * bmp.height)
+                    bmp.getPixels(px, 0, bmp.width, 0, 0,
+                        bmp.width, bmp.height)
+                    brandColourFromPixels(px)
+                }
+            } catch (e: Exception) { 0 }
+        val islandEvent = IslandEvent(
+            sbn.id, label, mediaTitle, mediaText, sbn.packageName,
+            n.contentIntent, sbn.isOngoing, icon, sbn.key ?: "",
+            isMedia = isMedia, isPlaying = isPlaying,
+            positionMs = positionMs, durationMs = durationMs,
+            playbackSpeed = speed,
+            positionAtElapsedMs = SystemClock.elapsedRealtime(),
+            mediaControls = controls,
+            appColour = brandColour,
+            isCall = n.category == Notification.CATEGORY_CALL,
+            callRinging = n.category ==
+                Notification.CATEGORY_CALL && callIsRinging(
+                    n.actions?.mapNotNull {
+                        it.title?.toString() } ?: emptyList(),
+                    n.actions?.map { it.semanticAction }
+                        ?: emptyList(),
+                    extras.getInt("android.callType", 0)),
+            callStartedAtMs = if (n.category ==
+                Notification.CATEGORY_CALL) {
+                val w = n.`when`
+                if (w > 0L && w <= System.currentTimeMillis()) w
+                else System.currentTimeMillis()
+            } else 0L,
+            // Notification actions (call controls first-class);
+            // media transport already has its own controls.
+            actions = if (isMedia) emptyList() else
+                (n.actions?.mapNotNull { a ->
+                    val t = a.title?.toString()?.trim()
+                    if (t.isNullOrBlank() || a.actionIntent == null)
+                        null else CapsuleAction(t, a.actionIntent,
+                            a.semanticAction,
+                            a.remoteInputs?.takeIf { it.isNotEmpty() })
+                } ?: emptyList()).take(3),
+            // v102: media-X re-seed suppression key.
+            postTimeMs = sbn.postTime)
+        if (seed) IslandState.postSeeded(islandEvent)
+        else IslandState.post(islandEvent)
+        // v35: make sure the overlay service is actually
+        // running when a notification lands over another app
+        // (it was only started from the launcher root, so if
+        // it had been killed the capsule never popped up).
+        // v40: start it even while Boo(k) is foreground, so
+        // the overlay window already exists (hidden, 1px)
+        // before he leaves for another app — starting it at
+        // the moment of leaving was part of the capsule
+        // vanishing for a second on the switch (Barney).
+        try {
+            val sp = getSharedPreferences("foldduo", MODE_PRIVATE)
+            if (sp.getBoolean("islandOverlayV35", true) &&
+                sp.getBoolean("islandOn", true) &&
+                android.provider.Settings.canDrawOverlays(this))
+                IslandOverlayService.start(this)
+        } catch (e: Throwable) { }
+    }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        try { onNotificationRemovedInner(sbn) }
+        catch (e: Throwable) { Log.w("Boo(k)", "notification remove failed", e) }
+    }
+    private fun onNotificationRemovedInner(sbn: StatusBarNotification?) {
+        if (sbn != null) {
+            mediaCallbacks.remove(sbn.key)?.let { (c, cb) ->
+                try { c.unregisterCallback(cb) }
+                catch (e: Exception) { } }
+            IslandState.removeByKey(sbn.key, sbn.id, sbn.packageName)
+            refreshBadgeCounts(excludeKey = sbn.key)
+            seedFromShade()
+        }
+    }
+
+    /**
+     * v14 opt-in interest learning from notifications. OFF by default
+     * (Settings -> Discover interests). Privacy rules, hard-coded:
+     *  - only the app name + notification TITLE are looked at;
+     *    EXTRA_TEXT / message bodies are NEVER read here;
+     *  - messaging, mail, call and social apps are excluded entirely;
+     *  - only topic keywords are stored (on-device), with the source
+     *    app labelled, and every learned interest is removable.
+     */
+    private fun learnFromNotificationTitle(sbn: StatusBarNotification, n: Notification) {
+        try {
+            val sp = getSharedPreferences("foldduo", MODE_PRIVATE)
+            if (!sp.getBoolean("setupWizardDone", true)) return // v37 disclosure gate
+            if (!sp.getBoolean("learnFromNotifications", true)) return
+            val pkg = sbn.packageName.lowercase()
+            val excludedCats = setOf(Notification.CATEGORY_MESSAGE,
+                Notification.CATEGORY_EMAIL, Notification.CATEGORY_CALL,
+                Notification.CATEGORY_SOCIAL, Notification.CATEGORY_ALARM,
+                Notification.CATEGORY_REMINDER, Notification.CATEGORY_EVENT)
+            if (n.category in excludedCats) return
+            val excludedPkgs = listOf("whatsapp", "messenger", "instagram",
+                "telegram", "signal", "gmail", "outlook", "messaging", "discord",
+                "slack", "teams", "snapchat", "tiktok", "facebook", "dialer",
+                "calendar", "clock")
+            if (excludedPkgs.any { pkg.contains(it) }) return
+            if (pkg == packageName) return
+            val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString() ?: return
+            if (title.isBlank()) return
+            val label = try {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+            } catch (e: Exception) { sbn.packageName }
+            val topics = (topicsForText(title) +
+                topicsForApp(sbn.packageName, label, "")).distinct()
+            if (topics.isEmpty()) return
+            val inbox = (sp.getStringSet("outsideInterestInbox", emptySet())
+                ?: emptySet()).toMutableSet()
+            topics.forEach { inbox += "$it|Notifications · $label" }
+            sp.edit().putStringSet("outsideInterestInbox", inbox).apply()
+        } catch (e: Exception) { }
+    }
+}

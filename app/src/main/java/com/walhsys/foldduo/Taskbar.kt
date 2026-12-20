@@ -1,0 +1,1862 @@
+package com.walhsys.foldduo
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.database.ContentObserver
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlin.concurrent.thread
+
+/**
+ * v74 (Barney): optional Boo(k) Taskbar — a Samsung
+ * foldable-taskbar mimic (the real Samsung taskbar
+ * cannot be activated for a third-party launcher).
+ * Default OFF. v76 (Barney): the trigger lives ONLY
+ * in the system navigation/gesture area on the dock's
+ * side — bottom strip inside the nav bar for a bottom
+ * dock, slim edge strip on the dock side for a side
+ * dock — so it never covers app content or the
+ * keyboard (it also hides while the IME is open; the
+ * old above-nav handle sat over the spacebar). Tap
+ * (default), swipe, or both — configurable. Summoned,
+ * it is a 100% visual copy of the launcher dock +
+ * search buttons in their exact screen position.
+ * The bar shows dock apps + recents + all-apps, auto-
+ * hides after a few seconds or on launch, and coexists
+ * with the Live Capsule (different screen edge).
+ * Overlay only while enabled; event-driven, no polling.
+ * Long-press an app for a split-screen attempt
+ * (FLAG_ACTIVITY_LAUNCH_ADJACENT): Android only places
+ * it adjacent if split-screen is already active — a
+ * third-party launcher cannot force Samsung app pairs.
+ */
+/** v90 (Barney): is the phone using gesture
+ *  navigation? Primary signal is the AOSP
+ *  navigation_mode secure setting (Samsung writes
+ *  it too: 2 = swipe gestures, 0 = buttons).
+ *  Fallback: the framework config_navBarInteractionMode
+ *  overlay value (same numbering). Last resort:
+ *  assume gesture (modern default, and tap is the
+ *  safe bottom summon — it never fights home). */
+fun gestureNavigation(context: Context): Boolean {
+    try {
+        val mode = Settings.Secure.getInt(
+            context.contentResolver, "navigation_mode", -1)
+        gestureNavigationFromMode(mode)?.let { return it }
+    } catch (e: Exception) { }
+    try {
+        val id = context.resources.getIdentifier(
+            "config_navBarInteractionMode", "integer", "android")
+        if (id > 0) gestureNavigationFromMode(
+            context.resources.getInteger(id))?.let { return it }
+    } catch (e: Exception) { }
+    return true
+}
+
+/** v95 (Barney: inner portrait dock is bottom
+ *  but the taskbar came from the side): resolve
+ *  the chosen dock position against the surface
+ *  this context is actually on — inner portrait
+ *  is always bottom, outer/inner landscape use
+ *  the choice. Same reading as the launcher
+ *  (smallest width >= 600dp = inner, book posture
+ *  from display rotation on genuine foldables). */
+fun effectiveDockPosition(context: Context,
+                          chosen: String): String {
+    val config = context.resources.configuration
+    val inner = config.smallestScreenWidthDp >= 600
+    val rotation = try { context.display?.rotation ?: -1 }
+        catch (e: Exception) { -1 }
+    val landscape = effectiveInnerLandscape(
+        inner = inner,
+        genuineFoldable = DeviceForm.isGenuineFoldable(context),
+        multiWindow = false,
+        rotation = rotation,
+        configLandscape = config.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+    return effectiveDockPosition(chosen, inner, landscape)
+}
+
+class TaskbarOverlayService : Service(), LifecycleOwner,
+    ViewModelStoreOwner, SavedStateRegistryOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore = ViewModelStore()
+    private val savedStateController =
+        SavedStateRegistryController.create(this)
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateController.savedStateRegistry
+
+    private lateinit var wm: WindowManager
+    private var triggerRoot: ComposeView? = null
+    // v98: shown bar lives in its OWN full-screen
+    // window, added on summon and removed after
+    // slide-out. Neither window ever resizes
+    // between trigger and shown (see updateShown).
+    private var shownRoot: ComposeView? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var shown by mutableStateOf(false)
+    // v77: window stays full-size while the bar
+    // slides back toward its edge, then shrinks.
+    private var windowShown by mutableStateOf(false)
+    private var dockApps by mutableStateOf<List<AppEntry>>(emptyList())
+    private var recentApps by mutableStateOf<List<AppEntry>>(emptyList())
+    private var menuApp by mutableStateOf<AppEntry?>(null)
+    private var menuIconBounds: android.graphics.Rect? = null
+    private var suggestedKeys by mutableStateOf<Set<String>>(emptySet())
+    private var imeVisible by mutableStateOf(false)
+    // v90: live navigation mode (bottom summon).
+    private var gestureNav by mutableStateOf(true)
+    // v95: current surface, refreshed on fold/
+    // rotate so trigger/slide/bar follow the
+    // actual dock live (inner portrait = bottom).
+    private var innerScreen by mutableStateOf(false)
+    private var innerLandscape by mutableStateOf(false)
+
+    private fun refreshSurface() {
+        val config = resources.configuration
+        val inner = config.smallestScreenWidthDp >= 600
+        val rotation = try { display?.rotation ?: -1 }
+            catch (e: Exception) { -1 }
+        val landscape = effectiveInnerLandscape(
+            inner = inner,
+            genuineFoldable =
+                DeviceForm.isGenuineFoldable(this),
+            multiWindow = false,
+            rotation = rotation,
+            configLandscape = config.orientation ==
+                android.content.res.Configuration
+                    .ORIENTATION_LANDSCAPE)
+        if (inner != innerScreen) innerScreen = inner
+        if (landscape != innerLandscape)
+            innerLandscape = landscape
+    }
+
+    private fun effectiveDockPos(prefs: Prefs): String =
+        effectiveDockPosition(prefs.dockPosition,
+            innerScreen, innerLandscape)
+    private var navObserver: ContentObserver? = null
+    // v91: keyboard state sampled from
+    // WindowMetrics (see sampleImeOpen) — no
+    // overlay window of ours is an IME target.
+    private var imePolling = false
+    private var dragHint by mutableStateOf<String?>(null)
+    private val autoHide = Runnable { updateShown(false) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (CrashGuard.safeModeArmed(this)) { stopSelf(); return }
+        savedStateController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        wm = getSystemService(WindowManager::class.java)
+        startAsForeground()
+        gestureNav = gestureNavigation(this)
+        // v90: react live when the user switches
+        // between gesture and button navigation.
+        navObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                gestureNav = gestureNavigation(
+                    this@TaskbarOverlayService)
+                layoutWindow()
+            }
+        }.also { obs ->
+            try { contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor("navigation_mode"),
+                false, obs) } catch (e: Exception) { }
+        }
+        refreshSurface()
+        buildTriggerWindow()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int,
+                                startId: Int): Int {
+        if (CrashGuard.safeModeArmed(this) ||
+            !Settings.canDrawOverlays(this)) {
+            stopSelf(); return START_NOT_STICKY }
+        // v101: Library overlay handle swipes back
+        // to the taskbar. Short delay so the overlay
+        // has finished and foreground is the app
+        // again (v102: 380ms read as a dead gap —
+        // 150ms is enough for the fade); updateShown
+        // still refuses over keyboard.
+        if (intent?.action == "summon")
+            handler.postDelayed({ updateShown(true) }, 150)
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(
+        newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        gestureNav = gestureNavigation(this)
+        // v95: fold/rotate can move the actual dock
+        // (inner portrait bottom <-> side); the
+        // trigger window and shown bar follow live.
+        refreshSurface()
+        handler.post { layoutWindow() }
+    }
+
+    override fun onDestroy() {
+        navObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (e: Exception) { } }
+        navObserver = null
+        handler.removeCallbacks(autoHide)
+        handler.removeCallbacks(imePoll)
+        imePolling = false
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        handler.removeCallbacks(removeShownWindow)
+        clearShownExclusion()
+        shownRoot?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        shownRoot = null
+        triggerRoot?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        triggerRoot = null
+        viewModelStore.clear()
+        super.onDestroy()
+    }
+
+    private fun startAsForeground() {
+        val channelId = "taskbar_overlay"
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(
+            channelId, tr("Taskbar"),
+            NotificationManager.IMPORTANCE_MIN).apply {
+            description = tr("Keeps the Boo(k) Taskbar handle available over other apps")
+            setShowBadge(false)
+        })
+        val open = PendingIntent.getActivity(this, 8,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, channelId)
+            .setContentTitle(tr("Taskbar is on"))
+            .setContentText(tr("Tap the handle at the edge of the screen to open the taskbar."))
+            .setSmallIcon(R.drawable.ic_shortcut_search)
+            .setContentIntent(open).setOngoing(true).build()
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(
+                7002, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(7002, notification)
+        } catch (e: Throwable) { stopSelf() }
+    }
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(),
+        resources.displayMetrics).toInt()
+
+    private fun navBarHeightPx(): Int {
+        val id = resources.getIdentifier(
+            "navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id)
+            else dp(24)
+    }
+
+    /** v85 (Barney video: taskbar summoned over the
+     *  Messenger keyboard): single keyboard-state
+     *  entry point. Opening the keyboard dismisses
+     *  a shown taskbar immediately (no slide over
+     *  the keys) and the trigger window shrinks to
+     *  1x1 non-touchable via layoutWindow, so it
+     *  cannot be summoned again until the keyboard
+     *  closes. The capsule is untouched. */
+    private fun onImeVisibleChanged(v: Boolean) {
+        if (v == imeVisible) return
+        imeVisible = v
+        if (v) closeImmediately()
+        // v86: apply NOW, not posted — every frame
+        // the trigger stays touchable over the
+        // keyboard is a frame it can eat a send tap.
+        layoutWindow()
+    }
+
+    /** v91 (Barney: keyboard hides pop-up menus
+     *  in other apps): ROOT CAUSE was ours. v86's
+     *  invisible probe set FLAG_ALT_FOCUSABLE_IM
+     *  with FLAG_NOT_FOCUSABLE, which requests to
+     *  be the input-method target; a full-height
+     *  overlay doing that can take keyboard insets
+     *  from the foreground app, so it never resizes
+     *  and its bottom pop-up menus sit behind the
+     *  keyboard. The probe is deleted. Keyboard
+     *  state is sampled from WindowMetrics IME
+     *  inset instead — reading metrics makes no
+     *  window an IME target. Sampled synchronously
+     *  before any summon and on a short tick only
+     *  while the trigger/bar is live over another
+     *  app, so the handle still vanishes with the
+     *  keyboard and returns when it closes. */
+    private fun sampleImeOpen(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        return try {
+            val insets = wm.currentWindowMetrics.windowInsets
+            val density = resources.displayMetrics.density
+            val imeDp = (insets.getInsets(
+                android.view.WindowInsets.Type.ime())
+                .bottom / density).toInt()
+            val navDp = (insets.getInsets(
+                android.view.WindowInsets.Type.navigationBars())
+                .bottom / density).toInt()
+            taskbarImeOpenFromMetrics(imeDp, navDp)
+        } catch (e: Exception) { false }
+    }
+
+    private val imePoll = object : Runnable {
+        override fun run() {
+            val live = !IslandState.launcherForeground.value &&
+                allowedOnThisScreen()
+            if (!live) { imePolling = false; return }
+            onImeVisibleChanged(sampleImeOpen())
+            handler.postDelayed(this, 400)
+        }
+    }
+
+    private fun ensureImePolling() {
+        if (imePolling) return
+        if (IslandState.launcherForeground.value ||
+            !allowedOnThisScreen()) return
+        imePolling = true
+        handler.post(imePoll)
+    }
+
+    // v98 (Barney video: closing animation looks
+    // silly): frame-extracted, the bar did not
+    // slide cleanly out — it squashed horizontally
+    // against the edge, icons narrowing, on BOTH
+    // open and close. ROOT CAUSE: one window was
+    // resized between the slim trigger strip and
+    // full-screen on every summon/dismiss, and
+    // Android/Samsung animates an overlay window
+    // frame change by scaling its surface to the
+    // new bounds, anchored at the gravity edge.
+    // That surface squash ran on top of the slide
+    // offset. FIX: two windows that never resize
+    // in that transition — the trigger strip stays
+    // strip-sized (handle hidden, non-touchable
+    // while shown) and the shown bar is its own
+    // full-screen window added before slide-in and
+    // removed only after slide-out completes.
+    // Slide itself is graphicsLayer translation
+    // (draw-only, no relayout), mirroring open.
+    private val removeShownWindow = Runnable {
+        if (!shown) {
+            // v101: submenu rides the slide-out and
+            // is cleared with the window — no orphan.
+            menuApp = null; dragHint = null
+            windowShown = false
+            clearShownExclusion()
+            shownRoot?.let {
+                try { wm.removeView(it) } catch (e: Exception) { } }
+            shownRoot = null
+            layoutWindow()
+        }
+    }
+
+    /** v102: the shown window's gesture-exclusion
+     *  rect is the Library handle's bounds (set from
+     *  composition); it must not outlive the window. */
+    private fun clearShownExclusion() {
+        if (Build.VERSION.SDK_INT >= 29) try {
+            shownRoot?.systemGestureExclusionRects =
+                emptyList() } catch (e: Exception) { }
+    }
+
+    /** v102: a drag on the bar (handle, dock gaps,
+     *  icon) cancels the 5s auto-hide; ending or
+     *  cancelling it without launching/hiding
+     *  restarts the timer instead of leaving the
+     *  bar up forever or vanishing mid-drag. */
+    private fun restartAutoHide() {
+        handler.removeCallbacks(autoHide)
+        if (shown) handler.postDelayed(autoHide, 5000)
+    }
+
+    private fun closeImmediately() {
+        handler.removeCallbacks(autoHide)
+        handler.removeCallbacks(removeShownWindow)
+        shown = false
+        windowShown = false
+        menuApp = null
+        dragHint = null
+        clearShownExclusion()
+        shownRoot?.let {
+            try { wm.removeView(it) } catch (e: Exception) { } }
+        shownRoot = null
+    }
+
+    private fun updateShown(v: Boolean) {
+        // v85: never summon over the keyboard, even
+        // if a stale trigger gesture lands. v91:
+        // sample the keyboard right now too, so a
+        // gesture landing between poll ticks still
+        // cannot summon over it.
+        if (v && (imeVisible || sampleImeOpen())) {
+            onImeVisibleChanged(true); return }
+        handler.removeCallbacks(autoHide)
+        if (v) {
+            handler.removeCallbacks(removeShownWindow)
+            if (shownRoot == null) buildShownWindow()
+            windowShown = true
+            shown = true
+            loadAppsAsync()
+            handler.postDelayed(autoHide, 5000)
+        } else {
+            shown = false
+            // Slide-out first in the still-full-size
+            // shown window, remove it after — never
+            // resize it down to the trigger strip.
+            handler.removeCallbacks(removeShownWindow)
+            handler.postDelayed(removeShownWindow,
+                taskbarShownWindowRemovalDelayMs())
+        }
+        layoutWindow()
+    }
+
+    private fun loadAppsAsync() {
+        thread {
+            try {
+                val prefs = PrefsStore.get(this)
+                val apps = loadApps(this)
+                    .filter { appKey(it) !in prefs.hiddenApps }
+                // v76: mirror the launcher dock exactly —
+                // pinned (incl. folders) to dockSize,
+                // smart fill, recents only if enabled.
+                val keys = prefs.dockKeys
+                val allPinned = if (keys == null)
+                    defaultDock(apps)
+                    else keys.mapNotNull { k ->
+                        prefs.folderForKey(k)?.let {
+                            prefs.folderEntry(it) }
+                            ?: apps.firstOrNull {
+                                appKey(it) == k } }
+                val pinned = allPinned.take(prefs.dockSize)
+                // v93: over-fetch + dedupe exactly like
+                // the launcher dock — pinned > suggested
+                // > recents, no duplicates, folder
+                // members blocked, skip to next.
+                val fill = if (!prefs.dockSmartFill ||
+                    pinned.size >= prefs.dockSize) emptyList()
+                    else smartDockFill(this, apps, pinned,
+                        prefs.dockSize - pinned.size + 8)
+                val rawRecents = if (!prefs.dockRecents)
+                    emptyList()
+                    else dockRecents(this, apps,
+                        pinned, max = 10,
+                        force = true)
+                val deduped = dedupeDockApps(
+                    pinned = pinned, suggested = fill,
+                    recents = rawRecents,
+                    suggestedSlots = (prefs.dockSize -
+                        pinned.size).coerceAtLeast(0),
+                    recentSlots = 2,
+                    pinnedMemberKeys = allPinned.flatMap { app ->
+                        if (app.packageName == "folder")
+                            prefs.folderById(app.className)
+                                ?.keys ?: emptyList()
+                        else listOf(appKey(app)) }.toSet())
+                handler.post {
+                    dockApps = deduped.pinned +
+                        deduped.suggested
+                    recentApps = deduped.recents
+                    suggestedKeys = deduped.suggested.map {
+                        appKey(it) }.toSet() }
+            } catch (e: Exception) { }
+        }
+    }
+
+    /** v88 (Barney): taskbar screens choice —
+     *  inner = smallest width >= 600dp, same reading
+     *  as the launcher; slab always allowed. */
+    private fun allowedOnThisScreen(): Boolean {
+        val prefs = PrefsStore.get(this)
+        val inner = resources.configuration
+            .smallestScreenWidthDp >= 600
+        return taskbarAllowedOnScreen(prefs.taskbarScreens,
+            DeviceForm.isGenuineFoldable(this), inner)
+    }
+
+    private fun layoutWindow() {
+        val view = triggerRoot ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams
+            ?: return
+        refreshSurface()
+        val prefs = PrefsStore.get(this)
+        val dockPos = effectiveDockPos(prefs)
+        val side = dockPos != "bottom"
+        val onLauncher = IslandState.launcherForeground.value ||
+            !allowedOnThisScreen()
+        // v75: never on the launcher beside the dock.
+        // v76: never over the keyboard either — the
+        // trigger hides while the IME is open, and in
+        // any case only occupies the nav/gesture strip.
+        if (onLauncher || imeVisible) {
+            params.width = dp(1); params.height = dp(1)
+            params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            // v98: trigger window keeps its strip size
+            // while the bar is shown (handle hidden,
+            // non-touchable under the shown window) —
+            // resizing it was the squash. The shown
+            // bar's own full-screen window (v78: drags
+            // and menu need the full surface) is added
+            // and removed, never resized.
+            if (windowShown) params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else params.flags = params.flags and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            // v100 (Barney: vertical light line through
+            // the middle of the taskbar, measured ~24dp
+            // wide, dark alpha ~.18, sharp edges, above
+            // the icons, full dock height, search pill
+            // uniform): the trigger window kept its
+            // strip under the shown bar since v98. Make
+            // it fully invisible while shown (alpha, no
+            // resize — the v98 squash stays fixed) so
+            // no second window can seam over the bar.
+            params.alpha = if (windowShown) 0f else 1f
+            when {
+                side -> {
+                    // Trigger on the dock's side: slim
+                    // edge strip, vertically centred,
+                    // clear of the corners. Gesture-
+                    // exclusion rect (below) makes the
+                    // system back swipe yield over it;
+                    // tap works with button nav too.
+                    // v83: touch strip shrunk
+                    // (36x220 ate edge buttons like
+                    // chat send); handle unchanged.
+                    params.width = dp(TASKBAR_TRIGGER_SIDE_WIDTH_DP)
+                    params.height = dp(TASKBAR_TRIGGER_SIDE_HEIGHT_DP)
+                    params.gravity = Gravity.CENTER_VERTICAL or
+                        if (dockPos == "left")
+                            Gravity.START else Gravity.END
+                    params.x = 0; params.y = 0
+                }
+                else -> {
+                    // v78 (Barney): bottom trigger was
+                    // unreachable inside the nav strip
+                    // (system gesture area eats it).
+                    // Now a capsule-pancake handle
+                    // peeking from the bottom edge:
+                    // 40dp tall touch area at the very
+                    // edge, only a slim pill visible,
+                    // hidden while the IME is open.
+                    // v79: window fitInsetsTypes=0 so
+                    // the pill sits at the physical
+                    // edge, not above the gesture bar.
+                    // v83: touch strip shrunk
+                    // 190x40 -> 140x28 (edge buttons).
+                    params.width = dp(TASKBAR_TRIGGER_BOTTOM_WIDTH_DP)
+                    params.height = dp(TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP)
+                    params.gravity = Gravity.BOTTOM or
+                        Gravity.CENTER_HORIZONTAL
+                    // v91 (Barney: button navigation
+                    // does not let the swipe engage):
+                    // at the physical edge the strip
+                    // sat inside the button nav bar,
+                    // whose system window is above
+                    // overlays and ate the swipe. With
+                    // button navigation the strip sits
+                    // just above the nav bar's top
+                    // edge; gesture navigation keeps
+                    // the very-edge handle.
+                    params.x = 0
+                    params.y = taskbarBottomTriggerOffsetDp(
+                        gestureNav,
+                        (navBarHeightPx() /
+                            resources.displayMetrics.density)
+                            .toInt()).let { dp(it) }
+                }
+            }
+        }
+        try { wm.updateViewLayout(view, params) }
+        catch (e: Exception) { }
+        ensureImePolling()
+        // v102: exclusion rect only while the trigger
+        // is actually visible — a hidden 1x1 or the
+        // alpha-0 strip under the shown bar must not
+        // keep swallowing the system back gesture.
+        // (The shown window carries its own rect: the
+        // Library handle's bounds.)
+        if (Build.VERSION.SDK_INT >= 29) view.post {
+            val triggerVisible =
+                !IslandState.launcherForeground.value &&
+                    allowedOnThisScreen() &&
+                    !imeVisible && !windowShown
+            try { view.systemGestureExclusionRects =
+                if (triggerVisible) listOf(
+                    android.graphics.Rect(0, 0,
+                        view.width, view.height))
+                else emptyList() }
+            catch (e: Exception) { }
+        }
+    }
+
+    /** v100 (Barney: search buttons from the taskbar
+     *  don't open search bars, just jump home): they
+     *  launched MainActivity with no search request.
+     *  Open the translucent SearchActivity overlay
+     *  directly in the tapped mode, over the current
+     *  app; dismissing returns to that app. */
+    /** v101 (Barney): exact App Library overlay
+     *  above the current app. v102: opened from the
+     *  visible handle on the taskbar's inner edge
+     *  (tap or inward swipe), not a whole-bar swipe
+     *  the icons ate. Latched: once hiding, a second
+     *  tap/swipe landing in the same gesture is a
+     *  no-op. */
+    private fun openLibraryOverlay() {
+        if (!shown) return
+        Haptics.folderOpen()
+        updateShown(false)
+        try {
+            startActivity(Intent(this,
+                LibraryOverlayActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+    }
+
+    private fun openTaskbarSearch(mode: SearchMode) {
+        updateShown(false)
+        try {
+            startActivity(Intent(this, SearchActivity::class.java)
+                .putExtra("search_mode",
+                    if (mode == SearchMode.Google) "google"
+                    else "device")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    private fun buildTriggerWindow() = buildWindow(false)
+
+    private fun buildShownWindow() = buildWindow(true)
+
+    private fun buildWindow(shownWindow: Boolean) {
+        val prefs = PrefsStore.get(this)
+        val view = ComposeView(this).apply {
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(this@TaskbarOverlayService)
+            setViewTreeViewModelStoreOwner(this@TaskbarOverlayService)
+            setViewTreeSavedStateRegistryOwner(
+                this@TaskbarOverlayService)
+            setContent {
+                val theme = remember(prefs.colourScheme,
+                    prefs.elementDarkness, prefs.materialYouPalette,
+                    prefs.materialYouMode, prefs.backgroundTint) {
+                    duoTheme(prefs.colourScheme,
+                        resolveMaterialYouScheme(
+                            this@TaskbarOverlayService,
+                            prefs.materialYouPalette,
+                            prefs.materialYouMode),
+                        prefs.elementDarkness,
+                        prefs.materialYouPalette,
+                        materialYouDark(prefs.materialYouMode,
+                            systemDark(this@TaskbarOverlayService)),
+                        systemDark(this@TaskbarOverlayService),
+                        backgroundTint = prefs.backgroundTint) }
+                MaterialTheme(colorScheme = duoColorScheme(theme),
+                    shapes = expressiveShapes(),
+                    typography = expressiveTypography()) {
+                    CompositionLocalProvider(
+                        LocalDuoTheme provides theme,
+                        LocalIconScope provides prefs.iconScope,
+                        LocalIconShape provides prefs.iconShape,
+                        LocalNotificationDotStyle provides
+                            prefs.notificationDotStyle) {
+                        val onLauncher =
+                            IslandState.launcherForeground.value ||
+                                !allowedOnThisScreen()
+                        val dockPos = effectiveDockPosition(
+                            prefs.dockPosition,
+                            innerScreen, innerLandscape)
+                        LaunchedEffect(onLauncher, shown,
+                            dockPos, imeVisible) {
+                            if ((onLauncher || imeVisible) &&
+                                windowShown) {
+                                closeImmediately()
+                                layoutWindow()
+                            } else layoutWindow() }
+                        if (!shownWindow &&
+                            (onLauncher || imeVisible ||
+                                windowShown)) {
+                            // Dock is already here, the
+                            // keyboard is open, or the
+                            // shown window owns the bar:
+                            // no handle in the trigger
+                            // window (v98: it keeps its
+                            // strip size regardless).
+                        } else if (!shownWindow) {
+                            // v76 trigger: only inside the
+                            // system nav/gesture area on the
+                            // dock's side. Bottom dock: slim
+                            // bar centred in the nav strip.
+                            // Side dock: slim vertical bar on
+                            // that edge. Tap and/or swipe
+                            // (up / inward) per setting.
+                            val sideTrigger = dockPos != "bottom"
+                            val triggerMod = Modifier.fillMaxSize()
+                                .pointerInput(gestureNav, dockPos) {
+                                    detectTapGestures {
+                                        if (taskbarTapSummonAllowed(
+                                                dockPos, gestureNav))
+                                            updateShown(true)
+                                    }
+                                }
+                                .pointerInput(gestureNav, dockPos) {
+                                    var dx = 0f; var dy = 0f
+                                    detectDragGestures(
+                                        onDragStart = { dx = 0f; dy = 0f },
+                                        onDrag = { change, drag ->
+                                            dx += drag.x; dy += drag.y
+                                            change.consume()
+                                            // v77: bottom strip is
+                                            // shallow — a short
+                                            // upward flick must
+                                            // summon (it could
+                                            // not slide out).
+                                            val inward = when (dockPos) {
+                                                "left" -> dx > 18f
+                                                "right" -> dx < -18f
+                                                else -> dy < -8f }
+                                            if (inward &&
+                                                taskbarSwipeSummonAllowed(
+                                                    dockPos, gestureNav))
+                                                updateShown(true)
+                                        })
+                                }
+                            // v79 (Barney screenshots:
+                            // handles too visible): at
+                            // least as invisible as the
+                            // capsule pancake (10x56dp,
+                            // 0.45 alpha, no frame) — in
+                            // fact slimmer and fainter
+                            // (see HomeData constants):
+                            // no border, 0.30 fill, faint
+                            // grip dots, stuck to the
+                            // very screen edge. The touch
+                            // strip stays generous.
+                            Box(triggerMod) {
+                                if (sideTrigger) Box(Modifier
+                                    .align(if (dockPos == "left")
+                                        Alignment.CenterStart
+                                        else Alignment.CenterEnd)
+                                    .width(TASKBAR_HANDLE_SIDE_WIDTH_DP.dp)
+                                    .height(TASKBAR_HANDLE_SIDE_HEIGHT_DP.dp)
+                                    .clip(RoundedCornerShape(
+                                        topStart = if (dockPos == "left") 0.dp else 6.dp,
+                                        bottomStart = if (dockPos == "left") 0.dp else 6.dp,
+                                        topEnd = if (dockPos == "left") 6.dp else 0.dp,
+                                        bottomEnd = if (dockPos == "left") 6.dp else 0.dp))
+                                    .background(theme.dockBg
+                                        .copy(alpha =
+                                            TASKBAR_HANDLE_FILL_ALPHA)),
+                                    contentAlignment =
+                                        Alignment.Center) {
+                                    Column(
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(5.dp),
+                                        horizontalAlignment =
+                                            Alignment.CenterHorizontally) {
+                                        repeat(3) {
+                                            Box(Modifier.size(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(theme.onSheet
+                                                    .copy(alpha =
+                                                        TASKBAR_HANDLE_DOT_ALPHA)))
+                                        }
+                                    }
+                                }
+                                else Box(Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .width(TASKBAR_HANDLE_BOTTOM_WIDTH_DP.dp)
+                                    .height(TASKBAR_HANDLE_BOTTOM_HEIGHT_DP.dp)
+                                    .clip(RoundedCornerShape(
+                                        topStart = 5.dp,
+                                        topEnd = 5.dp))
+                                    .background(theme.dockBg
+                                        .copy(alpha =
+                                            TASKBAR_HANDLE_FILL_ALPHA)),
+                                    contentAlignment =
+                                        Alignment.Center) {
+                                    Row(
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(5.dp),
+                                        verticalAlignment =
+                                            Alignment.CenterVertically) {
+                                        repeat(3) {
+                                            Box(Modifier.size(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(theme.onSheet
+                                                    .copy(alpha =
+                                                        TASKBAR_HANDLE_DOT_ALPHA)))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // v75: summoned taskbar mimics the
+                            // launcher dock + vertical search
+                            // pill in the dock's own position,
+                            // same surface/icons/divider.
+                            val sideDock = dockPos != "bottom"
+                            // v77: slide in from the dock's
+                            // own edge (not the corner);
+                            // swipe back toward that edge
+                            // hides it again.
+                            // v78 ROOT CAUSE (Barney:
+                            // slides from corner):
+                            // animateFloatAsState starts
+                            // AT its target on first
+                            // composition, so there was
+                            // no slide-in at all — only
+                            // the window resize/gravity
+                            // jump read as corner entry.
+                            // Animatable starts off-edge
+                            // (1f) and animates in from
+                            // the dock's own side/bottom.
+                            val slideAnim = remember {
+                                androidx.compose.animation
+                                    .core.Animatable(1f) }
+                            LaunchedEffect(shown) {
+                                slideAnim.animateTo(
+                                    if (shown) 0f else 1f,
+                                    tween(TASKBAR_SLIDE_MS)) }
+                            val slide = slideAnim.value
+                            // v102: Library handle geometry
+                            // anchors to the dock's actual
+                            // bounds (window coords = root
+                            // Box coords, root fills the
+                            // window); root size clamps the
+                            // handle in bounds.
+                            var dockBounds by remember {
+                                mutableStateOf<androidx.compose
+                                    .ui.geometry.Rect?>(null) }
+                            var rootSize by remember {
+                                mutableStateOf(androidx.compose
+                                    .ui.unit.IntSize.Zero) }
+                            val config =
+                                androidx.compose.ui.platform
+                                    .LocalConfiguration.current
+                            // v79: reserve the fused
+                            // section inside the dock
+                            // surface, exactly as the
+                            // launcher DockBar does, so
+                            // both search dots stay
+                            // fully visible in the copy.
+                            val maxExtent = (if (sideDock)
+                                config.screenHeightDp - 72 -
+                                    sideSearchReserveDp(
+                                        prefs.searchButtonStyle)
+                                else config.screenWidthDp -
+                                    bottomSearchReserveDp(
+                                        prefs.searchButtonStyle)) -
+                                if (prefs.searchButtonStyle ==
+                                    "fused")
+                                    fusedSearchExtraDp(sideDock)
+                                else 0
+                            val (favCount, recentCount) =
+                                dockSlotCounts(dockApps.size,
+                                    recentApps.size, maxExtent,
+                                    vertical = sideDock)
+                            val favs = dockApps.take(favCount)
+                            val recs = recentApps.take(recentCount)
+                            val iconSize = dockIconSizeDp(
+                                favs.size + recs.size, maxExtent,
+                                divider = recs.isNotEmpty(),
+                                vertical = sideDock)
+                            @Composable
+                            fun TaskbarIcon(app: AppEntry) {
+                                var iconBounds by remember(
+                                    app.packageName, app.className) {
+                                    mutableStateOf<android.graphics.Rect?>(null) }
+                                val iconHost =
+                                    androidx.compose.ui.platform
+                                        .LocalView.current
+                                // v78 ROOT CAUSE (Barney:
+                                // icons cannot drag/long-
+                                // press): AppIcon/FolderIcon
+                                // carry their own tap +
+                                // long-press-drag detectors
+                                // which consumed every
+                                // gesture before the outer
+                                // Box saw it. The icon is
+                                // visual only here; a
+                                // transparent overlay on top
+                                // owns tap/long-press/drag.
+                                Box(Modifier.onGloballyPositioned { c ->
+                                    val b = c.boundsInWindow()
+                                    iconBounds = android.graphics.Rect(
+                                        b.left.toInt(), b.top.toInt(),
+                                        b.right.toInt(), b.bottom.toInt())
+                                    if (menuApp == app)
+                                        menuIconBounds = iconBounds }) {
+                                    val folder =
+                                        if (app.packageName == "folder")
+                                            prefs.folderById(app.className)
+                                        else null
+                                    if (folder != null) FolderIcon(
+                                        folder, dockApps, false,
+                                        iconSize = iconSize,
+                                        entry = app, onLongPress = {})
+                                    else AppIcon(app, showLabel = false,
+                                        onLongPress = {},
+                                        iconSize = iconSize,
+                                        dragManaged = true,
+                                        suggested = appKey(app) in suggestedKeys)
+                                    Box(Modifier.matchParentSize()
+                                        .pointerInput(app.packageName,
+                                            app.className) {
+                                            var dx = 0f; var dy = 0f
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    dx = 0f; dy = 0f
+                                                    handler.removeCallbacks(autoHide) },
+                                                onDrag = { change, drag ->
+                                                    dx += drag.x; dy += drag.y
+                                                    change.consume()
+                                                    val hideSwipe = when (dockPos) {
+                                                        "left" -> dx < -80f && dy > -60f
+                                                        "right" -> dx > 80f && dy > -60f
+                                                        else -> dy > 80f }
+                                                    if (hideSwipe) {
+                                                        dragHint = null
+                                                        updateShown(false)
+                                                    } else dragHint =
+                                                        taskbarDragHint(dx, dy,
+                                                            popupWindowAvailableHere(
+                                                                this@TaskbarOverlayService))
+                                                },
+                                                onDragEnd = {
+                                                    val hint = dragHint
+                                                    dragHint = null
+                                                    if (hint != null) {
+                                                        val ok = if (hint == "Pop-up window")
+                                                            launchAppPopup(this@TaskbarOverlayService, app)
+                                                        else launchAppSplit(this@TaskbarOverlayService, app, fromTaskbar = true)
+                                                        updateShown(false)
+                                                        if (!ok) Toast.makeText(this@TaskbarOverlayService,
+                                                            tr("Split screen is not available right now"),
+                                                            Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    // v102: no-op drag
+                                                    // restarts the
+                                                    // auto-hide the
+                                                    // drag cancelled
+                                                    // (no-op if the
+                                                    // bar already hid).
+                                                    restartAutoHide()
+                                                },
+                                                onDragCancel = {
+                                                    dragHint = null
+                                                    restartAutoHide() })
+                                        }
+                                        .combinedClickable(
+                                            onClick = {
+                                                menuApp = null
+                                                launchApp(this@TaskbarOverlayService, app, iconHost, iconBounds)
+                                                updateShown(false) },
+                                            onLongClick = {
+                                                handler.removeCallbacks(autoHide)
+                                                Haptics.pickup()
+                                                menuIconBounds = iconBounds
+                                                menuApp = app }))
+                                }
+                            }
+                            @Composable
+                            fun TaskbarDock() {
+                                Surface(shape = RoundedCornerShape(26.dp),
+                                    color = if (prefs.dockFrameless)
+                                        androidx.compose.ui.graphics.Color.Transparent
+                                        else theme.dockBg,
+                                    // v100: no shadow — through
+                                    // the translucent dockBg the
+                                    // shadow silhouette reads as
+                                    // a dark column down the
+                                    // middle over light apps.
+                                    // Border + frosted wash
+                                    // (below) match home DockBar.
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier
+                                        .onGloballyPositioned { c ->
+                                            val b = c.boundsInWindow()
+                                            if (b != dockBounds)
+                                                dockBounds = b }
+                                        .border(
+                                        if (prefs.dockFrameless) 0.dp else 1.dp,
+                                        if (prefs.dockFrameless)
+                                            androidx.compose.ui.graphics.Color.Transparent
+                                        else theme.border,
+                                        RoundedCornerShape(26.dp))
+                                        .then(if (prefs.dockFrameless) Modifier
+                                            else Modifier.frostedGlass(
+                                                theme, 26f))
+                                        .pointerInput(dockPos) {
+                                            // v102: hide-swipe
+                                            // only. The v101
+                                            // inward Library
+                                            // swipe lived here
+                                            // on the dock gaps
+                                            // while icons ate
+                                            // the drags — it is
+                                            // now the visible
+                                            // inner-edge handle
+                                            // below. Dragging
+                                            // cancels auto-hide;
+                                            // ending without
+                                            // hiding restarts it.
+                                            var dx = 0f; var dy = 0f
+                                            var hid = false
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    dx = 0f; dy = 0f
+                                                    hid = false
+                                                    handler.removeCallbacks(autoHide) },
+                                                onDrag = { change, drag ->
+                                                    dx += drag.x; dy += drag.y
+                                                    val hideSwipe = when (dockPos) {
+                                                        "left" -> dx < -60f
+                                                        "right" -> dx > 60f
+                                                        else -> dy > 60f }
+                                                    if (hideSwipe && !hid) {
+                                                        hid = true
+                                                        change.consume()
+                                                        updateShown(false) }
+                                                },
+                                                onDragEnd = {
+                                                    if (!hid)
+                                                        restartAutoHide() },
+                                                onDragCancel = {
+                                                    if (!hid)
+                                                        restartAutoHide() })
+                                        }) {
+                                    if (sideDock) Column(
+                                        Modifier.padding(10.dp),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(6.dp),
+                                        horizontalAlignment =
+                                            Alignment.CenterHorizontally) {
+                                        favs.forEach { TaskbarIcon(it) }
+                                        if (recs.isNotEmpty()) {
+                                            Box(Modifier.padding(vertical = 1.dp)
+                                                .width(32.dp).height(1.dp)
+                                                .background(theme.onSheet
+                                                    .copy(alpha = DOCK_DIVIDER_ALPHA)))
+                                            recs.forEach { TaskbarIcon(it) }
+                                        }
+                                        if (prefs.searchButtonStyle == "fused") {
+                                            Box(Modifier.padding(vertical = 1.dp)
+                                                .width(32.dp).height(1.dp)
+                                                .background(theme.onSheet
+                                                    .copy(alpha = DOCK_DIVIDER_ALPHA)))
+                                            FusedSearchSection(vertical = true,
+                                                providerId = prefs.searchProvider,
+                                    prefs = prefs,
+                                                onDeviceSearch = {
+                                                    openTaskbarSearch(SearchMode.Device) },
+                                                onGoogleSearch = {
+                                                    openTaskbarSearch(SearchMode.Google) })
+                                        }
+                                    } else Row(
+                                        Modifier.height(
+                                            BOTTOM_DOCK_HEIGHT_DP.dp)
+                                            .padding(horizontal = 10.dp),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(6.dp),
+                                        verticalAlignment =
+                                            Alignment.CenterVertically) {
+                                        favs.forEach { TaskbarIcon(it) }
+                                        if (recs.isNotEmpty()) {
+                                            Box(Modifier.padding(horizontal = 1.dp)
+                                                .width(1.dp).height(32.dp)
+                                                .background(theme.onSheet
+                                                    .copy(alpha = DOCK_DIVIDER_ALPHA)))
+                                            recs.forEach { TaskbarIcon(it) }
+                                        }
+                                        if (prefs.searchButtonStyle == "fused") {
+                                            Box(Modifier.padding(horizontal = 1.dp)
+                                                .width(1.dp).height(32.dp)
+                                                .background(theme.onSheet
+                                                    .copy(alpha = DOCK_DIVIDER_ALPHA)))
+                                            FusedSearchSection(vertical = true,
+                                                providerId = prefs.searchProvider,
+                                    prefs = prefs,
+                                                onDeviceSearch = {
+                                                    openTaskbarSearch(SearchMode.Device) },
+                                                onGoogleSearch = {
+                                                    openTaskbarSearch(SearchMode.Google) })
+                                        }
+                                    }
+                                }
+                            }
+                            @Composable
+                            fun TaskbarSearch() {
+                                SearchDots(vertical = true,
+                                    providerId = prefs.searchProvider,
+                                    prefs = prefs,
+                                    onDeviceSearch = {
+                                        openTaskbarSearch(SearchMode.Device) },
+                                    onGoogleSearch = {
+                                        openTaskbarSearch(SearchMode.Google) })
+                            }
+                            // v102 (Barney: Library triggers
+                            // clunky/unresponsive, back
+                            // gesture covering, out of
+                            // bounds): visible handle
+                            // straddling the dock's inner
+                            // edge — tap or swipe inward
+                            // opens the Library. Touch
+                            // strip stops at the icon
+                            // boundary (the dock's 10dp
+                            // padding), so icon tap /
+                            // long-press / drag-to-split
+                            // are untouched; the chip
+                            // half over the dock sits in
+                            // that same padding zone.
+                            // Rendered as a sibling in the
+                            // root shown Box, inside the
+                            // slide layer, clamped in
+                            // bounds; its bounds are the
+                            // shown window's gesture-
+                            // exclusion rect. Hidden while
+                            // the submenu owns that space.
+                            @Composable
+                            fun TaskbarLibraryHandle() {
+                                val bounds = dockBounds ?: return
+                                if (menuApp != null) return
+                                val density = resources
+                                    .displayMetrics.density
+                                fun px(dp: Float) = dp * density
+                                val touchWDp =
+                                    if (sideDock) 34f else 144f
+                                val touchHDp =
+                                    if (sideDock) 144f else 34f
+                                val rawX = when (dockPos) {
+                                    "left" -> bounds.right - px(10f)
+                                    "right" -> bounds.left - px(24f)
+                                    else -> bounds.center.x -
+                                        px(72f) }
+                                val rawY = if (sideDock)
+                                    bounds.center.y - px(72f)
+                                    else bounds.top - px(24f)
+                                val x = if (rootSize.width > 0)
+                                    rawX.coerceIn(0f,
+                                        (rootSize.width -
+                                            px(touchWDp))
+                                            .coerceAtLeast(0f))
+                                    else rawX
+                                val y = if (rootSize.height > 0)
+                                    rawY.coerceIn(0f,
+                                        (rootSize.height -
+                                            px(touchHDp))
+                                            .coerceAtLeast(0f))
+                                    else rawY
+                                Box(Modifier
+                                    .offset { IntOffset(
+                                        x.toInt(), y.toInt()) }
+                                    .size(touchWDp.dp, touchHDp.dp)
+                                    .onGloballyPositioned { c ->
+                                        if (Build.VERSION.SDK_INT >= 29) {
+                                            val b = c.boundsInWindow()
+                                            try { shownRoot
+                                                ?.systemGestureExclusionRects =
+                                                listOf(android.graphics
+                                                    .Rect(b.left.toInt(),
+                                                        b.top.toInt(),
+                                                        b.right.toInt(),
+                                                        b.bottom.toInt())) }
+                                            catch (e: Exception) { } } }
+                                    .semantics {
+                                        contentDescription =
+                                            tr("App Library")
+                                        role = Role.Button
+                                        onClick(label =
+                                            tr("App Library")) {
+                                            openLibraryOverlay()
+                                            true } }
+                                    .pointerInput(dockPos) {
+                                        detectTapGestures {
+                                            openLibraryOverlay() } }
+                                    .pointerInput(dockPos) {
+                                        var dx = 0f; var dy = 0f
+                                        var locked = false
+                                        var rejected = false
+                                        var fired = false
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                dx = 0f; dy = 0f
+                                                locked = false
+                                                rejected = false
+                                                fired = false
+                                                handler.removeCallbacks(autoHide) },
+                                            onDrag = { change, drag ->
+                                                if (!fired &&
+                                                    !rejected) {
+                                                    dx += drag.x
+                                                    dy += drag.y
+                                                    when (libraryHandleSwipe(
+                                                        dockPos,
+                                                        dx / density,
+                                                        dy / density,
+                                                        opening = true)) {
+                                                        LibraryHandleSwipe.Fire -> {
+                                                            fired = true
+                                                            change.consume()
+                                                            openLibraryOverlay() }
+                                                        LibraryHandleSwipe.Consume -> {
+                                                            locked = true
+                                                            change.consume() }
+                                                        LibraryHandleSwipe.Reject ->
+                                                            if (locked)
+                                                                change.consume()
+                                                            else
+                                                                rejected = true
+                                                        LibraryHandleSwipe.Ignore ->
+                                                            if (locked)
+                                                                change.consume()
+                                                    }
+                                                } else if (locked ||
+                                                    fired)
+                                                    change.consume() },
+                                            onDragEnd = {
+                                                if (!fired)
+                                                    restartAutoHide() },
+                                            onDragCancel = {
+                                                if (!fired)
+                                                    restartAutoHide() })
+                                    }) {
+                                    Box(Modifier.align(
+                                            when (dockPos) {
+                                                "left" ->
+                                                    AbsoluteAlignment.CenterLeft
+                                                "right" ->
+                                                    AbsoluteAlignment.CenterRight
+                                                else ->
+                                                    Alignment.BottomCenter })
+                                        .size(
+                                            if (sideDock) 20.dp
+                                                else 72.dp,
+                                            if (sideDock) 72.dp
+                                                else 20.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(theme.dockBg)
+                                        .border(1.dp, theme.border,
+                                            RoundedCornerShape(10.dp)),
+                                        contentAlignment =
+                                            Alignment.Center) {
+                                        if (sideDock) Column(
+                                            horizontalAlignment =
+                                                Alignment.CenterHorizontally,
+                                            verticalArrangement =
+                                                Arrangement.spacedBy(4.dp)) {
+                                            DuoGlyph(
+                                                if (dockPos == "left")
+                                                    "chevron" else "back",
+                                                theme.onSheet, 14.dp)
+                                            repeat(3) {
+                                                Box(Modifier.size(3.dp)
+                                                    .clip(CircleShape)
+                                                    .background(theme.onSheet
+                                                        .copy(alpha = .55f)))
+                                            }
+                                        } else Row(
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                            horizontalArrangement =
+                                                Arrangement.spacedBy(4.dp)) {
+                                            DuoGlyph("chevronUp",
+                                                theme.onSheet, 14.dp)
+                                            repeat(3) {
+                                                Box(Modifier.size(3.dp)
+                                                    .clip(CircleShape)
+                                                    .background(theme.onSheet
+                                                        .copy(alpha = .55f)))
+                                            }
+                                        }
+                                    }
+                                }
+                                DisposableEffect(Unit) {
+                                    onDispose {
+                                        clearShownExclusion() } }
+                            }
+                            // v76: 100% visual copy of the
+                            // launcher dock + search pill in
+                            // their exact screen position.
+                            val (slideX, slideY) =
+                                taskbarSlideOffsetDp(dockPos, slide)
+                            // v87 ROOT CAUSE (Barney:
+                            // side taskbar slightly lower
+                            // than the dock): launcher
+                            // rail sits in a frame padded
+                            // by status+nav bars; this
+                            // overlay is full physical
+                            // height, so the copied rail
+                            // geometry resolved lower.
+                            // Pad by the same system bars
+                            // (read from window metrics —
+                            // fitInsetsTypes=0 means the
+                            // view itself gets no insets)
+                            // so dock + pill land on the
+                            // exact launcher pixels, side
+                            // and bottom alike.
+                            // v88 ROOT CAUSE (Barney
+                            // screenshots, still lower):
+                            // v87 padded by full system-bar
+                            // insets from WindowMetrics,
+                            // double-counting what the
+                            // overlay window placement
+                            // already accounts for (~25dp
+                            // too low; pill at physical
+                            // edge). Now: launcher records
+                            // its exact frame; we measure
+                            // this window's own offset/gap
+                            // on screen and pad only the
+                            // remainder. Fallback (no
+                            // recording for this size):
+                            // metrics insets minus offset.
+                            var winOffset by remember {
+                                mutableStateOf(0f to 0f) }
+                            val recorded = prefs.dockFrameTopDp >= 0f &&
+                                prefs.dockFrameScreenWDp ==
+                                    config.screenWidthDp &&
+                                prefs.dockFrameScreenHDp ==
+                                    config.screenHeightDp
+                            val frameInsets = if (recorded)
+                                taskbarPadsDp(prefs.dockFrameTopDp,
+                                    prefs.dockFrameBottomDp,
+                                    winOffset.first,
+                                    winOffset.second)
+                            else {
+                                val ins = if (Build.VERSION.SDK_INT >= 30)
+                                    wm.currentWindowMetrics.windowInsets
+                                        .getInsetsIgnoringVisibility(
+                                            android.view.WindowInsets
+                                                .Type.systemBars())
+                                else android.graphics.Insets.NONE
+                                val d = resources.displayMetrics.density
+                                taskbarPadsDp(ins.top / d,
+                                    ins.bottom / d,
+                                    winOffset.first,
+                                    winOffset.second)
+                            }
+                            Box(Modifier.fillMaxSize()
+                                .onGloballyPositioned {
+                                    if (it.size != rootSize)
+                                        rootSize = it.size
+                                    val loc = IntArray(2)
+                                    shownRoot?.getLocationOnScreen(loc)
+                                    val d = resources
+                                        .displayMetrics.density
+                                    val top = loc[1] / d
+                                    val gap = (resources
+                                        .displayMetrics.heightPixels -
+                                        (loc[1] + it.size.height)) / d
+                                    if (kotlin.math.abs(top -
+                                            winOffset.first) > 0.5f ||
+                                        kotlin.math.abs(gap -
+                                            winOffset.second) > 0.5f)
+                                        winOffset = top to gap
+                                }
+                                // v98: draw-only translation,
+                                // no relayout while sliding.
+                                // v100: layer only while
+                                // actually sliding — at rest
+                                // no full-screen hardware
+                                // layer compositing the bar.
+                                .then(if (slide > 0.001f)
+                                    Modifier.graphicsLayer {
+                                        translationX = slideX.dp.toPx()
+                                        translationY = slideY.dp.toPx()
+                                    } else Modifier)
+                                .pointerInput(dockPos) {
+                                    // Tap outside dock hides.
+                                    detectTapGestures {
+                                        menuApp = null
+                                        updateShown(false) }
+                                }) {
+                              Box(Modifier.fillMaxSize()
+                                .padding(top = frameInsets.first.dp,
+                                    bottom = frameInsets.second.dp)) {
+                                if (sideDock) {
+                                    // Exact 92dp rail on the
+                                    // dock side, as launcher.
+                                    Box(Modifier.fillMaxHeight()
+                                        .width(SIDE_RAIL_WIDTH_DP.dp)
+                                        .align(if (dockPos == "left")
+                                            Alignment.CenterStart
+                                            else Alignment.CenterEnd)) {
+                                        Box(Modifier.fillMaxSize()
+                                            .padding(top = 72.dp,
+                                                bottom = sideSearchReserveDp(
+                                                    prefs.searchButtonStyle).dp),
+                                            contentAlignment =
+                                                androidx.compose.ui
+                                                    .BiasAlignment(0f, -0.35f)) {
+                                            TaskbarDock()
+                                        }
+                                        if (prefs.searchButtonStyle == "separate")
+                                        Box(Modifier.align(
+                                            Alignment.BottomCenter)
+                                            .padding(bottom =
+                                                SIDE_PILL_BOTTOM_DP.dp)) {
+                                            TaskbarSearch()
+                                        }
+                                    }
+                                } else {
+                                    Box(Modifier.align(
+                                        Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(BOTTOM_BAND_TOP_DP.dp)
+                                        .padding(bottom =
+                                                BOTTOM_PILL_BOTTOM_DP.dp,
+                                            start = 8.dp, end = 8.dp)) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            Box(Modifier.align(
+                                                Alignment.BottomStart)
+                                                .fillMaxWidth()
+                                                .padding(end = if (prefs.searchButtonStyle == "separate") 68.dp else 0.dp,
+                                                    bottom =
+                                                        (BOTTOM_DOCK_BOTTOM_DP -
+                                                            BOTTOM_PILL_BOTTOM_DP).dp),
+                                                contentAlignment =
+                                                    Alignment.Center) {
+                                                TaskbarDock()
+                                            }
+                                            if (prefs.searchButtonStyle == "separate")
+                                            Box(Modifier.align(
+                                                Alignment.BottomEnd)) {
+                                                TaskbarSearch()
+                                            }
+                                        }
+                                    }
+                                }
+                              }
+                                // v102: Library handle sibling
+                                // in the root shown Box (inside
+                                // the slide layer), above the
+                                // dock, below hint/submenu.
+                                TaskbarLibraryHandle()
+                                val hint = dragHint
+                                val menu = menuApp
+                                if (hint != null) Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = theme.accent,
+                                    modifier = Modifier.align(Alignment.TopCenter)
+                                        .padding(top = 72.dp)) {
+                                    Text(tr(hint), color = theme.onAccent,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(
+                                            horizontal = 14.dp, vertical = 6.dp))
+                                } else if (menu != null) Surface(
+                                    // v80 (Barney): menu was
+                                    // fairly invisible
+                                    // (chipBg alpha ~.62 in
+                                    // his theme, horizontal
+                                    // chips over app text).
+                                    // Opaque sheet, buttons
+                                    // stacked vertically,
+                                    // anchored beside the
+                                    // dock / above bottom dock.
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = theme.sheetSolid.copy(alpha = 1f),
+                                    shadowElevation = 12.dp,
+                                    modifier = Modifier
+                                        // v101 (Barney video):
+                                        // submenu closes with
+                                        // the taskbar, same
+                                        // slide + fade, never
+                                        // orphaned/fading
+                                        // separately.
+                                        .then(if (slide > 0.001f)
+                                            Modifier.graphicsLayer {
+                                                translationX =
+                                                    slideX.dp.toPx()
+                                                translationY =
+                                                    slideY.dp.toPx()
+                                                alpha = 1f - slide }
+                                            else Modifier)
+                                        .align(
+                                        if (sideDock) {
+                                            if (dockPos == "left")
+                                                Alignment.CenterStart
+                                            else Alignment.CenterEnd
+                                        } else Alignment.BottomCenter)
+                                        .padding(
+                                            start = if (sideDock &&
+                                                dockPos == "left") 104.dp else 0.dp,
+                                            end = if (sideDock &&
+                                                dockPos != "left") 104.dp else 0.dp,
+                                            bottom = if (sideDock) 0.dp
+                                                else 132.dp)
+                                        .border(1.dp, theme.border,
+                                            RoundedCornerShape(22.dp))) {
+                                    Column(Modifier.padding(8.dp)
+                                        .width(210.dp),
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(4.dp)) {
+                                    // v101 (Barney): app
+                                    // shortcuts (Edge New
+                                    // tab / InPrivate) in
+                                    // taskbar submenu too,
+                                    // same query/launch as
+                                    // dock/home AppMenu.
+                                    val shortcuts = remember(
+                                        menu.packageName) {
+                                        try {
+                                            val la = getSystemService(
+                                                android.content.pm
+                                                    .LauncherApps::class.java)
+                                            if (la == null ||
+                                                !la.hasShortcutHostPermission())
+                                                emptyList()
+                                            else la.getShortcuts(
+                                                android.content.pm
+                                                    .LauncherApps
+                                                    .ShortcutQuery()
+                                                    .setPackage(
+                                                        menu.packageName)
+                                                    .setQueryFlags(
+                                                        android.content.pm
+                                                            .LauncherApps
+                                                            .ShortcutQuery
+                                                            .FLAG_MATCH_DYNAMIC or
+                                                        android.content.pm
+                                                            .LauncherApps
+                                                            .ShortcutQuery
+                                                            .FLAG_MATCH_MANIFEST or
+                                                        android.content.pm
+                                                            .LauncherApps
+                                                            .ShortcutQuery
+                                                            .FLAG_MATCH_PINNED),
+                                                menu.user)
+                                                ?: emptyList()
+                                        } catch (e: Exception) {
+                                            emptyList() } }
+                                    shortcuts.take(4).forEach { sc ->
+                                        Surface(shape =
+                                            RoundedCornerShape(14.dp),
+                                            color = theme.chipBg
+                                                .copy(alpha = 1f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        menuApp = null
+                                                        if (AppLockGate
+                                                            .isLockedPackage(
+                                                                this@TaskbarOverlayService,
+                                                                sc.`package`))
+                                                            AppLockGate
+                                                                .pendingShortcut = sc
+                                                        else try {
+                                                            getSystemService(
+                                                                android.content.pm
+                                                                    .LauncherApps::class.java)
+                                                                ?.startShortcut(
+                                                                    sc, null, null)
+                                                        } catch (e: Exception) { }
+                                                        updateShown(false)
+                                                    })) {
+                                            Row(verticalAlignment =
+                                                Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .padding(
+                                                        horizontal = 16.dp,
+                                                        vertical = 13.dp)) {
+                                                DuoGlyph("ai",
+                                                    theme.link, 16.dp)
+                                                Spacer(Modifier
+                                                    .width(10.dp))
+                                                Text(sc.shortLabel
+                                                    ?.toString() ?: sc.id,
+                                                    color = theme.onSheet,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1) } }
+                                    }
+                                    // v102 (Barney): shortcuts
+                                    // separated from the other
+                                    // buttons — divider + extra
+                                    // breathing room between the
+                                    // app-shortcut group and the
+                                    // window actions below.
+                                    if (shortcuts.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Box(Modifier.fillMaxWidth()
+                                            .height(1.dp)
+                                            .padding(horizontal = 8.dp)
+                                            .background(theme.border))
+                                        Spacer(Modifier.height(6.dp))
+                                    }
+                                    listOfNotNull("Open", "Split screen",
+                                        if (popupWindowAvailableHere(
+                                                this@TaskbarOverlayService))
+                                            "Pop-up window" else null,
+                                        if (bubbleModeAvailable(
+                                                android.os.Build.MANUFACTURER,
+                                                android.os.Build.VERSION.SDK_INT))
+                                            "App bubble" else null
+                                        ).forEach { label ->
+                                        Surface(shape = RoundedCornerShape(14.dp),
+                                            color = theme.chipBg.copy(alpha = 1f),
+                                            modifier = Modifier.fillMaxWidth()
+                                                .combinedClickable(
+                                                onClick = {
+                                                    menuApp = null
+                                                    // v80: launch
+                                                    // BEFORE hiding
+                                                    // the taskbar so
+                                                    // the current
+                                                    // app stays the
+                                                    // foreground task
+                                                    // split pairs with.
+                                                    when (label) {
+                                                        "Open" -> {
+                                                            launchApp(this@TaskbarOverlayService, menu, shownRoot, menuIconBounds)
+                                                            updateShown(false) }
+                                                        "Split screen" -> {
+                                                            if (!launchAppSplit(this@TaskbarOverlayService, menu, fromTaskbar = true))
+                                                                Toast.makeText(this@TaskbarOverlayService,
+                                                                    tr("Split screen is not available right now"),
+                                                                    Toast.LENGTH_SHORT).show()
+                                                            updateShown(false) }
+                                                        "Pop-up window" -> {
+                                                            launchAppPopup(this@TaskbarOverlayService, menu)
+                                                            updateShown(false) }
+                                                        else -> Toast.makeText(this@TaskbarOverlayService,
+                                                            tr("Android only allows bubbles for notifications, not other apps"),
+                                                            Toast.LENGTH_LONG).show()
+                                                    }
+                                                })) {
+                                            Text(tr(label), color = theme.onSheet,
+                                                fontSize = 15.sp,
+                                                modifier = Modifier.padding(
+                                                    horizontal = 16.dp, vertical = 13.dp))
+                                        }
+                                    }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val params = if (shownWindow)
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0; y = 0
+            }
+        else WindowManager.LayoutParams(
+            dp(1), dp(1),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 0
+        }
+        // v79 ROOT CAUSE (Barney: bottom handle should
+        // be at the screen very edge, not above the
+        // gesture bar): LayoutParams.fitInsetsTypes
+        // defaults to systemBars, so the window was
+        // inset above the navigation/gesture bar and
+        // the handle floated over app content. Zero =
+        // window reaches the physical edge, like the
+        // edge-to-edge launcher — which also puts the
+        // shown taskbar dock on its exact launcher
+        // pixels instead of one nav-bar higher.
+        if (Build.VERSION.SDK_INT >= 30)
+            params.fitInsetsTypes = 0
+        if (shownWindow) shownRoot = view else triggerRoot = view
+        try { wm.addView(view, params) } catch (e: Exception) { }
+        if (!shownWindow) layoutWindow()
+    }
+
+    companion object {
+        fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            try {
+                context.startForegroundService(Intent(context,
+                    TaskbarOverlayService::class.java))
+            } catch (e: Exception) { }
+        }
+        fun stop(context: Context) {
+            try { context.stopService(Intent(context,
+                TaskbarOverlayService::class.java)) }
+            catch (e: Exception) { }
+        }
+    }
+}
+
+/** v77 (Barney): first-time taskbar showcase with
+ *  visual overlay indicators — a phone mock with the
+ *  actual trigger zone highlighted on the dock's
+ *  side, not just a text pop-up. */
+@Composable
+fun TaskbarShowcaseDialog(dockPosition: String,
+                          onDismiss: () -> Unit) {
+    val theme = LocalDuoTheme.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = theme.sheetSolid,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(tr("Taskbar is on"),
+            color = theme.onSheet,
+            fontWeight = androidx.compose.ui.text.font
+                .FontWeight.SemiBold) },
+        text = {
+            Column(horizontalAlignment =
+                    Alignment.CenterHorizontally) {
+                // Phone mock with trigger highlighted.
+                Box(Modifier.width(150.dp).height(240.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(theme.chipBg)
+                    .border(2.dp, theme.border,
+                        RoundedCornerShape(22.dp))) {
+                    // Dock mock.
+                    when (dockPosition) {
+                        "left", "right" -> Box(Modifier
+                            .align(if (dockPosition == "left")
+                                Alignment.CenterStart
+                                else Alignment.CenterEnd)
+                            .padding(horizontal = 6.dp)
+                            .width(26.dp).height(130.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(theme.dockBg)
+                            .border(1.dp, theme.border,
+                                RoundedCornerShape(13.dp)))
+                        else -> Box(Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 22.dp)
+                            .width(104.dp).height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(theme.dockBg)
+                            .border(1.dp, theme.border,
+                                RoundedCornerShape(15.dp)))
+                    }
+                    // Trigger indicator: glowing strip in
+                    // the system nav/gesture area.
+                    when (dockPosition) {
+                        "left" -> Box(Modifier
+                            .align(Alignment.CenterStart)
+                            .width(7.dp).height(74.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(theme.accent))
+                        "right" -> Box(Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(7.dp).height(74.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(theme.accent))
+                        else -> Box(Modifier
+                            .align(Alignment.BottomCenter)
+                            .width(74.dp).height(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(theme.accent))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                val showcaseCtx =
+                    androidx.compose.ui.platform.LocalContext.current
+                Text(tr(when {
+                    dockPosition != "bottom" -> "Tap or swipe here"
+                    gestureNavigation(showcaseCtx) -> "Tap here"
+                    else -> "Swipe up here" }),
+                    color = theme.accent,
+                    fontWeight = androidx.compose.ui.text
+                        .font.FontWeight.Bold, fontSize = 15.sp)
+                Text(tr(when {
+                    dockPosition != "bottom" ->
+                        "The small handle at the edge summons your dock and search buttons over another app. Tap it or swipe it inward."
+                    gestureNavigation(showcaseCtx) ->
+                        "The small handle at the bottom edge summons your dock and search buttons over another app. Tap it — swiping up stays your system home gesture."
+                    else ->
+                        "The small handle just above your navigation buttons summons your dock and search buttons over another app. Swipe up from it." }),
+                    color = theme.onSheet.copy(alpha = .82f),
+                    fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+                Text(tr("Swipe it back toward the edge to hide it."),
+                    color = theme.onSheet.copy(alpha = .82f),
+                    fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50)) {
+                Text(tr("Got it")) } })
+}

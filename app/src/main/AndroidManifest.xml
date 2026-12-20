@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Launcher/device-search core function: list + launch installed apps (Play QUERY_ALL_PACKAGES declaration: launcher). -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- v93: long-press Uninstall. ACTION_DELETE is
+         silently refused without this (Barney: uninstall
+         did nothing); Play declaration: launcher app
+         management, system confirmation always shown. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- v16 launcher haptics (normal permission, no prompt) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- v15 in-app Google voice search (SpeechRecognizer) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Embedded Google Discover page (WebView) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v11 clock weather (coarse only, Open-Meteo) + next calendar event -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- v26 Boo(k) Search everywhere: contacts + MediaStore files
+         (optional, prompted in wizard/settings/search). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- v11 wallpaper chooser -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Special access (user grants in Settings > Special app access > Usage access):
+         lets the dock show genuinely recent apps. Without it, recents fall back to
+         apps launched from within Boo(k), tracked locally. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- v12 Live Capsule overlay over other apps (user-enabled in wizard/Settings; Play overlay declaration: user-facing capsule, see PLAY_COMPLIANCE.md) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+        <!-- v54 third-party icon packs: standard theme discovery
+             intents only (ADW/GO/Nova). QUERY_ALL_PACKAGES above is
+             already declared for the launcher core function; these
+             keep pack discovery working if that ever narrows. -->
+        <intent><action android:name="org.adw.launcher.THEMES"/><category android:name="org.adw.launcher.theme"/></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme"/></intent>
+        <intent><action android:name="com.novalauncher.THEME"/></intent>
+        <!-- v70 AI assistant detection: voice-interaction
+             services + assist handlers actually installed. -->
+        <intent><action android:name="android.service.voice.VoiceInteractionService"/></intent>
+        <intent><action android:name="android.intent.action.ASSIST"/></intent>
+    </queries>
+    <application
+        android:name=".BookApplication"
+        android:label="Boo(k) Launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.Book"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:usesCleartextTraffic="false"
+        android:resizeableActivity="true"
+        android:supportsPictureInPicture="false"
+        android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true">
+        <!-- v82: declare Samsung multi-window support so One UI
+             treats Boo(k) tasks as split-capable (legacy Samsung
+             multiwindow declaration, harmless elsewhere). -->
+        <uses-library android:name="com.sec.android.app.multiwindow"
+            android:required="false" />
+        <meta-data android:name="com.sec.android.support.multiwindow"
+            android:value="true" />
+        <!-- HOME activity: this is what One UI / RoleManager ROLE_HOME looks for.
+             Kept separate from the LAUNCHER alias below: some OEM home-app pickers
+             (incl. Samsung One UI) fail to list apps whose single activity combines
+             HOME+LAUNCHER, and a missing application icon can also hide an app from
+             the picker. Both are fixed in v2. -->
+        <activity
+            android:name=".MainActivity"
+            android:label="Boo(k) Launcher"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:clearTaskOnLaunch="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density">
+            <intent-filter android:priority="1">
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <!-- v14 share-to-teach an interest (see Interests screen). -->
+            <intent-filter android:label="Teach Boo(k) an interest">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
+        <!-- App-drawer / sideload entry point so Boo(k) also appears as a normal app. -->
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:targetActivity=".MainActivity"
+            android:label="Boo(k) Launcher"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
+        </activity-alias>
+        <!-- v12: system-wide device search entry point for Good Lock /
+             One Hand Operation+ and other shortcut launchers. Appears as
+             its own app entry, "Boo(k) Search". -->
+                <activity
+            android:name=".LibraryOverlayActivity"
+            android:label="Boo(k) Library"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.walhsys.foldduo.library"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+<activity
+            android:name=".SearchActivity"
+            android:label="Boo(k) Search"
+            android:icon="@drawable/ic_shortcut_search"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.walhsys.foldduo.search"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.walhsys.foldduo.action.SEARCH"/>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
+        </activity>
+        <!-- v15: Settings as its own task in Recents (own taskAffinity,
+             excludeFromRecents=false), easy home <-> settings switching.
+             Changes apply live via the shared PrefsStore instance. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:label="Boo(k) Settings"
+            android:icon="@drawable/ic_settings"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.walhsys.foldduo.settings"
+            android:excludeFromRecents="false"
+            android:autoRemoveFromRecents="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="com.walhsys.foldduo.action.SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- v32.1 safe mode: separate plain-Views activity, opaque,
+             no Compose/Prefs (see SafeActivity.kt). -->
+        <activity
+            android:name=".SafeActivity"
+            android:label="Boo(k) safe mode"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.BookSafe" />
+        <service android:name=".IslandNotificationService" android:label="Boo(k) Live Capsule" android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <service android:name=".IslandOverlayService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live Capsule notification capsule overlay, user-enabled" />
+        </service>
+        <service android:name=".TaskbarOverlayService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Optional taskbar overlay with dock and recent apps, user-enabled" />
+        </service>
+        <service android:name=".GestureAccessibilityService" android:label="Boo(k) gestures" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config"/>
+        </service>
+        <!-- v81: transparent trampoline for taskbar split
+             screen. LAUNCH_ADJACENT needs a foreground
+             activity window to split with; the overlay
+             service has none. -->
+        <activity
+            android:name=".SplitTrampolineActivity"
+            android:exported="false"
+            android:taskAffinity="com.walhsys.foldduo.split"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density" />
+    </application>
+</manifest>

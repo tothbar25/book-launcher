@@ -852,3 +852,10 @@ to v107 (verified before delivery).
   over v125, cert identical (verified before delivery).
   Play blockers unchanged (account-only, see
   docs/play/PLAY_RELEASE.md).
+
+- v127 (0.127.0/133): dock background compact cap +
+  capsule retract container rework. No new
+  permission/endpoint/SDK/data/strings. Direct update
+  over v126, cert identical (verified before delivery).
+  Play blockers unchanged (account-only, see
+  docs/play/PLAY_RELEASE.md).

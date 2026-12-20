@@ -1988,19 +1988,32 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     // Border + frosted wash
                                     // (below) match home DockBar.
                                     shadowElevation = 0.dp,
-                                    // v126: exact intrinsic
-                                    // size, required — the
-                                    // full-height Library
-                                    // rail window must not
-                                    // stretch the dock pill
-                                    // (see taskbarDockExtentDp).
+                                    // v127: wrap content
+                                    // exactly like home
+                                    // DockBar (v126's
+                                    // requiredSize theory
+                                    // was wrong — pill was
+                                    // identical on home;
+                                    // compact icon cap in
+                                    // dockIconSizeDp is
+                                    // the fix, shared).
                                     modifier = Modifier
-                                        .requiredSize(dockW.dp,
-                                            dockH.dp)
+                                        .wrapContentSize()
                                         .onGloballyPositioned { c ->
                                             val b = c.boundsInWindow()
-                                            if (b != dockBounds)
-                                                dockBounds = b }
+                                            if (b != dockBounds) {
+                                                dockBounds = b
+                                                // Internal only
+                                                // (logcat, never
+                                                // Settings): dock
+                                                // geometry proof.
+                                                android.util.Log.d(
+                                                    "BookDock",
+                                                    "taskbar dock " +
+                                                    "bounds=$b " +
+                                                    "extentDp=" +
+                                                    "$dockW x $dockH")
+                                            } }
                                         .border(
                                         if (prefs.dockFrameless) 0.dp else 1.dp,
                                         if (prefs.dockFrameless)

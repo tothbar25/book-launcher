@@ -1,16 +1,16 @@
-# Boo(k) Launcher — Google Play release pack (v126)
+# Boo(k) Launcher — Google Play release pack (v127)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
 the bottom with exact steps. Prepared 20 Dec 2026 for
-`com.walhsys.foldduo` 0.126.0 (versionCode 132).
+`com.walhsys.foldduo` 0.127.0 (versionCode 133).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v126.aab` (bundleRelease,
+- [x] Signed AAB: `out/book-launcher-v127.aab` (bundleRelease,
   same pinned key as the APK — see signing note below).
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v126.apk`,
-  direct update over v125 (same package/cert, versionCode 132).
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v127.apk`,
+  direct update over v125 (same package/cert, versionCode 133).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: native
   libs ship arm64-v8a + x86_64 (androidx.graphics.path), so
   the 64-bit requirement is met.
@@ -83,7 +83,7 @@ before Aug 2021, so it is not available here.
    Console listing contact details. Only after the URL is live
    should a later build add an in-app link to it.
 4. **Upload the AAB** to a testing track first (Internal testing
-   recommended): `out/book-launcher-v126.aab`. Enrol in Play App
+   recommended): `out/book-launcher-v127.aab`. Enrol in Play App
    Signing and register the pinned key as upload key (above).
 5. **App content declarations**: paste answers from
    `declarations.md` (app visibility/QUERY_ALL_PACKAGES,

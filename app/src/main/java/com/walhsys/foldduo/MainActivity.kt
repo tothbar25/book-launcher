@@ -3815,13 +3815,14 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                 Haptics.islandExpand() }) {
             SideIsland(prefs, islandLeft = islandLeft,
                 onExpandedChange = onExpandedChange,
+                // v127: widthIn must NOT switch on
+                // expanded — switching to the mini
+                // width on retract crushed the morph
+                // instantly (capsuleTransitionWidthDp).
+                // The wide container's empty area
+                // consumes no touches.
                 modifier = Modifier.widthIn(max =
-                    // v105: dock-rail margin (92) + card
-                    // max (340) + slack — the old 380dp
-                    // cap squeezed the dock-clear card.
-                    if (expanded)
-                        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp
-                    else miniContainerDp.dp),
+                    CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
                 // Both layers stay composed through the
                 // transition, so the appearing animation
                 // cannot replay on top of the squash.

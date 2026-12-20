@@ -1820,6 +1820,37 @@ const val CAPSULE_MORPH_FADE_MS = 260
 const val CAPSULE_MORPH_TWEEN_MS = 260
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
 
+/** v127 (Barney: neither v125 nor v126 fixed the
+ *  retract): the REAL root cause was never the
+ *  AnimatedContent spec. CapsulePancakeTransition
+ *  switched its container width expanded(380dp)
+ *  -> mini and imposed a fixed 44dp height the
+ *  instant `expanded` flipped false, and
+ *  LauncherCapsule switched widthIn max the same
+ *  instant — so the morph was crushed into the
+ *  mini box on frame one: expanded card vanished,
+ *  mini pill popped in. The container must NEVER
+ *  shrink ahead of the morph: width stays the
+ *  expanded container while the capsule is shown
+ *  (empty container area consumes no touches —
+ *  only the bubble's own click targets do), and
+ *  height is a MINIMUM (mini/pancake), never a
+ *  fixed cap the expanded card must fit. Only
+ *  the pancake progress interpolates width, from
+ *  the expanded container to the 36dp strip.
+ *  Pure. */
+fun capsuleTransitionWidthDp(pancakeProgress: Float): Float {
+    val p = pancakeProgress.coerceIn(0f, 1f)
+    return CAPSULE_EXPANDED_CONTAINER_WIDTH_DP +
+        (36f - CAPSULE_EXPANDED_CONTAINER_WIDTH_DP) * p
+}
+fun capsuleTransitionMinHeightDp(
+    pancakeProgress: Float,
+    pancakeTapHeightDp: Float): Float {
+    val p = pancakeProgress.coerceIn(0f, 1f)
+    return 44f + (pancakeTapHeightDp - 44f) * p
+}
+
 /** v105 expanded bubbles shell: live bubble on top,
  *  normal bubble below, visually separate rounded
  *  surfaces with a gap, each clearing the dock rail

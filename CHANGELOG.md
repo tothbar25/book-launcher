@@ -5,6 +5,23 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.127.0 (133)
+- Dock background + capsule retract, root rework
+  (Barney: neither v125/v126 fixed). Frame-measured
+  videos: dock pill identical home/taskbar/Library
+  (~440dp, 7 icons at 54dp cap) — v126 taskbar-only
+  requiredSize theory wrong, removed. Vertical icon
+  cap steps down with count (5->52, 7->46; pill
+  443->387dp), shared dockIconSizeDp home+taskbar.
+  Capsule: CapsulePancakeTransition width switched
+  380->mini + fixed 44dp height, LauncherCapsule
+  widthIn switched, all instant on retract, crushing
+  morph. Container now never shrinks ahead of morph
+  (capsuleTransitionWidthDp/MinHeightDp, V127Test);
+  height is minimum only. Internal logcat dock
+  geometry only, no Settings diagnostics. No new
+  strings/permissions.
+
 ## 0.126.0 (132)
 - Taskbar dock stretch beside Library fixed (Barney
   video/screenshot): dock pill stretched to most of

@@ -1179,9 +1179,24 @@ fun dockIconSizeDp(total: Int, maxExtentDp: Int,
                    divider: Boolean,
                    vertical: Boolean = false): Float {
     if (total <= 0) return 54f
+    // v127 (Barney video/screenshot, again after
+    // v126): the side-dock pill background reads
+    // stretched — 7 icons at the old 54dp cap made
+    // a ~440dp pill, most of the inner-portrait
+    // height, icons spaced down a huge background
+    // on home, taskbar and Library alike (measured
+    // frame-by-frame: identical pill in all three,
+    // so v126's taskbar-only requiredSize could
+    // never fix it). The pill height is icon size
+    // x count, so the vertical cap now steps down
+    // as count grows: pill stays compact and the
+    // background hugs the icons. Shared by home
+    // DockBar and taskbar copy (one function), so
+    // both shrink together and stay identical.
+    // Bottom dock caps unchanged (fixed 92dp band).
     val cap = when { total <= 3 -> 62f
-        total <= 5 -> if (vertical) 58f else 64f
-        else -> 54f }
+        total <= 5 -> if (vertical) 52f else 64f
+        else -> if (vertical) 46f else 54f }
     return minOf(cap, dockIconFitDp(total, maxExtentDp,
         divider, vertical).coerceIn(32f,
             if (vertical) 58f else 64f))

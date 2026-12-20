@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 132
+const val CURRENT_VERSION_CODE = 133
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.127.0", 133,
+        "Dock background and capsule retract fixed properly",
+        "\u2022 Sorry \u2014 the previous two fixes missed the real causes. The side dock pill was simply too tall: seven icons at the old size made a background covering most of the screen height, on the home screen, taskbar and Library alike. Side-dock icons now step down as the count grows, so the pill stays compact and its background hugs the icons, identically everywhere.\n\u2022 The Live Capsule retract was being crushed by its own container: the box around it shrank to minimised size the instant retract started, so the expanded card vanished instead of morphing. The container now stays full size through the whole closing morph, so expand and retract are one smooth movement.\n\u2022 No permission or layout change: installs straight over the previous version with everything preserved.",
+        "A dokk háttere és a kapszula visszahúzása rendesen javítva",
+        "\u2022 Elnézést \u2014 az előző két javítás nem a valódi okokat találta el. Az oldalsó dokk pirulája egyszerűen túl magas volt: hét ikon a régi mérettel a képernyő magasságának nagy részét lefedő hátteret adott, a kezdőképernyőn, a tálcán és a Könyvtárban egyaránt. Az oldalsó dokk ikonjai most a darabszámmal együtt csökkennek, így a pirula kompakt marad, és a háttere az ikonokhoz simul, mindenhol azonosan.\n\u2022 Az Élő Kapszula visszahúzását a saját tárolója nyomta össze: a körülötte lévő doboz a visszahúzás pillanatában kicsinyített méretre zsugorodott, így a kinyitott kártya eltűnt ahelyett, hogy átformálódott volna. A tároló most a teljes záró morf alatt teljes méretű marad, így a nyitás és a visszahúzás egyetlen sima mozgás.\n\u2022 Nincs engedély- vagy elrendezésváltozás: egyenesben települ az előző verzió fölé, mindent megőrizve."),
     ChangelogEntry("0.126.0", 132,
         "Taskbar dock no longer stretches beside the Library",
         "\u2022 With the App Library open beside the taskbar, the dock pill stretched to most of the screen height \u2014 icons spaced down a huge background with the search pill detached below \u2014 while the same dock on the home screen and taskbar alone was compact. The full-height Library rail window was leaking its height into the dock surface. The taskbar dock is now locked to the exact size of the home dock, so no window geometry can stretch it again, side or bottom.\n\u2022 The Live Capsule retracts smoothly again: the expanded card was vanishing instantly and the minimised pill popping in with its icons swapped. It now crossfades inside the clipped opening/closing morph, so expand and retract are one smooth movement with no ghosting.\n\u2022 No permission, default or layout change: installs straight over the previous version with everything preserved.",

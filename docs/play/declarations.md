@@ -1,4 +1,4 @@
-# Play Console declarations — exact answers (v126)
+# Play Console declarations — exact answers (v127)
 
 App: Boo(k) Launcher, `com.walhsys.foldduo`. It is a home-screen
 launcher; every sensitive access below is optional, explained in

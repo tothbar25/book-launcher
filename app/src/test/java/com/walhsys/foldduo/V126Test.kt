@@ -3,9 +3,9 @@ import org.junit.Test
 import org.junit.Assert.*
 class V126Test {
  @Test fun versionAndChangelog() {
-  assertEquals(132, CURRENT_VERSION_CODE)
-  assertEquals(132, changelogEntries.first().code)
-  assertEquals("0.126.0", changelogEntries.first().version)
+  // Historical (v127 superseded): entry retained.
+  assertTrue(changelogEntries.any {
+   it.code == 132 && it.version == "0.126.0" })
  }
  // Barney video/screenshot: Library open beside the
  // taskbar stretched the side dock pill to most of

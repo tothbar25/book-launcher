@@ -675,6 +675,28 @@ fun currentIconShape(): androidx.compose.ui.graphics.Shape =
 fun iconGlyphInsetFraction(shapeId: String): Float =
     if (shapeId == "squircle") 0f else 0.07f
 
+/** v115 (Barney: Work square in dock/Library, correct
+ *  squircle in search): the icon BITMAP itself must be
+ *  clipped to the chosen shape on every surface, not
+ *  just the tile behind it. Legacy full-bleed square
+ *  artwork (Work) showed square corners inside the
+ *  squircle tile wherever the Image was unclipped,
+ *  while search clipped the Image and looked right.
+ *  Squircle keeps its settled 86% glyph size inside
+ *  the tile; other shapes fill the tile. Pure. */
+fun iconImageSizeFraction(shapeId: String): Float =
+    if (shapeId == "squircle") 0.86f else 1f
+
+/** v115: one widget frame for native widgets, the
+ *  built-in Suggested widget and the loading card:
+ *  same corner radius and same hairline border, so
+ *  Suggested no longer carries a border the Weekend
+ *  (native) widget lacks. Pure spec for tests. */
+const val WIDGET_FRAME_RADIUS_DP = 22f
+const val WIDGET_FRAME_BORDER_DP = 1f
+fun widgetFrameRadiusDp(scale: Float): Float =
+    WIDGET_FRAME_RADIUS_DP * scale.coerceAtLeast(0.1f)
+
 /** Dominant opaque colour from a bitmap's border ring,
  *  for legacy-icon shape fill. Null when fully
  *  transparent. */

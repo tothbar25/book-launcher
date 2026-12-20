@@ -5,6 +5,28 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.115.0 (121)
+- Icon masking unified (Barney: Work square in
+  dock/Library, correct squircle in search): the
+  icon bitmap itself is now clipped to the chosen
+  shape in AppIcon (dock/taskbar/home/Library
+  category/search via the shared renderer),
+  folder mini icons, Library large tile cells,
+  app picker, assistant picker, icon-pack list
+  and minimised capsule — search already clipped
+  and was the reference. Legacy full-bleed square
+  artwork showed square corners inside the
+  squircle tile wherever the Image was unclipped.
+  Squircle glyph size settled 86% unchanged
+  (iconImageSizeFraction).
+- Widget border unified (Barney: Suggested had a
+  border, Weekend native widget none): one shared
+  frame on the WidgetView outer box — 22dp radius
+  (widgetFrameRadiusDp) + 1dp theme.border hairline
+  for native, Suggested and loading widgets;
+  Suggested's own surface border removed. Resize/
+  edit accent outlines unchanged.
+
 ## 0.114.0 (120)
 - Barney 0/2 in v113 (expanded capsule still
   110px low, Library sheet still not under nav):

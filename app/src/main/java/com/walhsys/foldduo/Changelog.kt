@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 120
+const val CURRENT_VERSION_CODE = 121
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.115.0", 121,
+        "One icon mask everywhere, one widget frame",
+        "\u2022 App icons are now clipped to the chosen icon shape on every surface \u2014 dock, taskbar, home pages, folders, App Library tiles, pickers and the capsule \u2014 exactly as search already did. Legacy square artwork (like Work) no longer shows square corners inside the squircle tile.\n\u2022 Every widget now shares one frame: the same corner radius and the same hairline border for native widgets, the built-in Suggested widget and the loading card, instead of Suggested carrying a border other widgets lacked.",
+        "Egy ikonmaszk mindenhol, egy widgetkeret",
+        "\u2022 Az alkalmazásikonok most minden felületen a választott ikonformára vannak vágva \u2014 dokk, tálca, kezdőoldalak, mappák, Alkalmazáskönyvtár-csempék, választók és a kapszula \u2014 pontosan úgy, ahogy a keresés már tette. A régi négyzetes grafika (mint a Work) többé nem mutat négyzetes sarkokat a squircle csempében.\n\u2022 Minden widget most egy keretet oszt meg: ugyanaz a saroksugár és ugyanaz a vékony szegély a natív widgeteknek, a beépített Suggested widgetnek és a betöltő kártyának, ahelyett hogy a Suggested olyan szegélyt viselne, ami a többi widgetről hiányzott."),
     ChangelogEntry("0.114.0", 120,
         "Explicit full-display capsule/Library windows, diagnostics",
         "\u2022 The expanded capsule and taskbar Library windows are now sized explicitly to the full physical display with full-screen window flags, instead of MATCH_PARENT, whose inset frame sat the capsule one status bar low and stopped the Library sheet above the navigation bar.\n\u2022 Settings \u203a About & access \u203a Version now shows overlay diagnostics (window geometry only, on-device) so placement can be checked from a screenshot.",

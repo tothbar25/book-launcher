@@ -4160,7 +4160,7 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                         .heightIn(min = 26.dp).padding(horizontal = 2.dp)) {
                     if (ev.icon != null) Image(ev.icon, ev.appLabel,
                         Modifier.size(22.dp)
-                            .clip(RoundedCornerShape(7.dp)))
+                            .clip(currentIconShape()))
                     else Box(Modifier.size(22.dp).clip(CircleShape)
                         .background(theme.onIsland.copy(alpha = .18f)),
                         contentAlignment = Alignment.Center) {
@@ -4950,8 +4950,13 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                 val shownIcon = displayIconOf(app)
                 if (shownIcon != null) Image(shownIcon, contentDescription = app.label,
                     Modifier.size((iconSize *
-                        if (LocalIconShape.current == "squircle")
-                            0.86f else 1f).dp))
+                        iconImageSizeFraction(
+                            LocalIconShape.current)).dp)
+                        // v115: clip the bitmap itself,
+                        // like search — legacy square
+                        // artwork (Work) must not show
+                        // square corners in the tile.
+                        .clip(currentIconShape()))
                 else Text(app.label.take(1), color = theme.homeText, fontSize = (iconSize * 0.4f).sp, fontWeight = FontWeight.Bold)
             }
             if (editMode && onRemove != null) RemoveBadge(onRemove)
@@ -5074,7 +5079,8 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                                 if (miniIcon != null) Image(miniIcon, app.label,
                                     Modifier.fillMaxSize().padding(
                                         if (LocalIconShape.current ==
-                                            "squircle") 1.dp else 0.dp))
+                                            "squircle") 1.dp else 0.dp)
+                                        .clip(currentIconShape()))
                                 else Text(app.label.take(1), color = theme.homeText,
                                     fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
@@ -5101,7 +5107,8 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                                     if (miniIcon != null) Image(miniIcon, app.label,
                                         Modifier.fillMaxSize().padding(
                                         if (LocalIconShape.current ==
-                                            "squircle") 1.dp else 0.dp))
+                                            "squircle") 1.dp else 0.dp)
+                                        .clip(currentIconShape()))
                                     else Text(app.label.take(1), color = theme.homeText,
                                         fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -7972,11 +7979,13 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
     val showHeader = nativeRows >= 2
     val shownRows = if (shown.isEmpty()) 1
         else (shown.size + cols - 1) / cols
-    Surface(shape = RoundedCornerShape(22.dp),
+    // v115: no border of its own — the shared widget
+    // frame (WidgetView outer box) draws the same
+    // hairline native widgets get.
+    Surface(shape = RoundedCornerShape(
+            WIDGET_FRAME_RADIUS_DP.dp),
         color = theme.sheet.copy(alpha = .55f),
-        modifier = Modifier.fillMaxSize()
-            .border(1.dp, theme.border,
-                RoundedCornerShape(22.dp))) {
+        modifier = Modifier.fillMaxSize()) {
         // v105 (Barney screenshot, outer portrait 4x2:
         // bottom-row labels cut off by the widget edge):
         // icon was a fixed 40dp x scaleFactor and the
@@ -8453,9 +8462,22 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             // v102 (Barney supersedes the v101 option):
             // every widget is forced into the squircle
             // outline, no Corners option.
-            .clip(RoundedCornerShape((22 * scale).dp))
+            .clip(RoundedCornerShape(
+                widgetFrameRadiusDp(scale).dp))
+            // v115 (Barney: Suggested border, Weekend
+            // none): ONE frame border for every widget
+            // — native, Suggested, loading — drawn on
+            // the shared outer box; Suggested's own
+            // surface border removed below. Resize
+            // mode keeps its stronger accent outline.
             .then(if (resizeMode) Modifier.border(2.dp, LocalDuoTheme.current.accent,
-                RoundedCornerShape((22 * scale).dp)) else Modifier)
+                RoundedCornerShape(
+                    widgetFrameRadiusDp(scale).dp))
+                else Modifier.border(
+                    WIDGET_FRAME_BORDER_DP.dp,
+                    LocalDuoTheme.current.border,
+                    RoundedCornerShape(
+                        widgetFrameRadiusDp(scale).dp)))
             .pointerInput(placed.widgetId, resizeMode, editMode, info != null) {
                 // v104 (Barney video: Suggested drag
                 // opened the edit panel instead of
@@ -8584,7 +8606,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         // interop content). Radius matches
                         // the page-edit outline.
                         run {
-                            val rPx = 22f * scale *
+                            val rPx = widgetFrameRadiusDp(scale) *
                                 view.resources.displayMetrics.density
                             view.outlineProvider = object :
                                 android.view.ViewOutlineProvider() {
@@ -8664,7 +8686,8 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             if (editMode && !resizeMode) Box(
                 Modifier.fillMaxSize()
                     .border(2.dp, theme.accent.copy(alpha = .85f),
-                        RoundedCornerShape((22 * scale).dp))
+                        RoundedCornerShape(
+                            widgetFrameRadiusDp(scale).dp))
                     .semantics { contentDescription =
                         tr("Edit or move widget") }
                     .pointerInput(placed.widgetId, "editTap",
@@ -9670,8 +9693,8 @@ fun AppPickerDialog(title: String, subtitle: String, apps: List<AppEntry>,
                             val rowIcon = app.displayIcon(
                                 LocalIconScope.current, "library")
                             if (rowIcon != null) Image(rowIcon, app.label,
-                                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
-                            else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                                Modifier.size(42.dp).clip(currentIconShape()))
+                            else Box(Modifier.size(42.dp).clip(currentIconShape())
                                 .background(theme.iconBg), contentAlignment = Alignment.Center) {
                                 if (app.packageName == "folder")
                                     DuoGlyph("folder", theme.onSheet, 22.dp)
@@ -10175,7 +10198,8 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                                                 Modifier.fillMaxSize().padding(
                                                     if (LocalIconShape.current ==
                                                         "squircle") 5.dp
-                                                    else 0.dp))
+                                                    else 0.dp)
+                                                    .clip(currentIconShape()))
                                             else Text(app.label.take(1), color = LocalDuoTheme.current.homeText,
                                                 fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                             }
@@ -13814,9 +13838,9 @@ fun AiAssistantSettings(prefs: Prefs) {
                     catch (e: Exception) { null } } }
                 if (icon != null) Image(icon, label,
                     Modifier.size(40.dp)
-                        .clip(RoundedCornerShape(10.dp)))
+                        .clip(currentIconShape()))
                 else Box(Modifier.size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(currentIconShape())
                     .background(theme.accent.copy(alpha = .2f)),
                     contentAlignment = Alignment.Center) {
                     DuoGlyph("ai", theme.accent, 22.dp) }

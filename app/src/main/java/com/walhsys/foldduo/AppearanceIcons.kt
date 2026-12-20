@@ -123,9 +123,9 @@ fun IconStyleSettings(prefs: Prefs) {
                         .padding(horizontal = 12.dp, vertical = 10.dp)) {
                     if (pack.icon != null) Image(pack.icon, pack.label,
                         Modifier.size(36.dp)
-                            .clip(RoundedCornerShape(10.dp)))
+                            .clip(currentIconShape()))
                     else Box(Modifier.size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(currentIconShape())
                         .background(theme.iconBg),
                         contentAlignment = Alignment.Center) {
                         Text(pack.label.take(1), color = theme.onSheet,

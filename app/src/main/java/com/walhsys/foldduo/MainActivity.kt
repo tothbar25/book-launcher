@@ -2306,13 +2306,13 @@ class Prefs(context: Context) {
 enum class HandlePaletteKind { Theme, ForcedLight, ForcedDark }
 fun handlePaletteKind(systemDark: Boolean,
                       themeIsLight: Boolean): HandlePaletteKind =
-    when {
-        systemDark && themeIsLight ->
-            HandlePaletteKind.ForcedDark
-        !systemDark && !themeIsLight ->
-            HandlePaletteKind.ForcedLight
-        else -> HandlePaletteKind.Theme
-    }
+    // v118 (light scheme on dark wallpaper/system:
+    // handle rendered dark, mismatching white
+    // tiles): handle follows the Boo(k) scheme,
+    // not the system — light scheme, light handle
+    // with dark glyph, readable on dark surfaces;
+    // dark scheme unchanged.
+    HandlePaletteKind.Theme
 fun handleFillColor(theme: DuoTheme,
                     systemDark: Boolean): Color =
     when (handlePaletteKind(systemDark, theme.isLight)) {
@@ -2392,6 +2392,20 @@ data class DuoTheme(
  *  Reset dock). Nested cards get a distinct surface:
  *  chipBg lifted toward the text colour, readable in
  *  light and dark themes alike. */
+/** v118: Library label colour follows the sheet
+ *  surface luminance. Light scheme: labels sit
+ *  on the sheet backdrop (see AppLibraryPage),
+ *  so onSheet; dark schemes keep homeText over
+ *  the wallpaper exactly as before. */
+val DuoTheme.libraryLabelColor: Color
+    get() = if (labelDarkOnSurfaceLuminance(
+            sheetSolid.luminance())) onSheet
+        else homeText
+val DuoTheme.libraryDimColor: Color
+    get() = if (labelDarkOnSurfaceLuminance(
+            sheetSolid.luminance()))
+        onSheet.copy(alpha = .66f) else homeDim
+
 val DuoTheme.nestedCardBg: Color
     get() = onSheet.copy(alpha = .09f)
         .compositeOver(chipBg)
@@ -4989,9 +5003,11 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
             // v70: labels inside Library/search tiles sit on
             // element surfaces, not the wallpaper — tileText
             // keeps contrast whatever the tint does.
-            Text(app.label, color = if (
-                    LocalIconSurface.current == "home")
-                    theme.homeText else theme.tileText,
+            Text(app.label, color = when (
+                    LocalIconSurface.current) {
+                    "home" -> theme.homeText
+                    "library" -> theme.libraryLabelColor
+                    else -> theme.tileText },
                 fontSize = fs.sp,
                 lineHeight = (fs * 1.28f).sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -5129,9 +5145,11 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
         }
         if (showLabel) {
             val fs = labelSp ?: iconSize * 0.20f
-            Text(tr(folder.name), color = if (
-                    LocalIconSurface.current == "home")
-                    theme.homeText else theme.tileText,
+            Text(tr(folder.name), color = when (
+                    LocalIconSurface.current) {
+                    "home" -> theme.homeText
+                    "library" -> theme.libraryLabelColor
+                    else -> theme.tileText },
                 fontSize = fs.sp,
                 lineHeight = (fs * 1.28f).sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -8469,20 +8487,16 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             // outline, no Corners option.
             .clip(RoundedCornerShape(
                 frameRadiusDp.dp))
-            // v115 (Barney: Suggested border, Weekend
-            // none): ONE frame border for every widget
-            // — native, Suggested, loading — drawn on
-            // the shared outer box; Suggested's own
-            // surface border removed below. Resize
-            // mode keeps its stronger accent outline.
+            // v118 (David: weather widget originally
+            // frameless, v115 hairline circled): no
+            // border on native/Suggested/loading at
+            // rest — Suggested keeps only its own
+            // surface. Resize/edit accent outlines
+            // remain.
             .then(if (resizeMode) Modifier.border(2.dp, LocalDuoTheme.current.accent,
                 RoundedCornerShape(
                     frameRadiusDp.dp))
-                else Modifier.border(
-                    WIDGET_FRAME_BORDER_DP.dp,
-                    LocalDuoTheme.current.border,
-                    RoundedCornerShape(
-                        frameRadiusDp.dp)))
+                else Modifier)
             .pointerInput(placed.widgetId, resizeMode, editMode, info != null) {
                 // v104 (Barney video: Suggested drag
                 // opened the edit panel instead of
@@ -8915,9 +8929,10 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             rawTc, cellWidthDp)
                         val tr = densityScaledSpan(
                             rawTr, cellHeightDp)
+                        // v118: nearest, not ceil.
                         fun cells(dp: Int, cellDp: Float, fallback: Int) =
-                            if (dp > 0) kotlin.math.ceil(dp / cellDp)
-                                .toInt().coerceAtLeast(1) else fallback
+                            if (dp > 0) widgetCellsForDp(dp, cellDp)
+                            else fallback
                         widgetSizeOptions(
                             targetCols = tc, targetRows = tr,
                             // v72: provider's declared minimum
@@ -10305,7 +10320,7 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
             }
             Text(if (custom != null) category else tr(category),
                 color = custom?.let { customCategoryColourOrNull(it) }
-                    ?: LocalDuoTheme.current.homeText,
+                    ?: LocalDuoTheme.current.libraryLabelColor,
                 fontSize = 15.sp,
                 lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -10519,7 +10534,7 @@ fun HiddenCategoryTile(count: Int, onOpen: () -> Unit) {
                 }
             }
         }
-        Text(tr("Hidden apps"), color = theme.homeText, fontSize = 15.sp,
+        Text(tr("Hidden apps"), color = theme.libraryLabelColor, fontSize = 15.sp,
             lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -10610,7 +10625,18 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
     // (registered last, so it wins over the root handler).
     BackHandler(enabled = libraryEdit && !searchExpanded &&
         openCategory == null) { libraryEdit = false }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val libTheme = LocalDuoTheme.current
+    BoxWithConstraints(Modifier.fillMaxSize()
+        // v118 (light scheme, dark wallpaper):
+        // real sheet backdrop so dark labels/white
+        // tiles sit on the sheet surface, not the
+        // wallpaper. Dark schemes: alpha 0, the
+        // home-matching wallpaper look unchanged.
+        .background(Brush.verticalGradient(listOf(
+            libTheme.sheetSolid.copy(alpha =
+                librarySheetBackdropAlpha(libTheme.isLight)),
+            libTheme.sheetSolid.copy(alpha =
+                librarySheetBackdropAlpha(libTheme.isLight)))))) {
         // v5: outer screen (2 columns, ~160dp tiles) is "perfect" per
         // Barnabas, so keep that tile size everywhere: columns from width /
         // target tile width. Inner portrait ~4, inner landscape ~5-6.
@@ -10727,7 +10753,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                 modifier = Modifier.padding(bottom = 12.dp)
                     .height(38.dp)) {
                 Text(tr(openCategory ?: "App Library"),
-                    color = LocalDuoTheme.current.homeText,
+                    color = LocalDuoTheme.current.libraryLabelColor,
                     fontSize = if (onClose != null) 18.sp else 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -10782,7 +10808,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
             if (libraryEdit && q.isEmpty() && openCategory == null)
                 Text(tr("Long-press and drag to reorder") + " · " +
                     tr("Long-press an app and choose Move to category."),
-                    color = LocalDuoTheme.current.homeDim,
+                    color = LocalDuoTheme.current.libraryDimColor,
                     fontSize = 12.sp, maxLines = 2,
                     modifier = Modifier.padding(bottom = 8.dp))
             if (q.isEmpty() && sortMenuOpen && !libraryEdit) {
@@ -10798,7 +10824,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     modifier = Modifier.padding(bottom = 6.dp)
                         .horizontalScrollEdgeFade(appsSortScroll)
                         .horizontalScroll(appsSortScroll)) {
-                    Text(tr("Apps"), color = LocalDuoTheme.current.homeDim,
+                    Text(tr("Apps"), color = LocalDuoTheme.current.libraryDimColor,
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.width(64.dp))
                     listOf("alpha" to "A–Z", "recent" to "Recent",
@@ -10815,7 +10841,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     modifier = Modifier.padding(bottom = 10.dp)
                         .horizontalScrollEdgeFade(catsSortScroll)
                         .horizontalScroll(catsSortScroll)) {
-                    Text(tr("Categories"), color = LocalDuoTheme.current.homeDim,
+                    Text(tr("Categories"), color = LocalDuoTheme.current.libraryDimColor,
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, softWrap = false,
                         modifier = Modifier.width(76.dp))
@@ -10835,11 +10861,11 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                         searchApps(apps, query, usage = launchCounts) }
                     if (results.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center) {
-                        Text(tr("No apps match") + " \u201c${query.trim()}\u201d.", color = LocalDuoTheme.current.homeDim,
+                        Text(tr("No apps match") + " \u201c${query.trim()}\u201d.", color = LocalDuoTheme.current.libraryDimColor,
                             fontSize = 14.sp)
                     } else Column(Modifier.weight(1f)) {
                         Text("${results.size} " + tr(if (results.size == 1) "result" else "results"),
-                            color = LocalDuoTheme.current.homeDim, fontSize = 13.sp,
+                            color = LocalDuoTheme.current.libraryDimColor, fontSize = 13.sp,
                             modifier = Modifier.padding(bottom = 4.dp))
                         AppGrid(results, columns = gridColumns, showLabels = true,
                             onLongPress = onLongPress, modifier = Modifier.weight(1f),
@@ -10875,17 +10901,17 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             }) {
                             TextButton(onClick = { openCategory = null }) {
                                 Text(tr("\u2039 All categories"),
-                                    color = LocalDuoTheme.current.homeText) }
+                                    color = LocalDuoTheme.current.libraryLabelColor) }
                             if (cat != "Suggested" &&
                                 grouped[cat].isNullOrEmpty()) {
                                 Text(tr("No apps here yet."),
-                                    color = LocalDuoTheme.current.homeText,
+                                    color = LocalDuoTheme.current.libraryLabelColor,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(
                                         start = 16.dp, top = 8.dp))
                                 Text(tr("Long-press an app and choose Move to category."),
-                                    color = LocalDuoTheme.current.homeDim,
+                                    color = LocalDuoTheme.current.libraryDimColor,
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(
                                         start = 16.dp, top = 4.dp,
@@ -12979,12 +13005,9 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     // No summon setting to get wrong;
                     // just say what happens here.
                     Text(tr(if (effectiveDockPosition(context,
-                        prefs.dockPosition) == "bottom") {
-                        if (gestureNavigation(context))
-                            "Bottom taskbar: tap the handle to open it. Your phone uses gesture navigation, so swiping up stays the system home gesture."
-                        else
-                            "Bottom taskbar: swipe up from the handle just above your navigation buttons to open it. Your phone uses button navigation."
-                    } else
+                        prefs.dockPosition) == "bottom")
+                            "Bottom taskbar: tap the handle above the navigation bar or swipe up from it to open it. Swiping up from the very edge stays the system home gesture."
+                    else
                         "Side taskbar: tap the handle or swipe it inwards to open it."),
                         color = theme.onSheet.copy(alpha = .68f),
                         fontSize = 12.sp,

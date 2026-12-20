@@ -242,11 +242,11 @@ class V103Test {
 
     // --- Widget span density ---
     @Test fun spanScalesWithDensity() {
-        // 4-wide at 70dp cells = 280dp; at 35dp
-        // cells (8-col grid) needs 8 slots.
+        // v118: 4 cells = 250dp physical (70n-30),
+        // nearest span: 35dp cells -> 7, 45 -> 6.
         assertEquals(4, densityScaledSpan(4, 70f))
-        assertEquals(8, densityScaledSpan(4, 35f))
-        assertEquals(7, densityScaledSpan(4, 45f))
+        assertEquals(7, densityScaledSpan(4, 35f))
+        assertEquals(6, densityScaledSpan(4, 45f))
         val sug = suggestedSizeOptions(8, 8)
         assertTrue(sug.any { it.first == 8 })
         assertTrue(sug.all { it.first <= 8 &&
@@ -298,16 +298,13 @@ class V103Test {
 
     // --- Handle scheme ---
     @Test fun handlePaletteFollowsSystem() {
-        // Agreeing scheme: theme colours untouched
-        // (dark exactly as before).
-        assertEquals(HandlePaletteKind.Theme,
-            handlePaletteKind(true, false))
-        assertEquals(HandlePaletteKind.Theme,
-            handlePaletteKind(false, true))
-        // Disagreement: system wins.
-        assertEquals(HandlePaletteKind.ForcedLight,
-            handlePaletteKind(false, false))
-        assertEquals(HandlePaletteKind.ForcedDark,
-            handlePaletteKind(true, true))
+        // v118: handle follows the Boo(k) scheme in
+        // every combination (light scheme on a dark
+        // system/wallpaper no longer gets a dark
+        // handle against white tiles).
+        for (sys in listOf(true, false))
+            for (light in listOf(true, false))
+                assertEquals(HandlePaletteKind.Theme,
+                    handlePaletteKind(sys, light))
     }
 }

@@ -1612,11 +1612,11 @@ class LogicTest {
             assertTrue(taskbarSwipeSummonAllowed("left", gesture))
             assertTrue(taskbarSwipeSummonAllowed("right", gesture))
         }
-        // Bottom + gesture nav: tap only.
+        // v118: bottom tap AND swipe, either nav
+        // mode (handle above gesture/nav bar).
         assertTrue(taskbarTapSummonAllowed("bottom", true))
-        assertTrue(!taskbarSwipeSummonAllowed("bottom", true))
-        // Bottom + button nav: swipe up only.
-        assertTrue(!taskbarTapSummonAllowed("bottom", false))
+        assertTrue(taskbarSwipeSummonAllowed("bottom", true))
+        assertTrue(taskbarTapSummonAllowed("bottom", false))
         assertTrue(taskbarSwipeSummonAllowed("bottom", false))
         // navigation_mode mapping.
         assertEquals(false, gestureNavigationFromMode(0))
@@ -1651,7 +1651,7 @@ class LogicTest {
         val innerPortrait = effectiveDockPosition(
             "right", inner = true, landscape = false)
         assertTrue(taskbarTapSummonAllowed(innerPortrait, true))
-        assertTrue(!taskbarSwipeSummonAllowed(innerPortrait, true))
+        assertTrue(taskbarSwipeSummonAllowed(innerPortrait, true))
         assertTrue(taskbarSwipeSummonAllowed(innerPortrait, false))
         // Slide comes from the bottom there too.
         assertEquals(0f to 128f,

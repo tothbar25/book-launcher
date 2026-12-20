@@ -242,11 +242,12 @@ fun rememberHomeWidgetFlow(prefs: Prefs, widgetHost: AppWidgetHost,
             val wr = densityScaledSpan(rawWr,
                 metrics.cellHeightDp)
             val options = info?.let { wi ->
+                // v118: nearest, not ceil (see
+                // widgetCellsForDp).
                 fun cells(dp: Int, cellDp: Float,
                           fallback: Int) =
                     if (dp > 0 && cellDp > 0f)
-                        kotlin.math.ceil(dp / cellDp)
-                            .toInt().coerceAtLeast(1)
+                        widgetCellsForDp(dp, cellDp)
                     else fallback
                 widgetPlacementSizes(wc, wr,
                     minCols = cells(maxOf(

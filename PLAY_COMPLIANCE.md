@@ -27,6 +27,7 @@ degrades gracefully without it.
 | Permission | Purpose | Play declaration |
 |---|---|---|
 | QUERY_ALL_PACKAGES | Launcher core: list/categorise/launch apps, device search; v54 also discovers/reads user-chosen third-party icon packs (standard ADW/GO/Nova theme intents declared in `<queries>`) | App visibility declaration — eligible use case: launcher |
+| REQUEST_DELETE_PACKAGES | Long-press Uninstall (v93): ACTION_DELETE with system confirmation always shown | Sensitive-permission declaration — launcher app management; core launcher function, no silent deletion |
 | PACKAGE_USAGE_STATS | Recents, smart dock fill, Suggested ranking, usage learning | Usage-access declaration |
 | SYSTEM_ALERT_WINDOW | Live Capsule over other apps (user-enabled) | Overlay declaration — user-facing capsule |
 | Notification listener | Live Capsule + icon dots | Notification-listener declaration |
@@ -804,3 +805,5 @@ to v107 (verified before delivery).
 - v116 (0.116.0/122): no new permission/endpoint/SDK/data; capsule/taskbar overlay window layer order only (fresh-view recreation above taskbar windows). No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v115, cert identical (verified before delivery).
 
 - v117 (0.117.0/123): no new permission/endpoint/SDK/data; widget placement/resize sizing, widget frame radius, taskbar handle gesture/trigger offset only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v116, cert identical (verified before delivery).
+
+- v118 (0.118.0/124): no new permission/endpoint/SDK/data; widget border/grid metrics, bottom taskbar handle tap+swipe summon only. Three new user-visible strings, translated in all 19 languages; changelog EN+HU, Settings history. Direct update over v117, cert identical (verified before delivery).

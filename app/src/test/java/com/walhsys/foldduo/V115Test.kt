@@ -11,7 +11,7 @@ class V115Test {
  }
  @Test fun oneWidgetFrameSpec() {
   assertEquals(22f, WIDGET_FRAME_RADIUS_DP, 0f)
-  assertEquals(1f, WIDGET_FRAME_BORDER_DP, 0f)
+  assertEquals(0f, WIDGET_FRAME_BORDER_DP, 0f) // v118 frameless
   assertEquals(22f, widgetFrameRadiusDp(1f), 0f)
   assertEquals(33f, widgetFrameRadiusDp(1.5f), 0.01f)
   // Degenerate scale can never collapse the frame.

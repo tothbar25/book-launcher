@@ -2747,22 +2747,14 @@ fun TaskbarShowcaseDialog(dockPosition: String,
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                val showcaseCtx =
-                    androidx.compose.ui.platform.LocalContext.current
-                Text(tr(when {
-                    dockPosition != "bottom" -> "Tap or swipe here"
-                    gestureNavigation(showcaseCtx) -> "Tap here"
-                    else -> "Swipe up here" }),
+                Text(tr("Tap or swipe here"),
                     color = theme.accent,
                     fontWeight = androidx.compose.ui.text
                         .font.FontWeight.Bold, fontSize = 15.sp)
-                Text(tr(when {
-                    dockPosition != "bottom" ->
+                Text(tr(if (dockPosition != "bottom")
                         "The small handle at the edge summons your dock and search buttons over another app. Tap it or swipe it inward."
-                    gestureNavigation(showcaseCtx) ->
-                        "The small handle at the bottom edge summons your dock and search buttons over another app. Tap it — swiping up stays your system home gesture."
-                    else ->
-                        "The small handle just above your navigation buttons summons your dock and search buttons over another app. Swipe up from it." }),
+                    else
+                        "Bottom taskbar: tap the handle above the navigation bar or swipe up from it to open it. Swiping up from the very edge stays the system home gesture."),
                     color = theme.onSheet.copy(alpha = .82f),
                     fontSize = 14.sp, lineHeight = 20.sp,
                     modifier = Modifier.padding(top = 6.dp))

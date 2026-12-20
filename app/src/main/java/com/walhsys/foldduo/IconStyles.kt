@@ -687,13 +687,12 @@ fun iconGlyphInsetFraction(shapeId: String): Float =
 fun iconImageSizeFraction(shapeId: String): Float =
     if (shapeId == "squircle") 0.86f else 1f
 
-/** v115: one widget frame for native widgets, the
- *  built-in Suggested widget and the loading card:
- *  same corner radius and same hairline border, so
- *  Suggested no longer carries a border the Weekend
- *  (native) widget lacks. Pure spec for tests. */
+/** v115: one widget frame radius. v118 (David):
+ *  border removed — frameless native widgets
+ *  (weather) must stay frameless; Suggested keeps
+ *  only its own surface. Pure spec for tests. */
 const val WIDGET_FRAME_RADIUS_DP = 22f
-const val WIDGET_FRAME_BORDER_DP = 1f
+const val WIDGET_FRAME_BORDER_DP = 0f
 fun widgetFrameRadiusDp(scale: Float): Float =
     WIDGET_FRAME_RADIUS_DP * scale.coerceAtLeast(0.1f)
 

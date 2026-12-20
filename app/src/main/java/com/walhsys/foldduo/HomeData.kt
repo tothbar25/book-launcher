@@ -554,7 +554,14 @@ fun pageMetrics(viewportWidthDp: Float, viewportHeightDp: Float,
         viewportWidthDp else 360f
     val vh = if (viewportHeightDp.isFinite() && viewportHeightDp > 0f)
         viewportHeightDp else 640f
-    val cols = columns.coerceIn(3, 8); val rws = rows.coerceIn(3, 9)
+    // v118 (David 10x9 grid, 7x5 weather widget
+    // clipped): canonicalGrid allows 10 columns but
+    // metrics clamped to 8, inflating every cell —
+    // grid box and widget footprint overflowed the
+    // page and the provider was told a size larger
+    // than the visible host. Metrics must honour
+    // the full grid range the settings offer.
+    val cols = columns.coerceIn(3, 10); val rws = rows.coerceIn(3, 9)
     // v16 Duo proportions (Barney's iPhone Duo reference): the page
     // fills its viewport like Duo — slimmer page padding, a header
     // band sized to the clock lines actually shown (v15 reserved a
@@ -1224,6 +1231,20 @@ fun sideSearchReserveDp(style: String): Int =
  *  stays generous; only the visible sliver
  *  shrinks. Pure constants so a test guards the
  *  alpha against creeping back up. */
+/** v118 (light scheme, dark wallpaper: Library
+ *  labels black/unreadable, tiles white): label
+ *  colour follows the surface it sits on. Dark
+ *  text only on a genuinely light surface
+ *  (relative luminance > 0.45); the light
+ *  scheme Library gets a real sheet backdrop
+ *  (alpha below) so its dark labels sit on the
+ *  sheet, not on a dark wallpaper showing
+ *  through a weak white scrim. Pure, tested. */
+fun labelDarkOnSurfaceLuminance(lum: Float): Boolean =
+    lum > 0.45f
+fun librarySheetBackdropAlpha(isLight: Boolean): Float =
+    if (isLight) 0.94f else 0f
+
 const val TASKBAR_HANDLE_FILL_ALPHA = 0.30f
 const val TASKBAR_HANDLE_DOT_ALPHA = 0.40f
 const val TASKBAR_HANDLE_SIDE_WIDTH_DP = 8f
@@ -1277,28 +1298,26 @@ fun effectiveDockPosition(chosen: String,
                           landscape: Boolean): String =
     if (inner && !landscape) "bottom" else chosen
 
-/** v90 (Barney): summoning is automatic and
- *  follows the phone, no setting to get wrong.
- *  Side dock: tap AND swipe both summon. Bottom
- *  dock: gesture navigation = tap the handle
- *  (swipe-up is the system home gesture); button
- *  navigation = swipe up (a tap would sit over
- *  the navigation buttons). Pure. */
+/** v90 (Barney): summoning is automatic, no
+ *  setting to get wrong. v118 (Barney): tap AND
+ *  swipe both summon everywhere. The bottom
+ *  handle sits above the gesture/navigation bar
+ *  (v117), so swipe-up FROM THE HANDLE is ours;
+ *  swipe-up from the very edge below it stays
+ *  the system home gesture — no fight. Pure. */
 fun taskbarSwipeSummonAllowed(dockPosition: String,
-        gestureNavigation: Boolean): Boolean =
-    dockPosition != "bottom" || !gestureNavigation
+        gestureNavigation: Boolean): Boolean = true
 
 fun taskbarTapSummonAllowed(dockPosition: String,
-        gestureNavigation: Boolean): Boolean =
-    dockPosition != "bottom" || gestureNavigation
+        gestureNavigation: Boolean): Boolean = true
 
 /** v104 (Barney): one continuous swipe in from the
  *  taskbar trigger summons the bar and, if the same
  *  gesture keeps travelling inward past the dock
  *  rail, opens the App Library straight away. A tap
- *  summon never does this (no travel). Bottom dock +
- *  gesture navigation: swipe-up is the system home
- *  gesture, so no stage ever fires from a swipe.
+ *  summon never does this (no travel). v118: bottom
+ *  swipe-up from the handle (above gesture bar)
+ *  summons too; edge swipe stays system home.
  *  Returns 0 = nothing, 1 = summon taskbar,
  *  2 = summon + open Library. Pure. */
 fun taskbarSwipeStage(dockPosition: String,
@@ -1691,15 +1710,28 @@ fun effectiveInnerLandscape(inner: Boolean,
  *  closeness to the target size, capped at eight chips.
  *  Pure for tests. */
 /** v103 (Dávid): span scaling with grid density.
- *  Provider target cells are ~70dp cells; on a
- *  denser grid (8 cols, ~45dp cells) the same
- *  physical widget needs proportionally more
- *  slots. Pure, tested. */
-fun densityScaledSpan(baseCells: Int, cellDp: Float,
-                      baseCellDp: Float = 70f): Int =
+ *  v118 (Dávid 10x6: "shouldn't take that much
+ *  space, not a big widget originally"): physical
+ *  size of n provider cells is 70n-30dp (Android
+ *  formula), NOT 70n, and the span is the NEAREST
+ *  fit, not ceil. Old ceil(n*70/cell) inflated a
+ *  2x2 widget (110x110dp) to 4x4 slots on a 10x6
+ *  grid (~141x178dp). Now 3x2 (~106x89dp).
+ *  Pure, tested. */
+fun densityScaledSpan(baseCells: Int, cellDp: Float): Int =
     if (cellDp <= 0f) baseCells.coerceAtLeast(1)
-    else kotlin.math.ceil(
-        baseCells * baseCellDp / cellDp).toInt()
+    else kotlin.math.round(
+        (70f * baseCells.coerceAtLeast(1) - 30f) /
+            cellDp).toInt().coerceAtLeast(1)
+
+/** v118: provider dp (min/max) to grid cells,
+ *  nearest fit. Ceil re-inflated placement past
+ *  the target span (minWidth 250dp / 35.3dp cell
+ *  = 8 slots for a 7-slot target), undoing the
+ *  densityScaledSpan fix. Pure, tested. */
+fun widgetCellsForDp(dp: Int, cellDp: Float): Int =
+    if (dp <= 0 || cellDp <= 0f) 1
+    else kotlin.math.round(dp / cellDp).toInt()
         .coerceAtLeast(1)
 
 /** v103: Suggested spans scale with density too

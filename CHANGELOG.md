@@ -5,6 +5,39 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.118.0 (124)
+- Frameless widgets stay frameless (David circled
+  v115 hairline on weather widget): native/
+  Suggested/loading border at rest removed;
+  Suggested own surface only; edit/resize accent
+  outlines unchanged. WIDGET_FRAME_BORDER_DP=0.
+- Dense-grid widget sizing (David 10x9, 7x5
+  weather clipped): pageMetrics clamped columns
+  to 8 while canonicalGrid allows 10, inflating
+  cells, grid box and widget footprint beyond
+  page; provider told larger than visible host.
+  Metrics honour 3..10 columns; provider options
+  exact footprint (existing updateAppWidgetSize).
+- Dense-grid placement physical size (David 10x6,
+  widget too big, not big originally):
+  densityScaledSpan ceil(n*70/cell) inflated 2x2
+  (110dp) to 4x4 slots (~141x178dp). Now
+  round((70n-30)/cell) -> 3x2; provider min/max
+  dp->cells nearest (widgetCellsForDp), ceil
+  re-inflated past target. Placed widgets keep
+  span; size options now offer true target.
+- Bottom taskbar handle tap+swipe both summon
+  (handle above gesture bar since v117;
+  swipe-up from handle ours, edge swipe stays
+  system home). Settings/showcase/tutorial
+  text updated, 3 new strings x19 translations (incl. tutorial frameless/dense-grid note).
+- Light-scheme Library contrast (dark wallpaper:
+  black labels, white tiles, dark handle):
+  libraryLabelColor follows sheetSolid luminance,
+  light Library gets 0.94 sheet backdrop, handle
+  follows Boo(k) scheme not system. Dark schemes
+  unchanged.
+
 ## 0.117.0 (123)
 - Brave widget squashed/cropped, tiny icons
   (partner screenshot): placement shrank a 4x1

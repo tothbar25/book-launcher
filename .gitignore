@@ -18,3 +18,4 @@ credentials*
 *secret*
 *.pem
 *.key
+.gradle-home/

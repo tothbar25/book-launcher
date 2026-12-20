@@ -171,9 +171,11 @@ class V104TaskbarTest {
         assertEquals(2, taskbarSwipeStage("left", false, 120f, 10f))
     }
     @Test fun bottomSwipeByNavMode() {
-        // Gesture nav: swipe-up is system home, never fires.
-        assertEquals(0, taskbarSwipeStage("bottom", true, 120f, 0f))
-        // Button nav: summon then Library in one swipe.
+        // v118: handle above gesture bar, so swipe-up
+        // from it summons in both nav modes; the
+        // system home gesture starts below it.
+        assertEquals(1, taskbarSwipeStage("bottom", true, 10f, 0f))
+        assertEquals(2, taskbarSwipeStage("bottom", true, 120f, 0f))
         assertEquals(1, taskbarSwipeStage("bottom", false, 10f, 0f))
         assertEquals(2, taskbarSwipeStage("bottom", false, 80f, 0f))
     }

@@ -653,65 +653,15 @@ fun smartDockFill(context: Context, apps: List<AppEntry>,
         .distinctBy { it.packageName }.take(maxFill)
 }
 
-/** v74 (Barney): split-screen / pop-up launch attempts
- *  from dock long-press menu (any form) and taskbar
- *  drag-to-zone (taskbar only). Public APIs only:
- *  FLAG_ACTIVITY_LAUNCH_ADJACENT places the app in the
- *  adjacent split pane when split-screen is active;
- *  ActivityOptions.setLaunchBounds requests freeform/
- *  pop-up bounds where the OEM supports it (Samsung
- *  pop-up view honours bounds for many apps). A
- *  third-party launcher cannot force Samsung app pairs
- *  or Pixel bubbles for other apps — bubbles are
- *  notification-only (BubbleMetadata), stated in UI. */
-fun launchAppSplit(context: Context, app: AppEntry,
-                   fromTaskbar: Boolean = false): Boolean {
-    // v75 (Barney): LAUNCH_ADJACENT from the launcher
-    // makes Android pull the most recent app into the
-    // other pane — surprising and unwanted. No public
-    // API opens split with an empty/picker pane, so
-    // launcher-triggered split declines plainly (menu
-    // wording says so). From the taskbar over another
-    // app the current app staying is correct.
-    if (!fromTaskbar) return false
-    if (AppLockGate.shouldBlock(context, app)) {
-        AppLockGate.pendingApp = app; return false }
-    // v81 ROOT CAUSE (Barney video: Split screen
-    // still opens full screen): LAUNCH_ADJACENT is
-    // relative to the CALLING ACTIVITY's window.
-    // v80 fired it from the taskbar overlay
-    // SERVICE, which has no window/task to be
-    // adjacent to, so Samsung had nothing to split
-    // with and opened the app full screen (docs:
-    // adjacent only takes a full-screen app into
-    // split when an activity launches it, 12L+).
-    // Fix: a transparent trampoline ACTIVITY
-    // becomes the foreground window, launches the
-    // target adjacent (entering split), then hands
-    // its own pane back to the app that was in
-    // front (captured here, before the trampoline
-    // covers it) and finishes. Public APIs only.
-    val launch = context.packageManager
-        .getLaunchIntentForPackage(app.packageName)
-        ?: return false
-    val component = launch.component ?: return false
-    val foregroundPkg = usageStatsRecentPackages(
-            context, 5, force = true)
-        .firstOrNull { it != app.packageName }
-    val trampoline = Intent(context,
-            SplitTrampolineActivity::class.java)
-        .putExtra(SplitTrampolineActivity.EXTRA_PKG,
-            component.packageName)
-        .putExtra(SplitTrampolineActivity.EXTRA_CLASS,
-            component.className)
-        .putExtra(SplitTrampolineActivity.EXTRA_FOREGROUND,
-            foregroundPkg)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_ACTIVITY_NO_ANIMATION)
-    return try { context.startActivity(trampoline); true }
-        catch (e: Exception) { false }
-}
-
+/** v122 (Barney): split screen removed — public
+ *  APIs cannot do it reliably on Samsung (adjacent
+ *  launch from a trampoline handed the wrong app
+ *  back full screen and the selected app never
+ *  opened). Pop-up window stays: ActivityOptions
+ *  .setLaunchBounds requests freeform bounds where
+ *  the OEM supports it (Samsung pop-up view honours
+ *  bounds for many apps). Bubbles are
+ *  notification-only, stated in UI. */
 /** v89: device-level pop-up availability for menus. */
 fun popupWindowAvailableHere(context: Context): Boolean =
     popupWindowAvailable(android.os.Build.MANUFACTURER,

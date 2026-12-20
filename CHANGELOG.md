@@ -5,6 +5,15 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.122.0 (128)
+- Split screen removed (Barney video: selected app
+  Edge never opened, wrong app Muse handed back
+  full screen). Public APIs cannot force Samsung
+  split reliably; trampoline activity, menu entries
+  (taskbar + dock), drag split zones and diagnostics
+  card deleted. Pop-up window kept everywhere:
+  menus + taskbar drag up.
+
 ## 0.121.0 (127)
 - Dock-height drag smooth: v119 pointerInput keyed
   on bias restarted detector every event; handle

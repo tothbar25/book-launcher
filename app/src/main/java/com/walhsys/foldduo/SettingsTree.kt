@@ -187,8 +187,8 @@ val settingsTree: List<SettingsTop> = listOf(
                 "version about launcher"),
             SettingsLeaf("diagnostics", "about",
                 "Diagnostics",
-                "Overlay, capsule, taskbar, widgets, split, permissions",
-                "diagnostics overlay capsule taskbar widget split screen permissions debug log"))))
+                "Overlay, capsule, taskbar, widgets, permissions",
+                "diagnostics overlay capsule taskbar widget permissions debug log"))))
 
 fun settingsTop(id: String?): SettingsTop? =
     settingsTree.firstOrNull { it.id == id }

@@ -92,10 +92,9 @@ import kotlin.concurrent.thread
  * hides after a few seconds or on launch, and coexists
  * with the Live Capsule (different screen edge).
  * Overlay only while enabled; event-driven, no polling.
- * Long-press an app for a split-screen attempt
- * (FLAG_ACTIVITY_LAUNCH_ADJACENT): Android only places
- * it adjacent if split-screen is already active — a
- * third-party launcher cannot force Samsung app pairs.
+ * Long-press an app for Open / Pop-up window.
+ * Split screen was removed in v122: public APIs
+ * cannot do it reliably on Samsung.
  */
 /** v90 (Barney): is the phone using gesture
  *  navigation? Primary signal is the AOSP
@@ -1773,13 +1772,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     val hint = dragHint
                                                     dragHint = null
                                                     if (hint != null) {
-                                                        val ok = if (hint == "Pop-up window")
-                                                            launchAppPopup(this@TaskbarOverlayService, app)
-                                                        else launchAppSplit(this@TaskbarOverlayService, app, fromTaskbar = true)
+                                                        launchAppPopup(this@TaskbarOverlayService, app)
                                                         updateShown(false)
-                                                        if (!ok) Toast.makeText(this@TaskbarOverlayService,
-                                                            tr("Split screen is not available right now"),
-                                                            Toast.LENGTH_SHORT).show()
                                                     }
                                                     // v102: no-op drag
                                                     // restarts the
@@ -2623,7 +2617,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             .background(theme.border))
                                         Spacer(Modifier.height(6.dp))
                                     }
-                                    listOfNotNull("Open", "Split screen",
+                                    listOfNotNull("Open",
                                         if (popupWindowAvailableHere(
                                                 this@TaskbarOverlayService))
                                             "Pop-up window" else null,
@@ -2638,22 +2632,12 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 .combinedClickable(
                                                 onClick = {
                                                     menuApp = null
-                                                    // v80: launch
-                                                    // BEFORE hiding
-                                                    // the taskbar so
-                                                    // the current
-                                                    // app stays the
-                                                    // foreground task
-                                                    // split pairs with.
+                                                    // Launch before
+                                                    // hiding the
+                                                    // taskbar.
                                                     when (label) {
                                                         "Open" -> {
                                                             launchApp(this@TaskbarOverlayService, menu, shownRoot, menuIconBounds)
-                                                            updateShown(false) }
-                                                        "Split screen" -> {
-                                                            if (!launchAppSplit(this@TaskbarOverlayService, menu, fromTaskbar = true))
-                                                                Toast.makeText(this@TaskbarOverlayService,
-                                                                    tr("Split screen is not available right now"),
-                                                                    Toast.LENGTH_SHORT).show()
                                                             updateShown(false) }
                                                         "Pop-up window" -> {
                                                             launchAppPopup(this@TaskbarOverlayService, menu)

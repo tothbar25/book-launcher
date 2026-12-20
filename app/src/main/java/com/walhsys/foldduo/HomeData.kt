@@ -1553,24 +1553,17 @@ fun taskbarSlideOffsetDp(dockPosition: String,
         else -> 0f to 128f * slide
     }
 
-/** v78 (Barney): taskbar icon drag zone from total
- *  drag px. Root cause of "cannot drag to split":
- *  the old first condition (dy > -80 && dx > -80)
- *  swallowed every rightward drag, and the small
- *  overlay window stopped delivering moves once the
- *  finger left it. Zones are directional from the
- *  icon: left/right/top = split, up = pop-up. Pure. */
+/** v122 (Barney: remove split screen, keep
+ *  pop-up): taskbar icon drag zone from total drag
+ *  px. Split via public APIs proved unreliable on
+ *  Samsung (selected app never opened, wrong app
+ *  handed back full screen — v121 video), so the
+ *  only drag action left is pop-up: drag up (any
+ *  diagonal) where pop-up windows work. Pure. */
 fun taskbarDragHint(dx: Float, dy: Float,
-                    popupAvailable: Boolean = true): String? = when {
-    dx < -120f && dy < -40f -> "Split left"
-    dx > 120f && dy < -40f -> "Split right"
-    dy < -300f -> "Split top"
-    // v89 (Barney): no pop-up zone where pop-up
-    // windows are unavailable — drag up is split.
-    dy < -110f -> if (popupAvailable) "Pop-up window"
-        else "Split top"
-    else -> null
-}
+                    popupAvailable: Boolean = true): String? =
+    if (popupAvailable && dy < -110f) "Pop-up window"
+    else null
 
 /** v102 (Barney: taskbar Library swipe clunky /
  *  unresponsive, back gesture covering it, out of

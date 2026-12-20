@@ -10141,21 +10141,13 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                         }
                     }
                 }
-                MenuRow("layout", "Open in split screen",
-                    subtitle = "Use the taskbar over an app — from here Android would pull your most recent app into the other pane") {
-                    onDismiss()
-                    if (!launchAppSplit(context, app))
-                        Toast.makeText(context,
-                            tr("Use the taskbar over an app for split screen"),
-                            Toast.LENGTH_SHORT).show()
-                }
                 if (popupWindowAvailableHere(context))
                 MenuRow("layout", "Open as pop-up window",
                     subtitle = "Floating window where supported") {
                     onDismiss()
                     if (!launchAppPopup(context, app))
                         Toast.makeText(context,
-                            tr("Split screen is not available right now"),
+                            tr("Pop-up window is not available right now"),
                             Toast.LENGTH_SHORT).show()
                 }
                 if (bubbleModeAvailable(
@@ -13963,7 +13955,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         "scale=${w.scalePct}% " +
                         "at=${w.col},${w.row}" } +
                     tagged("widget")),
-                "Split screen" to tagged("split"),
                 "Overlay diagnostics" to lines.ifEmpty {
                     listOf("(no log lines yet)") })
             }

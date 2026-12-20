@@ -1526,22 +1526,18 @@ class LogicTest {
             taskbarSlideOffsetDp("bottom", 1f))
         assertEquals(0f to 0f,
             taskbarSlideOffsetDp("bottom", 0f))
-        // Drag zones: rightward split reachable again.
-        assertEquals("Split right",
-            taskbarDragHint(160f, -80f))
-        assertEquals("Split left",
-            taskbarDragHint(-160f, -80f))
-        assertEquals("Split top",
+        // v122: split removed, drag up = pop-up only.
+        assertEquals(null, taskbarDragHint(160f, -80f))
+        assertEquals(null, taskbarDragHint(-160f, -80f))
+        assertEquals("Pop-up window",
             taskbarDragHint(0f, -340f))
         assertEquals("Pop-up window",
-            taskbarDragHint(0f, -160f))
+            taskbarDragHint(160f, -160f))
         assertEquals(null, taskbarDragHint(20f, -30f))
-        // v89 pop-up gating: Samsung/freeform only,
-        // drag-up falls back to split where hidden.
         assertEquals(true, popupWindowAvailable("samsung", false))
         assertEquals(true, popupWindowAvailable("Google", true))
         assertEquals(false, popupWindowAvailable("Google", false))
-        assertEquals("Split top",
+        assertEquals(null,
             taskbarDragHint(0f, -160f, popupAvailable = false))
         // Bubble only Pixel + Android 17+.
         assertTrue(bubbleModeAvailable("Google", 37))

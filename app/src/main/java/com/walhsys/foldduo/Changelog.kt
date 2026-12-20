@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 127
+const val CURRENT_VERSION_CODE = 128
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.122.0", 128,
+        "Split screen removed, pop-up window stays",
+        "\u2022 Split screen is gone: from the taskbar menu, the dock long-press menu and taskbar drag. Android gives a third-party launcher no reliable way to force Samsung split-screen \u2014 in testing the selected app did not even open and the wrong app came back full screen, so rather than keep a broken entry it is removed.\n\u2022 Pop-up window stays everywhere it worked: taskbar and dock long-press menus, and dragging a taskbar icon up.\n\u2022 The split-screen diagnostics card is removed too.",
+        "Osztott képernyő eltávolítva, előugró ablak marad",
+        "\u2022 Az osztott képernyő eltűnt: a tálca menüjéből, a dokk hosszú nyomásos menüjéből és a tálca húzásából. Az Android nem ad megbízható módot egy külső indítónak a Samsung osztott képernyő kényszerítésére \u2014 teszteléskor a kiválasztott alkalmazás meg sem nyílt, és rossz alkalmazás tért vissza teljes képernyőn, ezért a hibás bejegyzés helyett inkább eltávolítottuk.\n\u2022 Az előugró ablak mindenhol marad, ahol működött: a tálca és a dokk hosszú nyomásos menüjében, és a tálca ikon felfelé húzásakor.\n\u2022 Az osztott képernyős diagnosztikai kártya is eltávolítva."),
     ChangelogEntry("0.121.0", 127,
         "Smooth dock-height drag, reset restores the trigger",
         "\u2022 Dragging the side dock up or down in page edit is smooth now: the dock follows your finger continuously and snaps on release (with a gentle magnet back to the default height). Before, the drag restarted on every movement and the handle stuttered through the dock icons.\n\u2022 Reset position & height now restores the taskbar trigger handle to exactly where it always was. It had moved way further up after a reset, because it was centred on the dock's biased height instead of its original centred anchor; moving the dock still moves the trigger by the same amount. Reset position & height is also in the main Dock settings now, not only the page-edit menu.\n\u2022 The taskbar background runs the full height of the screen again when the dock is moved, instead of shifting and stopping short.\n\u2022 Taller phones get a proportionally bigger dock move range; the dock can never overlap the capsule or search buttons or leave the screen at either extreme.",

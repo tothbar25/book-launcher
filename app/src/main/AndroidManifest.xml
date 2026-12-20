@@ -192,16 +192,5 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config"/>
         </service>
-        <!-- v81: transparent trampoline for taskbar split
-             screen. LAUNCH_ADJACENT needs a foreground
-             activity window to split with; the overlay
-             service has none. -->
-        <activity
-            android:name=".SplitTrampolineActivity"
-            android:exported="false"
-            android:taskAffinity="com.walhsys.foldduo.split"
-            android:resizeableActivity="true"
-            android:theme="@android:style/Theme.Material.NoActionBar"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density" />
     </application>
 </manifest>

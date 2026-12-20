@@ -183,6 +183,7 @@ fun rememberHomeWidgetFlow(prefs: Prefs, widgetHost: AppWidgetHost,
                            currentUserPage: () -> Int,
                            goToUserPage: (Int) -> Unit): HomeWidgetFlow {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val flow = remember { HomeWidgetFlow() }
     // v6 widgets never appeared and failed silently. Causes addressed:
     //  * pending id/page were in-memory only: Samsung's picker/bind screens
@@ -214,27 +215,52 @@ fun rememberHomeWidgetFlow(prefs: Prefs, widgetHost: AppWidgetHost,
             val info = try {
                 AppWidgetManager.getInstance(context)
                     .getAppWidgetInfo(id) } catch (e: Exception) { null }
-            val (wc, wr) = info?.let { widgetCells(it) } ?: (4 to 2)
-            // v102 (Barney): offered sizes at or below
-            // the provider target, so placement can pick
-            // the largest that fits this page before
-            // overflowing to a new one. ~70dp per cell,
-            // same estimate as widgetCells.
+            // v117 (partner Brave widget squashed/
+            // cropped, tiny icons): target cells are
+            // ~70dp cells, but placement used them raw
+            // on every grid and shrank to whatever fit
+            // the current page (Brave 4x1 landed 2 wide
+            // and rendered its compact icon row). Now:
+            // target span density-scaled by the real
+            // estimated cell size (same pageMetrics the
+            // grid draws with), provider dp minimums
+            // divided by that cell size, and placement
+            // options floored at 75% of target width
+            // (widgetPlacementSizes) — overflow to a
+            // new page rather than squash.
+            val (gridCols, gridRows) = canonicalGrid(
+                prefs.gridSizeFor(prefs.activeLayout))
+            val metrics = pageMetrics(
+                configuration.screenWidthDp.toFloat(),
+                configuration.screenHeightDp.toFloat(),
+                gridCols, gridRows,
+                showClock = true, showLabels = true)
+            val (rawWc, rawWr) = info?.let {
+                widgetCells(it) } ?: (4 to 2)
+            val wc = densityScaledSpan(rawWc,
+                metrics.cellWidthDp)
+            val wr = densityScaledSpan(rawWr,
+                metrics.cellHeightDp)
             val options = info?.let { wi ->
-                fun cells(dp: Int, fallback: Int) =
-                    if (dp > 0) kotlin.math.ceil(dp / 70f)
-                        .toInt().coerceAtLeast(1) else fallback
-                val minC = if (wi.resizeMode and
-                    AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0)
-                    cells(maxOf(wi.minResizeWidth,
-                        wi.minWidth), wc) else wc
-                val minR = if (wi.resizeMode and
-                    AppWidgetProviderInfo.RESIZE_VERTICAL != 0)
-                    cells(maxOf(wi.minResizeHeight,
-                        wi.minHeight), wr) else wr
-                (minC.coerceAtMost(wc)..wc).flatMap { c ->
-                    (minR.coerceAtMost(wr)..wr).map { r ->
-                        c to r } }
+                fun cells(dp: Int, cellDp: Float,
+                          fallback: Int) =
+                    if (dp > 0 && cellDp > 0f)
+                        kotlin.math.ceil(dp / cellDp)
+                            .toInt().coerceAtLeast(1)
+                    else fallback
+                widgetPlacementSizes(wc, wr,
+                    minCols = cells(maxOf(
+                        wi.minResizeWidth, wi.minWidth),
+                        metrics.cellWidthDp, wc),
+                    minRows = cells(maxOf(
+                        wi.minResizeHeight, wi.minHeight),
+                        metrics.cellHeightDp, wr),
+                    resizeHorizontal = wi.resizeMode and
+                        AppWidgetProviderInfo
+                            .RESIZE_HORIZONTAL != 0,
+                    resizeVertical = wi.resizeMode and
+                        AppWidgetProviderInfo
+                            .RESIZE_VERTICAL != 0)
             } ?: emptyList()
             prefs.addWidget(page, id, wc, wr, options)
         }

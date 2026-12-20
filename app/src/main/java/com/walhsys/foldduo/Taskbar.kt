@@ -1121,8 +1121,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // edge, only a slim pill visible,
                     // hidden while the IME is open.
                     // v79: window fitInsetsTypes=0 so
-                    // the pill sits at the physical
-                    // edge, not above the gesture bar.
+                    // the pill position is ours to set;
+                    // v117 it sits above the gesture/
+                    // navigation bar in both nav modes.
                     // v83: touch strip shrunk
                     // 190x40 -> 140x28 (edge buttons).
                     params.width = dp(TASKBAR_TRIGGER_BOTTOM_WIDTH_DP)
@@ -1137,8 +1138,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // overlays and ate the swipe. With
                     // button navigation the strip sits
                     // just above the nav bar's top
-                    // edge; gesture navigation keeps
-                    // the very-edge handle.
+                    // edge; v117 gesture navigation
+                    // does the same above the gesture
+                    // bar (Barney).
                     params.x = 0
                     params.y = taskbarBottomTriggerOffsetDp(
                         gestureNav,
@@ -1518,9 +1520,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     .align(Alignment.BottomCenter)
                                     .width(TASKBAR_HANDLE_BOTTOM_WIDTH_DP.dp)
                                     .height(TASKBAR_HANDLE_BOTTOM_HEIGHT_DP.dp)
+                                    // v117: handle floats
+                                    // above the gesture/
+                                    // nav bar now, so all
+                                    // corners round (no
+                                    // longer edge-peeking).
                                     .clip(RoundedCornerShape(
-                                        topStart = 5.dp,
-                                        topEnd = 5.dp))
+                                        5.dp))
                                     .background(handleFillColor(theme,
                                             isSystemInDarkTheme())
                                         .copy(alpha =
@@ -1974,17 +1980,37 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     .positionChange()
                                                 dx += delta.x
                                                 dy += delta.y
-                                                if (!fired &&
-                                                    libraryHandleSwipe(
-                                                        dockPos,
-                                                        dx / density,
-                                                        dy / density,
-                                                        opening = true) ==
-                                                    LibraryHandleSwipe
-                                                        .Fire) {
+                                                // v117 (Barney):
+                                                // handle works
+                                                // both ways with
+                                                // only the
+                                                // taskbar open —
+                                                // inward opens
+                                                // Library, back
+                                                // toward the
+                                                // dock edge
+                                                // closes the
+                                                // taskbar.
+                                                val handleAction =
+                                                    if (fired)
+                                                        TaskbarHandleSwipe
+                                                            .None
+                                                    else
+                                                        taskbarHandleSwipeAction(
+                                                            dockPos,
+                                                            dx / density,
+                                                            dy / density)
+                                                if (handleAction !=
+                                                    TaskbarHandleSwipe
+                                                        .None) {
                                                     fired = true
                                                     change.consume()
-                                                    openLibraryOverlay()
+                                                    if (handleAction ==
+                                                        TaskbarHandleSwipe
+                                                            .OpenLibrary)
+                                                        openLibraryOverlay()
+                                                    else
+                                                        updateShown(false)
                                                 } else if (kotlin.math
                                                         .abs(dx) >
                                                         4f * density ||

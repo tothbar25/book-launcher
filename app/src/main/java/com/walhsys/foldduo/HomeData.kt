@@ -1382,13 +1382,17 @@ fun taskbarImeOpenFromMetrics(imeBottomInsetDp: Int,
  *  the physical bottom edge, inside the button
  *  navigation bar — that system window is above
  *  app overlays, so the swipe never reached Boo(k).
- *  With button navigation the strip now sits just
- *  above the navigation bar (offset = its height);
- *  gesture navigation keeps the very-edge handle
- *  (tap summon, home gesture untouched). Pure. */
+ *  With button navigation the strip sits just
+ *  above the navigation bar (offset = its height).
+ *  v117 (Barney): gesture navigation gets the
+ *  same — the bottom handle sits above the
+ *  gesture bar like button nav, not peeking from
+ *  the very edge inside the home-gesture strip.
+ *  Tap summon and the system home gesture are
+ *  unchanged. Pure. */
 fun taskbarBottomTriggerOffsetDp(gestureNavigation: Boolean,
         navBarHeightDp: Int): Int =
-    if (gestureNavigation) 0 else navBarHeightDp
+    navBarHeightDp.coerceAtLeast(0)
 
 /** v78 (Barney): taskbar slide offset in dp for a
  *  given dock position and slide fraction (1 = fully
@@ -1547,6 +1551,25 @@ fun libraryHandleSwipe(dockPosition: String,
             LibraryHandleSwipe.Reject
         else -> LibraryHandleSwipe.Ignore }
 }
+
+/** v117 (Barney): with only the taskbar open,
+ *  its Library handle works both ways — swipe
+ *  inward opens the Library, swipe back toward
+ *  the dock edge closes the taskbar. Same
+ *  direction-locked thresholds both ways. Pure. */
+enum class TaskbarHandleSwipe {
+    None, OpenLibrary, CloseTaskbar }
+fun taskbarHandleSwipeAction(dockPosition: String,
+                             dxDp: Float,
+                             dyDp: Float):
+        TaskbarHandleSwipe = when {
+    libraryHandleSwipe(dockPosition, dxDp, dyDp,
+        opening = true) == LibraryHandleSwipe.Fire ->
+        TaskbarHandleSwipe.OpenLibrary
+    libraryHandleSwipe(dockPosition, dxDp, dyDp,
+        opening = false) == LibraryHandleSwipe.Fire ->
+        TaskbarHandleSwipe.CloseTaskbar
+    else -> TaskbarHandleSwipe.None }
 
 /** v89 (Barney): only show pop-up window where it
  *  can actually work, like bubble gating. Freeform
@@ -1713,7 +1736,19 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
     val tr = targetRows.coerceIn(1, availRows)
     fun axis(target: Int, lo: Int, hi: Int, cap: Int,
              resizable: Boolean): List<Int> {
-        if (!resizable) return listOf(target)
+        // v117 (partner Brave widget squashed/cropped
+        // with tiny icons): candidates must never go
+        // BELOW the provider minimum (lo) — target/2
+        // and target-1 ignored it, so resize offered
+        // spans narrower than minWidth and the
+        // provider rendered its compact icon row,
+        // cropped by the frame. Non-resizable axis
+        // still offers at least the minimum so an
+        // already-too-small widget can grow out.
+        val loBound = lo.coerceIn(1, cap.coerceAtLeast(1))
+        if (!resizable) return listOf(
+            maxOf(target, loBound).coerceAtMost(
+                cap.coerceAtLeast(1)))
         // v103: proportional steps + full-page cap,
         // so denser grids reach the same physical
         // sizes (target±1 stranded large spans).
@@ -1721,7 +1756,8 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
             target, target + 1,
             kotlin.math.round(target * 1.5f).toInt(),
             target * 2, hi, cap)
-        return cands.map { it.coerceIn(1, cap.coerceAtLeast(1)) }
+        return cands.map { it.coerceIn(loBound,
+            cap.coerceAtLeast(1)) }
             .distinct().sorted()
     }
     val widths = axis(tc, minCols, maxCols, gridCols,
@@ -1734,6 +1770,33 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
           kotlin.math.abs(it.second - tr) },
         { it.first * it.second })).take(12)
         .sortedWith(compareBy({ it.first }, { it.second }))
+}
+
+/** v117 (partner Brave widget): placement size
+ *  options. Width decides the provider layout
+ *  bucket (search-bar widgets collapse to a tiny
+ *  icon row below ~3/4 of their target width), so
+ *  fitting the current page must never shrink a
+ *  widget below max(provider minimum, 75% of
+ *  target width) — overflow to a new page at a
+ *  sane size instead. Rows keep the provider
+ *  minimum floor. Pure, tested. */
+fun widgetPlacementSizes(targetCols: Int,
+                         targetRows: Int,
+                         minCols: Int, minRows: Int,
+                         resizeHorizontal: Boolean,
+                         resizeVertical: Boolean):
+        List<Pair<Int, Int>> {
+    val tc = targetCols.coerceAtLeast(1)
+    val tr = targetRows.coerceAtLeast(1)
+    val floorC = if (resizeHorizontal) maxOf(
+        minCols.coerceAtLeast(1),
+        kotlin.math.ceil(tc * 0.75f).toInt())
+        .coerceAtMost(tc) else tc
+    val floorR = if (resizeVertical)
+        minRows.coerceIn(1, tr) else tr
+    return (floorC..tc).flatMap { c ->
+        (floorR..tr).map { r -> c to r } }
 }
 
 /** v47: search bars are full length on every surface.

@@ -8409,6 +8409,11 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     val padV = if (padVDp >= 0f) padVDp else padDp
     val animWidth = (effCols * cellWidthDp - padDp * 2).dp
     val animHeight = (effRows * cellHeightDp - padV * 2).dp
+    // v117 (partner Brave widget): frame radius
+    // capped by footprint height so a one-row
+    // widget's pill curve cannot crop edge content.
+    val frameRadiusDp = widgetFrameRadiusForHeightDp(
+        scale, animHeight.value)
     // v57 scale-up: host is told the NATIVE span; the view
     // is laid out at native size and scaled up centred in
     // the footprint, so content is visually bigger without
@@ -8463,7 +8468,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             // every widget is forced into the squircle
             // outline, no Corners option.
             .clip(RoundedCornerShape(
-                widgetFrameRadiusDp(scale).dp))
+                frameRadiusDp.dp))
             // v115 (Barney: Suggested border, Weekend
             // none): ONE frame border for every widget
             // — native, Suggested, loading — drawn on
@@ -8472,12 +8477,12 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             // mode keeps its stronger accent outline.
             .then(if (resizeMode) Modifier.border(2.dp, LocalDuoTheme.current.accent,
                 RoundedCornerShape(
-                    widgetFrameRadiusDp(scale).dp))
+                    frameRadiusDp.dp))
                 else Modifier.border(
                     WIDGET_FRAME_BORDER_DP.dp,
                     LocalDuoTheme.current.border,
                     RoundedCornerShape(
-                        widgetFrameRadiusDp(scale).dp)))
+                        frameRadiusDp.dp)))
             .pointerInput(placed.widgetId, resizeMode, editMode, info != null) {
                 // v104 (Barney video: Suggested drag
                 // opened the edit panel instead of
@@ -8606,7 +8611,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         // interop content). Radius matches
                         // the page-edit outline.
                         run {
-                            val rPx = widgetFrameRadiusDp(scale) *
+                            val rPx = frameRadiusDp *
                                 view.resources.displayMetrics.density
                             view.outlineProvider = object :
                                 android.view.ViewOutlineProvider() {
@@ -8687,7 +8692,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 Modifier.fillMaxSize()
                     .border(2.dp, theme.accent.copy(alpha = .85f),
                         RoundedCornerShape(
-                            widgetFrameRadiusDp(scale).dp))
+                            frameRadiusDp.dp))
                     .semantics { contentDescription =
                         tr("Edit or move widget") }
                     .pointerInput(placed.widgetId, "editTap",

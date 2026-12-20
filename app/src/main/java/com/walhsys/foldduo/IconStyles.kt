@@ -697,6 +697,18 @@ const val WIDGET_FRAME_BORDER_DP = 1f
 fun widgetFrameRadiusDp(scale: Float): Float =
     WIDGET_FRAME_RADIUS_DP * scale.coerceAtLeast(0.1f)
 
+/** v117 (partner Brave widget): a 22dp radius on
+ *  a one-row (~46dp) widget is a full pill curve
+ *  that crops edge content (the Brave logo sat
+ *  half under the curve). Cap the frame radius
+ *  at a third of the footprint height; taller
+ *  widgets keep the full squircle radius. Pure. */
+fun widgetFrameRadiusForHeightDp(scale: Float,
+                                 heightDp: Float): Float =
+    minOf(widgetFrameRadiusDp(scale),
+        (heightDp.coerceAtLeast(0f) / 3f)
+            .coerceAtLeast(4f))
+
 /** Dominant opaque colour from a bitmap's border ring,
  *  for legacy-icon shape fill. Null when fully
  *  transparent. */

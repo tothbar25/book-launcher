@@ -5,6 +5,36 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.117.0 (123)
+- Brave widget squashed/cropped, tiny icons
+  (partner screenshot): placement shrank a 4x1
+  search widget to fit the page and used raw
+  target cells on dense grids, so it rendered
+  its compact icon row under a pill-curve frame
+  clip. Placement now density-scales the target
+  span by the real estimated cell size
+  (pageMetrics), provider dp minimums divide by
+  that cell size, and options floor at 75% of
+  target width (widgetPlacementSizes) —
+  overflow to a new page instead of squash.
+  Resize options never below provider minimum
+  (widgetSizeOptions axis ignored its lo bound:
+  target/2, target-1). Frame radius capped at
+  footprint height/3 (one-row pill curve cropped
+  the Brave logo). Existing squashed widget:
+  resize wider in page edit / re-add.
+- Taskbar Library handle both ways (Barney):
+  only taskbar open, swipe handle inward opens
+  Library, swipe back toward dock edge closes
+  taskbar (taskbarHandleSwipeAction, same
+  direction-locked thresholds).
+- Bottom taskbar handle above the gesture
+  navigation bar like button nav (Barney):
+  taskbarBottomTriggerOffsetDp now offsets by
+  nav-bar height in both modes; pill corners
+  fully rounded (no longer edge-peeking). Tap
+  summon + system home gesture unchanged.
+
 ## 0.116.0 (122)
 - Capsule above the taskbar (Barney video:
   capsule peeked through the taskbar; it should

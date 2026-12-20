@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 122
+const val CURRENT_VERSION_CODE = 123
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.117.0", 123,
+        "Brave widget sizing, handle closes taskbar",
+        "\u2022 Widgets are no longer squashed to fit the page: a search-bar widget like Brave landed half its target width and rendered a tiny cropped icon row. Placement now density-scales the provider target size and never shrinks below three-quarters of its target width (it overflows to a new page instead), resize sizes never go below the provider minimum, and the frame corner radius is capped on one-row widgets so the curve cannot crop edge content. An already-squashed widget can be resized wider in page edit.\n\u2022 With only the taskbar open, its Library handle works both ways: swipe inward opens the App Library, swipe back toward the dock edge closes the taskbar.\n\u2022 The bottom taskbar handle now sits above the gesture navigation bar, like it already did with button navigation, instead of peeking from the very edge.",
+        "Brave widget méretezés, fogantyú zárja a tálcát",
+        "\u2022 A widgetek többé nem nyomódnak össze az oldalra illeszkedésért: egy keresősáv-widget, mint a Brave, a célméretének felén landolt, és apró, levágott ikonsort mutatott. Az elhelyezés most sűrűség szerint skálázza a szolgáltató célméretét, és sosem zsugorít a célszélesség háromnegyede alá (inkább új oldalra kerül), az átméretezési méretek sosem mennek a szolgáltató minimuma alá, a keret saroksugara pedig egysoros widgeteken korlátozott, hogy az ív ne vágja le a szélső tartalmat. Egy már összenyomott widget oldal-szerkesztésben szélesebbre méretezhető.\n\u2022 Ha csak a tálca van nyitva, a Könyvtár-fogantyúja mindkét irányba működik: befelé húzva megnyitja az Alkalmazáskönyvtárat, a dokk széle felé visszahúzva bezárja a tálcát.\n\u2022 Az alsó tálca fogantyúja most a gesztus-navigációs sáv felett ül, ahogy gombos navigációnál már eddig is, ahelyett hogy a leg széléről kukucskálna."),
     ChangelogEntry("0.116.0", 122,
         "Capsule above the taskbar",
         "\u2022 The Live Capsule is now the top layer over other apps: it sits above the taskbar and the taskbar App Library instead of peeking through them, and stays tappable there \u2014 tap or swipe the pancake to summon it without closing the taskbar first. Its position is unchanged.\n\u2022 Scrolling the expanded capsule now loops: next past the bottom card wraps to the top and previous past the top wraps to the bottom, in both bubbles.",

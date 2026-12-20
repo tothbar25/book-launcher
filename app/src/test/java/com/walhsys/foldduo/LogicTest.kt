@@ -1904,7 +1904,9 @@ class LogicTest {
         assertTrue(!taskbarImeOpenFromMetrics(60, 48))
         // Bottom trigger: gesture nav at the edge,
         // button nav just above the nav bar.
-        assertEquals(0,
+        // v117: gesture nav too — handle above the
+        // gesture bar like button nav.
+        assertEquals(48,
             taskbarBottomTriggerOffsetDp(true, 48))
         assertEquals(48,
             taskbarBottomTriggerOffsetDp(false, 48))

@@ -802,3 +802,5 @@ to v107 (verified before delivery).
 - v115 (0.115.0/121): no new permission/endpoint/SDK/data; icon-shape clipping and widget frame border only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v114, cert identical (verified before delivery).
 
 - v116 (0.116.0/122): no new permission/endpoint/SDK/data; capsule/taskbar overlay window layer order only (fresh-view recreation above taskbar windows). No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v115, cert identical (verified before delivery).
+
+- v117 (0.117.0/123): no new permission/endpoint/SDK/data; widget placement/resize sizing, widget frame radius, taskbar handle gesture/trigger offset only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v116, cert identical (verified before delivery).

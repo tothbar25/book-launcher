@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 111
+const val CURRENT_VERSION_CODE = 112
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,17 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.106.0", 112,
+        "Taskbar and capsule placement fixed, stronger player close",
+        "\u2022 Fixed the squashed bottom taskbar (oval icons, clipped search pill) in the App Library and after returning from it: the taskbar band now includes the navigation inset, so the dock and search pill keep their exact home height and position in every orientation and navigation mode. The Library handle also sits clear of the dock.\n" +
+        "\u2022 The expanded capsule now sits at the exact home height over other apps too \u2014 both bubbles, no longer one status bar lower over YouTube.\n" +
+        "\u2022 The player X tries harder to close the whole player, including picture-in-picture, using the player\u2019s own close route repeatedly. Android still gives no way to close another app\u2019s PiP directly, so a player ignoring its own close can leave a paused PiP.\n" +
+        "\u2022 The side App Library handle is bigger and centred exactly between the screen edge and the category grid.",
+        "Tálca- és kapszulahelyzet javítva, erősebb lejátszó-bezárás",
+        "\u2022 Javítva az összelapult alsó Tálca (ovális ikonok, levágott keresőpirula) az Alkalmazástárban és az onnan való visszatérés után: a Tálca sávja most tartalmazza a navigációs behúzást, így a dokk és a keresőpirula minden tájolásban és navigációs módban pontosan az otthoni magasságát és helyzetét tartja. Az Alkalmazástár fogantyúja is elválik a dokktól.\n" +
+        "\u2022 A kibontott kapszula most más alkalmazások felett is pontosan az otthoni magasságban ül \u2014 mindkét buborék, nem egy állapotsávval lejjebb a YouTube felett.\n" +
+        "\u2022 A lejátszó X-e erősebben próbálja bezárni az egész lejátszót, a kép-a-képben ablakot is, a lejátszó saját bezárási útvonalával, ismételve. Az Android továbbra sem ad módot egy másik alkalmazás PiP-ablakának közvetlen bezárására, így a saját bezárását figyelmen kívül hagyó lejátszó szüneteltetett PiP-et hagyhat.\n" +
+        "\u2022 Az oldalsó Alkalmazástár-fogantyú nagyobb, és pontosan a képernyő széle és a kategóriarács között középen ül."),
     ChangelogEntry("0.105.0", 111,
         "Capsule two bubbles, readable Library, working X and handle",
         "\u2022 The expanded capsule now separates live actions from normal notifications into two bubbles \u2014 live on top, normal below \u2014 each with its own card, dots, X and swipe group.\n" +

@@ -5,6 +5,35 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.106.0 (112)
+- Bottom taskbar squash fixed (oval icons,
+  clipped search pill in Library / on return):
+  fixed 118dp band could not contain 110dp
+  dock band + bottom frame pad, Compose
+  coerced dock/pill. Rail/band is now its own
+  never-resized window (full-screen and rail
+  swap add/remove, v98 rule restored), bottom
+  band = 110dp + frame pad, Library exclusion
+  published to match exactly. Library handle
+  gap widened clear of the dock frame.
+- Expanded capsule anchor: overlay frame sat
+  one status bar below physical top despite
+  fitInsets=0 (bubbles lower over YouTube
+  than home). Frame offset now measured
+  (locY-paramsY) and window Y compensated
+  (expanded Y=-offset); both bubbles land on
+  home pixels, minimised/pancake too.
+- Player X stronger: player's own close/stop
+  notification action + session-targeted
+  MEDIA_STOP + close custom actions, repeated
+  at 0.7s/1.8s while session lives. No API
+  closes another app's PiP directly; a player
+  ignoring its own close routes can still
+  leave a paused PiP.
+- Side Library retract handle 32x112, centred
+  exactly between screen edge and category
+  grid (was tiny, hugging the grid).
+
 ## 0.105.0 (111)
 - Expanded capsule: live actions and normal
   notifications in two separate bubbles (live top,

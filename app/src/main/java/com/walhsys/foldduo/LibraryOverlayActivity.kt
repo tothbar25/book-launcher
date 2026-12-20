@@ -75,13 +75,21 @@ object LibraryOverlayState {
     // with the slide. Taskbar alone (fraction 0)
     // keeps its exact dock copy, no extra bg.
     var openFraction by mutableStateOf(0f)
+    // v106: exact bottom band the taskbar rail
+    // window occupies (110dp dock band + bottom
+    // frame pad, taskbarBottomBandDp), published
+    // by the taskbar before this activity opens
+    // so the exclusion matches the window —
+    // the fixed 118dp band squashed the dock.
+    var bottomBandDp by mutableStateOf(
+        LIBRARY_BOTTOM_BAND_DP)
 }
 
-/** v105: bottom band the Library window leaves
- *  for the taskbar (side rail is
- *  SIDE_RAIL_WIDTH_DP). Shared with Taskbar.kt so
- *  the shown window shrinks to exactly the band
- *  this window excludes. */
+/** v105/v106: fallback bottom band before the
+ *  taskbar publishes the exact one (110dp dock
+ *  band + bottom frame pad — see
+ *  taskbarBottomBandDp; the fixed 118dp value
+ *  squashed the bottom taskbar). */
 const val LIBRARY_BOTTOM_BAND_DP = 118
 
 /** v105 (Barney video over My Files: Library
@@ -174,6 +182,20 @@ fun libraryRetractBottomInsetDp(
  *  is physical; logical start/end mirror in
  *  RTL, so map through it. Bottom dock: the
  *  bottom inset above does the clearing. */
+/** v106 (Barney inner screenshot: side retract
+ *  handle tiny and too close to the category
+ *  grid): grid edge sits 26dp page padding +
+ *  20dp retract inset = 46dp from the screen
+ *  edge; the chip centres exactly between edge
+ *  and grid (23dp) and grows 28x96 -> 32x112,
+ *  equal gaps both sides. Pure, tested. */
+const val LIBRARY_GRID_EDGE_DP = 46
+const val LIBRARY_RETRACT_CHIP_W_DP = 32
+const val LIBRARY_RETRACT_CHIP_H_DP = 112
+fun libraryRetractChipEdgePadDp(): Int =
+    LIBRARY_GRID_EDGE_DP / 2 -
+        LIBRARY_RETRACT_CHIP_W_DP / 2
+
 fun libraryRetractSideInsetsDp(dockPosition: String,
                                rtl: Boolean): Pair<Int, Int> =
     when (dockPosition) {
@@ -280,7 +302,8 @@ class LibraryOverlayActivity : ComponentActivity() {
                     else -> {
                         width = bounds.width()
                         height = bounds.height() -
-                            (LIBRARY_BOTTOM_BAND_DP * density0)
+                            (LibraryOverlayState
+                                .bottomBandDp * density0)
                                 .toInt()
                         gravity = android.view.Gravity.TOP or
                             android.view.Gravity.START }
@@ -679,14 +702,18 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 // dock band.
                                 .padding(
                                     start = if (dockPos == "right")
-                                        14.dp else 0.dp,
+                                        libraryRetractChipEdgePadDp()
+                                            .dp else 0.dp,
                                     end = if (dockPos == "left")
-                                        14.dp else 0.dp,
+                                        libraryRetractChipEdgePadDp()
+                                            .dp else 0.dp,
                                     bottom = if (sideDock) 0.dp
                                         else 10.dp)
-                                .size(if (sideDock) 28.dp
+                                .size(if (sideDock)
+                                        LIBRARY_RETRACT_CHIP_W_DP.dp
                                         else 96.dp,
-                                    if (sideDock) 96.dp
+                                    if (sideDock)
+                                        LIBRARY_RETRACT_CHIP_H_DP.dp
                                         else 28.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(handleFillColor(theme,

@@ -196,7 +196,11 @@ class MediaControls(
     // many players wire to stop playback + end PiP)
     // and a context for the MEDIA_STOP key dispatch.
     val deleteIntent: PendingIntent? = null,
-    val appContext: Context? = null
+    val appContext: Context? = null,
+    // v106: the player's own close/stop
+    // notification action (shade media X) —
+    // the route that actually ends YouTube PiP.
+    val closeIntent: PendingIntent? = null
 ) {
     private fun send(pi: PendingIntent?): Boolean = try {
         if (pi == null) false else { pi.send(); true }
@@ -216,57 +220,97 @@ class MediaControls(
      *  all (no stop route exists there), and only while
      *  playing so it can never start playback. */
     fun stop(playing: Boolean) {
-        // v103 (Barney: X didn't close the PiP window):
-        // v102 sent transport stop() only, and some
-        // players (YouTube PiP) ignore session stop.
-        // Every legitimate route now fires: session
-        // stop, the notification's deleteIntent, and a
-        // MEDIA_STOP media-button dispatch to the
-        // active session. If playback is STILL running
-        // shortly after, pause() as a floor (the v102
-        // resurrection worry is covered by the media
-        // dismissal suppression recorded before this).
-        // Honest limit: Android has no API to close
-        // another app's PiP window directly — stopping
-        // playback is what ends it, and a player that
-        // ignores all three routes keeps a paused PiP
-        // until its own close button is tapped. No
-        // process kill, no accessibility hack.
-        try {
-            val tc = controller?.transportControls
-            if (tc != null) tc.stop()
-            else if (playing) send(playPauseIntent)
-        } catch (e: Exception) { if (playing) send(playPauseIntent) }
-        send(deleteIntent)
-        try {
-            val am = appContext?.getSystemService(
-                android.media.AudioManager::class.java)
-            am?.dispatchMediaKeyEvent(
-                android.view.KeyEvent(
-                    android.view.KeyEvent.ACTION_DOWN,
-                    android.view.KeyEvent.KEYCODE_MEDIA_STOP))
-            am?.dispatchMediaKeyEvent(
-                android.view.KeyEvent(
-                    android.view.KeyEvent.ACTION_UP,
-                    android.view.KeyEvent.KEYCODE_MEDIA_STOP))
-        } catch (e: Exception) { }
-        val c = controller
-        if (c != null) try {
-            android.os.Handler(
-                android.os.Looper.getMainLooper())
-                .postDelayed({
-                    try {
-                        val state = c.playbackState?.state
+        // v103/v106 (Barney: X still left a paused
+        // YouTube PiP): session stop alone just
+        // pauses PiP. Every legitimate close route
+        // fires, then repeats while the session
+        // lives: transport stop, the player's own
+        // close/stop notification action, its
+        // deleteIntent, a MEDIA_STOP dispatch
+        // targeted at the session AND via
+        // AudioManager, and any close/stop custom
+        // session action. Pause floor only if
+        // still playing. Honest limit: Android
+        // has no API to close another app's PiP
+        // directly; if the player ignores its own
+        // close routes too, a paused PiP remains
+        // until its own X. No process kill, no
+        // accessibility hack.
+        fun fireCloseRoutes() {
+            try { controller?.transportControls?.stop() }
+            catch (e: Exception) { }
+            send(closeIntent)
+            send(deleteIntent)
+            try {
+                controller?.dispatchMediaButtonEvent(
+                    android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN,
+                        android.view.KeyEvent
+                            .KEYCODE_MEDIA_STOP))
+                controller?.dispatchMediaButtonEvent(
+                    android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_UP,
+                        android.view.KeyEvent
+                            .KEYCODE_MEDIA_STOP))
+            } catch (e: Exception) { }
+            try {
+                val am = appContext?.getSystemService(
+                    android.media.AudioManager::class.java)
+                am?.dispatchMediaKeyEvent(
+                    android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN,
+                        android.view.KeyEvent
+                            .KEYCODE_MEDIA_STOP))
+                am?.dispatchMediaKeyEvent(
+                    android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_UP,
+                        android.view.KeyEvent
+                            .KEYCODE_MEDIA_STOP))
+            } catch (e: Exception) { }
+            try {
+                controller?.playbackState?.customActions
+                    ?.filter { mediaCloseActionTitle(
+                        it.name?.toString() ?: "") }
+                    ?.forEach {
+                        try { controller
+                            ?.transportControls
+                            ?.sendCustomAction(it, null) }
+                        catch (e: Exception) { } }
+            } catch (e: Exception) { }
+        }
+        if (controller == null && playing)
+            send(playPauseIntent)
+        fireCloseRoutes()
+        val c = controller ?: return
+        val handler = android.os.Handler(
+            android.os.Looper.getMainLooper())
+        // Repeat close routes: YouTube PiP often
+        // only honours the close action once the
+        // session has settled into paused/stopped.
+        for (delay in listOf(700L, 1800L))
+            handler.postDelayed({
+                try {
+                    val state = c.playbackState?.state
+                    if (state !=
+                            android.media.session
+                                .PlaybackState.STATE_NONE &&
+                        state !=
+                            android.media.session
+                                .PlaybackState
+                                .STATE_STOPPED) {
+                        fireCloseRoutes()
                         if (state ==
-                            android.media.session.PlaybackState
-                                .STATE_PLAYING ||
+                                android.media.session
+                                    .PlaybackState
+                                    .STATE_PLAYING ||
                             state ==
-                            android.media.session.PlaybackState
-                                .STATE_BUFFERING)
+                                android.media.session
+                                    .PlaybackState
+                                    .STATE_BUFFERING)
                             c.transportControls.pause()
-                    } catch (e: Exception) { }
-                }, 700L)
-        } catch (e: Exception) { }
+                    }
+                } catch (e: Exception) { }
+            }, delay)
     }
     fun playPause(playing: Boolean) {
         try {
@@ -618,6 +662,43 @@ fun capsuleExpandedOverlayTopDp(statusBarDp: Float,
 fun capsuleOverlayWindowYDp(expanded: Boolean,
                             capsuleWindowYDp: Float): Float =
     if (expanded) 0f else capsuleWindowYDp
+
+/** v106 (Barney outer screenshots: expanded
+ *  bubbles over YouTube sat exactly one status
+ *  bar lower than home, again): the recorded
+ *  anchor px and internal padding were right,
+ *  but the overlay WINDOW FRAME itself sits
+ *  below the status bar on Samsung despite
+ *  fitInsetsTypes=0 — measured home top ~52px
+ *  vs in-app ~140px, the difference being the
+ *  status-bar height. Guessing insets caused
+ *  every oscillation v96-v105; measure instead:
+ *  the overlay reads its window's actual
+ *  on-screen top, frameOffsetPx = locY - paramsY
+ *  (invariant under Y changes), and compensates
+ *  window Y by it. Expanded: Y = -offset, so
+ *  the full-screen frame top is the physical
+ *  screen top and internal anchor padding lands
+ *  the bubbles (both) on the home pixels.
+ *  Minimised/pancake: Y = anchor - offset, same
+ *  physical top. Self-correcting on any OEM
+ *  inset behaviour; offset 0 where fitInsets
+ *  is honoured. Pure, tested. */
+fun capsuleOverlayWindowYPx(expanded: Boolean,
+                            anchorPx: Int,
+                            frameOffsetPx: Int): Int =
+    if (expanded) -frameOffsetPx
+    else anchorPx - frameOffsetPx
+
+/** v106: is this media notification action the
+ *  player's own close/stop route (the shade
+ *  media-controls X, which ends PiP)? Pure. */
+fun mediaCloseActionTitle(title: String): Boolean {
+    val t = title.lowercase()
+    return listOf("close", "stop", "dismiss",
+        "exit", "bezár", "leállít", "kilép")
+        .any { it in t }
+}
 
 /** v97 (Barney screenshots 20 Dec 00:49, outer
  *  screen: expanded capsule over My Files still sat
@@ -2566,9 +2647,12 @@ class IslandNotificationService : NotificationListenerService() {
             var prev: PendingIntent? = null
             var playPause: PendingIntent? = null
             var next: PendingIntent? = null
+            var close: PendingIntent? = null
             n.actions?.forEach { action ->
                 val t = action.title?.toString()?.lowercase() ?: ""
                 when {
+                    mediaCloseActionTitle(t) ->
+                        close = action.actionIntent
                     "previous" in t || "prev" in t || "rewind" in t ->
                         prev = action.actionIntent
                     "next" in t || "forward" in t -> next = action.actionIntent
@@ -2580,7 +2664,8 @@ class IslandNotificationService : NotificationListenerService() {
             }
             MediaControls(controller, prev, playPause, next,
                 deleteIntent = n.deleteIntent,
-                appContext = applicationContext)
+                appContext = applicationContext,
+                closeIntent = close)
         }
         if (isMedia && controller != null) {
             val key = sbn.key ?: ""

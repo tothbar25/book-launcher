@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
@@ -118,6 +119,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // span so the card/bubble never jumps vertically
     // crossing expand/minimise.
     private var windowFullScreen by mutableStateOf(false)
+    // v106: measured overlay frame offset (see
+    // capsuleOverlayWindowYPx) — locY minus
+    // paramsY, invariant under Y changes.
+    private var frameOffsetPx by mutableStateOf(0)
     // v44: when the launcher was last left with a live
     // capsule. Inside OVERLAY_CROSSING_GUARD_MS of it the
     // overlay must stay pancaked (see Island.kt) — the
@@ -490,7 +495,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             val expandedTopDp =
                                 capsuleWindowYPx(prefs) /
                                     resources.displayMetrics.density
-                            Box(Modifier.fillMaxSize(),
+                            LaunchedEffect(frameOffsetPx) {
+                                if (frameOffsetPx != 0)
+                                    refresh() }
+                            Box(Modifier.fillMaxSize()
+                                .onGloballyPositioned {
+                                    val loc = IntArray(2)
+                                    root?.getLocationOnScreen(loc)
+                                    val py = (root?.layoutParams
+                                        as? WindowManager
+                                            .LayoutParams)?.y ?: 0
+                                    val off = loc[1] - py
+                                    if (off != frameOffsetPx &&
+                                            off in -200..600)
+                                        frameOffsetPx = off },
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
                                 else Alignment.TopEnd) {
@@ -562,7 +580,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     // home top offset
                                                     // is internal
                                                     // padding now.
-                                                    params.y = 0
+                                                    params.y =
+                                                        capsuleOverlayWindowYPx(
+                                                            true, 0,
+                                                            frameOffsetPx)
                                                     windowFullScreen = true
                                                     // No blur-behind
                                                     // full-screen.
@@ -721,10 +742,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
         // centred anchor, identical to home.
-        val wantY = (capsuleOverlayWindowYDp(expanded,
-            capsuleWindowYPx(PrefsStore.get(this)) /
-                resources.displayMetrics.density) *
-            resources.displayMetrics.density).toInt()
+        val wantY = capsuleOverlayWindowYPx(expanded,
+            capsuleWindowYPx(PrefsStore.get(this)),
+            frameOffsetPx)
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
         if (params.flags != wantFlags || params.width != wantW ||
@@ -799,9 +819,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // v96: never re-anchor Y while expanded —
             // full-screen window stays Y=0, offset is
             // internal padding matching home.
-            val y = if (IslandState.mode.value ==
-                    CapsuleMode.Expanded) 0
-                else capsuleWindowYPx(prefs)
+            val y = capsuleOverlayWindowYPx(
+                IslandState.mode.value ==
+                    CapsuleMode.Expanded,
+                capsuleWindowYPx(prefs), frameOffsetPx)
             if (dockRight != lastDockRight || params.y != y ||
                 params.gravity != gravity) {
                 lastDockRight = dockRight

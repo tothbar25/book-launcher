@@ -759,3 +759,12 @@ are on-device behaviour only. Privacy policy unchanged.
 Direct-update gate: same package, versionCode 111 >
 v104 110, pinned keystore, cert identical to v104
 (verified before delivery).
+
+## v106 (0.106.0, versionCode 112)
+No new permission/endpoint/SDK/data. Taskbar
+overlay window geometry only (separate rail
+window, exact bottom band height). Privacy
+policy unchanged.
+Direct-update gate: same package, versionCode 112 >
+v105 111, pinned keystore, cert identical to v105
+(verified before delivery).

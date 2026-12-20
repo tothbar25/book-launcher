@@ -183,6 +183,34 @@ fun taskbarShownRailOnly(shown: Boolean,
  *  strip must go non-touchable — it is an overlay
  *  above the Library activity at the dock edge.
  *  Launcher/keyboard zero it as before. Pure. */
+/** v106 ROOT CAUSE (Barney screenshots, outer
+ *  bottom dock: taskbar squashed, icons oval,
+ *  search pill clipped, in the Library and after
+ *  returning from it): v105 shrank the shown
+ *  window to a FIXED 118dp bottom band, but the
+ *  composition inside it is the 110dp dock band
+ *  PLUS the recorded bottom frame pad (nav /
+ *  gesture inset, ~24dp gesture, ~48dp button
+ *  nav). 110 + pad > 118, so Compose coerced
+ *  the band, the 92dp dock row and the 104dp
+ *  pill into the leftover height — oval icons.
+ *  Resizing the shown window at all also broke
+ *  the v98 rule (Android/Samsung frame-animates
+ *  overlay resizes as a surface squash).
+ *  Fix: the rail/band is its OWN window, built
+ *  at exact geometry and swapped add/remove
+ *  with the full-screen shown window — neither
+ *  ever resizes. Bottom band height is the
+ *  110dp band plus the bottom frame pad, and
+ *  the Library window excludes exactly that
+ *  height (published via LibraryOverlayState),
+ *  so dock + pill land on their exact home
+ *  pixels with nothing coerced, any nav mode.
+ *  Pure, tested. */
+fun taskbarBottomBandDp(bottomPadDp: Float): Int =
+    kotlin.math.ceil(BOTTOM_BAND_TOP_DP +
+        bottomPadDp.coerceAtLeast(0f)).toInt()
+
 fun taskbarTriggerTouchable(hidden: Boolean,
                             libraryOpen: Boolean): Boolean =
     !hidden && !libraryOpen
@@ -321,7 +349,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     // window, added on summon and removed after
     // slide-out. Neither window ever resizes
     // between trigger and shown (see updateShown).
-    private var shownRoot: ComposeView? = null
+    // v106: two shown windows, never resized —
+    // full-screen (bar alone / submenu) and
+    // rail/band (Library alongside), swapped
+    // add/remove. shownRoot is whichever is up.
+    private var fullRoot: ComposeView? = null
+    private var railRoot: ComposeView? = null
+    private var railGeometryKey: String? = null
+    private val shownRoot: ComposeView?
+        get() = if (shownRailOnly) railRoot ?: fullRoot
+            else fullRoot ?: railRoot
     private val handler = Handler(Looper.getMainLooper())
     private var shown by mutableStateOf(false)
     // v103: Library overlay open alongside the bar —
@@ -468,8 +505,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         handler.removeCallbacks(removeShownWindow)
         clearShownExclusion()
-        shownRoot?.let { try { wm.removeView(it) } catch (e: Exception) { } }
-        shownRoot = null
+        removeShownWindows()
         triggerRoot?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         triggerRoot = null
         viewModelStore.clear()
@@ -608,9 +644,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             windowShown = false
             shownRailOnly = false
             clearShownExclusion()
-                shownRoot?.let {
-                try { wm.removeView(it) } catch (e: Exception) { } }
-            shownRoot = null
+                removeShownWindows()
             layoutWindow()
         }
     }
@@ -665,9 +699,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         menuApp = null
         dragHint = null
         clearShownExclusion()
-        shownRoot?.let {
-            try { wm.removeView(it) } catch (e: Exception) { } }
-        shownRoot = null
+        removeShownWindows()
     }
 
     private fun updateShown(v: Boolean) {
@@ -681,7 +713,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         handler.removeCallbacks(autoHide)
         if (v) {
             handler.removeCallbacks(removeShownWindow)
-            if (shownRoot == null) buildShownWindow()
+            if (fullRoot == null && railRoot == null)
+                buildShownWindow()
             windowShown = true
             shown = true
             loadAppsAsync()
@@ -763,45 +796,93 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             DeviceForm.isGenuineFoldable(this), inner)
     }
 
-    /** v105: shown-window geometry (see
-     *  taskbarShownRailOnly). Rail/band size and
-     *  physical gravity match the exclusion the
-     *  Library window leaves, so the dock lands on
-     *  the same pixels in either geometry. Only
-     *  updates the window when something changed. */
+    /** v106: remove both shown windows (slide-out
+     *  finished / close immediately / destroy). */
+    private fun removeShownWindows() {
+        listOf(fullRoot, railRoot).forEach { v ->
+            v?.let { try { wm.removeView(it) }
+                catch (e: Exception) { } } }
+        fullRoot = null; railRoot = null
+        railGeometryKey = null
+    }
+
+    /** v106: bottom frame pad the composition
+     *  will apply (recorded home frame for this
+     *  screen, else system-bar inset) — the band
+     *  window must contain it plus the 110dp
+     *  dock band, or Compose coerces the dock. */
+    private fun bottomFramePadDp(prefs: Prefs): Float {
+        val config = resources.configuration
+        if (prefs.dockFrameTopDp >= 0f &&
+                prefs.dockFrameScreenWDp ==
+                    config.screenWidthDp &&
+                prefs.dockFrameScreenHDp ==
+                    config.screenHeightDp)
+            return prefs.dockFrameBottomDp
+                .coerceAtLeast(0f)
+        val d = resources.displayMetrics.density
+        return if (Build.VERSION.SDK_INT >= 30)
+            wm.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(
+                    android.view.WindowInsets
+                        .Type.systemBars()).bottom / d
+            else navBarHeightPx() / d
+    }
+
+    /** v106: shown-window selection (see
+     *  taskbarBottomBandDp). Full-screen and
+     *  rail/band are separate windows built at
+     *  exact geometry; swapping is add-new then
+     *  remove-old, so no shown window ever
+     *  resizes (v98 squash) and the bottom band
+     *  always contains band + frame pad. A
+     *  fold/rotate/nav change while the Library
+     *  is open rebuilds the rail window at the
+     *  new geometry the same way. Flags-only
+     *  updates (Back focus) do not move the
+     *  frame, so they cannot squash either. */
     private fun layoutShownWindow(dockPos: String) {
-        val view = shownRoot ?: return
-        val params = view.layoutParams
-            as? WindowManager.LayoutParams ?: return
+        if (!windowShown) return
+        val prefs = PrefsStore.get(this)
         val railOnly = taskbarShownRailOnly(shown,
             libraryOpen, menuApp != null, shownRailOnly,
             windowShown)
         if (railOnly != shownRailOnly)
             shownRailOnly = railOnly
-        val match = WindowManager.LayoutParams.MATCH_PARENT
-        val (w, h, grav) = when {
-            !railOnly -> Triple(match, match,
-                Gravity.TOP or Gravity.LEFT)
-            dockPos == "right" -> Triple(
-                dp(SIDE_RAIL_WIDTH_DP.toInt()), match,
-                Gravity.TOP or Gravity.RIGHT)
-            dockPos == "left" -> Triple(
-                dp(SIDE_RAIL_WIDTH_DP.toInt()), match,
-                Gravity.TOP or Gravity.LEFT)
-            else -> Triple(match,
-                dp(LIBRARY_BOTTOM_BAND_DP),
-                Gravity.BOTTOM or Gravity.LEFT) }
+        val bandDp = taskbarBottomBandDp(
+            bottomFramePadDp(prefs))
+        // Library window excludes exactly this.
+        if (LibraryOverlayState.bottomBandDp != bandDp)
+            LibraryOverlayState.bottomBandDp = bandDp
+        if (railOnly) {
+            val key = "$dockPos/$bandDp"
+            if (railRoot == null ||
+                    railGeometryKey != key) {
+                val old = railRoot
+                railRoot = null
+                buildRailWindow(dockPos, bandDp)
+                old?.let { try { wm.removeView(it) }
+                    catch (e: Exception) { } }
+            }
+            fullRoot?.let { try { wm.removeView(it) }
+                catch (e: Exception) { } }
+            fullRoot = null
+        } else {
+            if (fullRoot == null) buildShownWindow()
+            railRoot?.let { try { wm.removeView(it) }
+                catch (e: Exception) { } }
+            railRoot = null; railGeometryKey = null
+        }
+        val view = shownRoot ?: return
+        val params = view.layoutParams
+            as? WindowManager.LayoutParams ?: return
         // v105: key focus for Back (see
         // taskbarShownFocusable). Focusable +
         // FLAG_ALT_FOCUSABLE_IM = focusable but
         // explicitly NOT the IME target, so the
         // app keeps its keyboard/insets (v91).
         // Library open (no submenu): back to
-        // NOT_FOCUSABLE, ALT cleared with it —
-        // ALT + NOT_FOCUSABLE would ask TO be
-        // the IME target. Slide-out (shown=false)
-        // also drops focus at once, so Back
-        // reaches the app again during the slide.
+        // NOT_FOCUSABLE, ALT cleared with it.
         val focusable = taskbarShownFocusable(shown,
             libraryOpen, menuApp != null)
         var flags = params.flags
@@ -814,12 +895,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 .FLAG_NOT_FOCUSABLE) and
                 WindowManager.LayoutParams
                     .FLAG_ALT_FOCUSABLE_IM.inv()
-        if (params.width != w || params.height != h ||
-            params.gravity != grav || params.x != 0 ||
-            params.y != 0 || params.flags != flags) {
-            params.width = w; params.height = h
-            params.gravity = grav
-            params.x = 0; params.y = 0
+        if (params.flags != flags) {
             params.flags = flags
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { }
@@ -1019,11 +1095,25 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     }
 
     @OptIn(ExperimentalFoundationApi::class)
-    private fun buildTriggerWindow() = buildWindow(false)
+    private fun buildTriggerWindow() =
+        buildWindow(false, railWindow = false)
 
-    private fun buildShownWindow() = buildWindow(true)
+    private fun buildShownWindow() =
+        buildWindow(true, railWindow = false)
 
-    private fun buildWindow(shownWindow: Boolean) {
+    /** v106: rail/band window at exact geometry
+     *  (see taskbarBottomBandDp). */
+    private fun buildRailWindow(dockPos: String,
+                                bandDp: Int) {
+        railGeometryKey = "$dockPos/$bandDp"
+        buildWindow(true, railWindow = true,
+            railDockPos = dockPos, railBandDp = bandDp)
+    }
+
+    private fun buildWindow(shownWindow: Boolean,
+                            railWindow: Boolean,
+                            railDockPos: String = "bottom",
+                            railBandDp: Int = 118) {
         val prefs = PrefsStore.get(this)
         // v105: shown window root consumes Back
         // while focusable; trigger stays plain
@@ -1654,13 +1744,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 val touchHDp =
                                     if (sideDock) 144f else 44f
                                 val rawX = when (dockPos) {
-                                    "left" -> bounds.right + px(2f)
-                                    "right" -> bounds.left - px(46f)
+                                    "left" -> bounds.right + px(6f)
+                                    "right" -> bounds.left - px(50f)
                                     else -> bounds.center.x -
                                         px(72f) }
                                 val rawY = if (sideDock)
                                     bounds.center.y - px(72f)
-                                    else bounds.top - px(46f)
+                                    else bounds.top - px(50f)
                                 val x = if (rootSize.width > 0)
                                     rawX.coerceIn(0f,
                                         (rootSize.width -
@@ -1947,7 +2037,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         .fillMaxHeight()
                                 else Modifier.fillMaxWidth()
                                     .height(
-                                        LIBRARY_BOTTOM_BAND_DP
+                                        (BOTTOM_BAND_TOP_DP +
+                                            frameInsets.second)
                                             .dp))
                                 .graphicsLayer {
                                     alpha = LibraryOverlayState
@@ -1981,7 +2072,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 // inside it; bottom pad
                                 // keeps the dock on its
                                 // exact pixels.
-                                .padding(top = if (shownRailOnly &&
+                                .padding(top = if (railWindow &&
                                         !sideDock) 0.dp
                                     else frameInsets.first.dp,
                                     bottom = frameInsets.second.dp)) {
@@ -2249,16 +2340,25 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 }
             }
         }
+        val match = WindowManager.LayoutParams.MATCH_PARENT
         val params = if (shownWindow)
             WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
+                if (railWindow && railDockPos != "bottom")
+                    dp(SIDE_RAIL_WIDTH_DP.toInt()) else match,
+                if (railWindow && railDockPos == "bottom")
+                    dp(railBandDp) else match,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.START
+                gravity = when {
+                    !railWindow -> Gravity.TOP or Gravity.LEFT
+                    railDockPos == "right" ->
+                        Gravity.TOP or Gravity.RIGHT
+                    railDockPos == "left" ->
+                        Gravity.TOP or Gravity.LEFT
+                    else -> Gravity.BOTTOM or Gravity.LEFT }
                 x = 0; y = 0
             }
         else WindowManager.LayoutParams(
@@ -2283,12 +2383,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // pixels instead of one nav-bar higher.
         if (Build.VERSION.SDK_INT >= 30)
             params.fitInsetsTypes = 0
-        // v105: rail <-> full-screen shown-window
-        // resize (Library open/return, submenu) must
-        // not frame-animate as a surface squash
-        // (the v98 fault in miniature).
+        // v106: shown windows never resize (rail
+        // and full-screen swap add/remove); no
+        // window animation on add/remove either,
+        // so the dock never squashes or slides
+        // when the Library opens beside it.
         params.windowAnimations = 0
-        if (shownWindow) shownRoot = view else triggerRoot = view
+        when {
+            railWindow -> railRoot = view
+            shownWindow -> fullRoot = view
+            else -> triggerRoot = view }
         try { wm.addView(view, params) } catch (e: Exception) { }
         if (!shownWindow) layoutWindow()
     }

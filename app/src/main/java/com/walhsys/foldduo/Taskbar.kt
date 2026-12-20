@@ -223,6 +223,47 @@ fun taskbarBottomBandDp(bottomPadDp: Float): Int =
     kotlin.math.ceil(BOTTOM_BAND_TOP_DP +
         bottomPadDp.coerceAtLeast(0f)).toInt()
 
+/** v112 (capsule dead after taskbar triggered):
+ *  side trigger strip top (dp). Centred as
+ *  settled, but never covering the capsule
+ *  pancake zone at the top corner of the same
+ *  edge — in outer landscape the centred 96dp
+ *  strip (top ~158dp of ~412dp) overlapped the
+ *  pancake window bottom, and this window is
+ *  added after the capsule, so it ate pancake
+ *  taps in the overlap. Shift down only as far
+ *  as clearing the zone (+8dp) requires; tall
+ *  surfaces keep the exact centred position.
+ *  Bottom dock trigger is bottom-centre, capsule
+ *  top corner — no overlap, unchanged. Pure. */
+fun taskbarSideTriggerTopDp(surfaceHeightDp: Int,
+                            triggerHeightDp: Int,
+                            capsuleZoneBottomDp: Int): Int {
+    val centred = (surfaceHeightDp -
+        triggerHeightDp) / 2
+    val clearTop = capsuleZoneBottomDp + 8
+    val maxTop = (surfaceHeightDp -
+        triggerHeightDp - 8).coerceAtLeast(0)
+    return centred.coerceAtLeast(clearTop)
+        .coerceAtMost(maxOf(maxTop, clearTop))
+}
+
+/** v112: rail/band backdrop scrim alphas
+ *  matching the Library sheet (sheetSolid +
+ *  vertical scrim .16/.06/.20 in
+ *  LibraryOverlayActivity). Without it the rail
+ *  read as a lighter divider strip beside the
+ *  sheet (measured 28,30,45 vs sheet 26,28,41
+ *  side, 22,24,36 bottom). Side rail is full
+ *  height: same vertical gradient. Bottom band
+ *  continues the sheet's bottom stop (.20)
+ *  uniformly. Pure, tested. */
+fun taskbarRailScrimAlphas(
+        dockPosition: String): List<Float> =
+    if (dockPosition == "bottom")
+        listOf(.20f, .20f)
+    else listOf(.16f, .06f, .20f)
+
 fun taskbarTriggerTouchable(hidden: Boolean,
                             libraryOpen: Boolean): Boolean =
     // v108 (Barney): the strip stays touchable
@@ -898,8 +939,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             shownRailOnly = railOnly
         val bandDp = taskbarBottomBandDp(
             bottomFramePadDp(prefs))
-        // Library window excludes band + 8dp frame
-        // gap (v110: pill frame touched sheet frame).
+        // Library window excludes the band only;
+        // its opaque backdrop covers the 8dp frame
+        // gap strip (v112: excluding the gap showed
+        // a black app strip). Content/handle keep
+        // the 8dp visual frame gap inside it.
         val exclusionDp = libraryBottomExclusionDp(bandDp)
         if (LibraryOverlayState.bottomBandDp != exclusionDp)
             LibraryOverlayState.bottomBandDp = exclusionDp
@@ -1033,7 +1077,39 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     params.gravity = Gravity.CENTER_VERTICAL or
                         if (dockPos == "left")
                             Gravity.LEFT else Gravity.RIGHT
-                    params.x = 0; params.y = 0
+                    params.x = 0
+                    // v112: centred, but shifted down
+                    // clear of the capsule pancake
+                    // zone on this same edge (outer
+                    // landscape overlap ate pancake
+                    // taps — see taskbarSideTriggerTopDp).
+                    val bounds = try {
+                        wm.currentWindowMetrics.bounds
+                    } catch (e: Exception) { null }
+                    val density = resources
+                        .displayMetrics.density
+                    val surfaceHDp = if (bounds != null &&
+                            density > 0f)
+                        (bounds.height() / density).toInt()
+                        else resources.configuration
+                            .screenHeightDp
+                    val recordedAnchorPx = if (bounds != null)
+                        capsuleAnchorTopPx(
+                            prefs.capsuleAnchorsPx,
+                            bounds.width(), bounds.height())
+                        else -1
+                    val anchorDp = if (recordedAnchorPx >= 0 &&
+                            density > 0f)
+                        (recordedAnchorPx / density).toInt()
+                        else 108
+                    val desiredTopDp =
+                        taskbarSideTriggerTopDp(surfaceHDp,
+                            TASKBAR_TRIGGER_SIDE_HEIGHT_DP,
+                            capsuleZoneBottomDp(anchorDp))
+                    val centredTopDp = (surfaceHDp -
+                        TASKBAR_TRIGGER_SIDE_HEIGHT_DP) / 2
+                    params.y = dp(desiredTopDp -
+                        centredTopDp)
                 }
                 else -> {
                     // v78 (Barney): bottom trigger was
@@ -2153,7 +2229,34 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 .sheetSolid.copy(
                                                     alpha =
                                                         it.second)
-                                        }.toTypedArray()))))
+                                        }.toTypedArray())))) {
+                                // v112: same scrim the
+                                // Library sheet paints
+                                // over sheetSolid, so
+                                // rail/band matches the
+                                // sheet with no divider
+                                // seam (see
+                                // taskbarRailScrimAlphas).
+                                val scrimAlphas =
+                                    taskbarRailScrimAlphas(
+                                        dockPos)
+                                val scrimColors = if (sideDock)
+                                    listOf(theme.scrimTop,
+                                        theme.scrimMid,
+                                        theme.scrimBottom)
+                                    else listOf(
+                                        theme.scrimBottom,
+                                        theme.scrimBottom)
+                                Box(Modifier.fillMaxSize()
+                                    .background(Brush
+                                        .verticalGradient(
+                                            scrimAlphas
+                                                .zip(scrimColors)
+                                                .map { (a, c) ->
+                                                    c.copy(
+                                                        alpha = a)
+                                                })))
+                              }
                               Box(Modifier.fillMaxSize()
                                 // v105: bottom rail-only
                                 // window is anchored to the
@@ -2517,13 +2620,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             shownWindow -> fullRoot = view
             else -> triggerRoot = view }
         try { wm.addView(view, params) } catch (e: Exception) { }
-        // v107 (Barney video: capsule pill clipped/
-        // gone under taskbar+Library): a newly added
-        // shown window lands ABOVE the capsule
-        // overlay (same type, later add wins) and
-        // the rail backdrop paints over it. Raise
-        // the capsule back on top.
-        if (shownWindow) IslandOverlayService.raise(this)
+        // v112 ownership rule (Barney: capsule
+        // cannot open from pancake after the
+        // taskbar triggered once): NEVER raise the
+        // capsule by remove/re-adding its
+        // ComposeView above this window — that
+        // left it visible but touch-dead. This
+        // shown/rail window sits above the capsule
+        // while up (summon not required then);
+        // removeShownWindows() on hide removes it
+        // entirely and the untouched capsule is
+        // topmost/tappable again. See
+        // capsuleSummonAvailable.
         if (!shownWindow) layoutWindow()
     }
 

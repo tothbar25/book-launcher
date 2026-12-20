@@ -28,10 +28,12 @@ class V110Test {
   assertEquals(PancakeGesture.None, pancakeGestureAction(30f,40f,100,false,true))
  }
  @Test fun libraryGapAboveSearchPill() {
-  // Band 110+pad; exclusion adds home 8dp gap so
-  // pill top (band top) clears sheet hairline.
-  assertEquals(118, libraryBottomExclusionDp(taskbarBottomBandDp(0f)))
-  assertEquals(142, libraryBottomExclusionDp(taskbarBottomBandDp(24f)))
+  // v112 supersedes: window excludes band only,
+  // opaque backdrop covers the 8dp gap strip
+  // (excluding it showed a black app strip);
+  // content/handle insets keep the visual gap.
+  assertEquals(110, libraryBottomExclusionDp(taskbarBottomBandDp(0f)))
+  assertEquals(134, libraryBottomExclusionDp(taskbarBottomBandDp(24f)))
   assertEquals(8, LIBRARY_FRAME_GAP_DP)
  }
 }

@@ -109,8 +109,32 @@ const val LIBRARY_BOTTOM_BAND_DP = 126
  *  unchanged (rail window geometry untouched).
  *  Pure, tested. */
 const val LIBRARY_FRAME_GAP_DP = 8
+/** v112 (Barney screenshot: black strip + app
+ *  text "Boo(k) Launcher v109.apk" between the
+ *  Library sheet and the dock band): v110/v111
+ *  excluded band + 8dp gap from the Library
+ *  WINDOW, so the gap strip showed the app
+ *  underneath (measured ~22px black strip).
+ *  The window now excludes only the band; the
+ *  opaque sheet backdrop paints the full window
+ *  including the gap strip, while content and
+ *  handle keep their exact v111 absolute
+ *  positions via +8dp insets inside the taller
+ *  window (libraryRetractBottomInsetDp, handle
+ *  bottom pad). Visual 8dp frame gap between
+ *  sheet content frame and search pill frame is
+ *  preserved; dock/pill geometry untouched.
+ *  Pure, tested. */
 fun libraryBottomExclusionDp(bandDp: Int): Int =
-    bandDp + LIBRARY_FRAME_GAP_DP
+    bandDp
+
+/** Handle pill bottom pad: v111 seat (2dp above
+ *  the old window bottom) preserved inside the
+ *  v112 window that extends LIBRARY_FRAME_GAP_DP
+ *  lower to cover the gap strip. Pure. */
+fun libraryRetractHandleBottomPadDp(
+        sideDock: Boolean): Int =
+    if (sideDock) 0 else 2 + LIBRARY_FRAME_GAP_DP
 
 /** v105 (Barney video over My Files: Library
  *  ghosted over the app, barely visible): backdrop
@@ -198,7 +222,11 @@ fun libraryRetractHandlePlacement(
 
 fun libraryRetractBottomInsetDp(
         dockPosition: String): Int =
-    if (dockPosition == "bottom") 72 else 34
+    // v112: + frame gap — window extends that
+    // much lower (backdrop covers the gap strip),
+    // content keeps its exact v111 position.
+    if (dockPosition == "bottom")
+        72 + LIBRARY_FRAME_GAP_DP else 34
 
 /** Extra (start, end) logical content insets
  *  clearing the side retract handle. Dock side
@@ -736,8 +764,9 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     end = if (dockPos == "left")
                                         libraryRetractChipEdgePadDp()
                                             .dp else 0.dp,
-                                    bottom = if (sideDock) 0.dp
-                                        else 2.dp)
+                                    bottom =
+                                        libraryRetractHandleBottomPadDp(
+                                            sideDock).dp)
                                 .size(if (sideDock)
                                         LIBRARY_RETRACT_CHIP_W_DP.dp
                                         else 96.dp,

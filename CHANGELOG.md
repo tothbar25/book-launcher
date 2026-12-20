@@ -5,6 +5,40 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.112.0 (118)
+- Capsule summon root-cause fix: capsule window
+  is NEVER remove/re-added above taskbar windows
+  (raiseWindow/ACTION_RAISE deleted — that left a
+  visible-but-touch-dead ComposeView after the
+  taskbar triggered once). Ownership rule: shown
+  taskbar/Library rail sits above the capsule
+  while up (summon not required then); hiding
+  removes its window entirely and the untouched
+  capsule is topmost/tappable again. Side trigger
+  strip shifts clear of the pancake zone in
+  short landscape surfaces (centred overlap ate
+  pancake taps); bottom trigger never overlapped.
+- Capsule placement closed-loop self-calibration
+  (no more offset guessing): after layout per
+  phase, root getLocationOnScreen() is measured
+  against the intended physical target (expanded
+  window top 0 + internal anchor padding,
+  minimised anchor, pancake anchor-12dp) and
+  params.y corrected by target-measured, max 2
+  attempts per phase entry, total clamp +/-200px,
+  stop within 2px. Per phase+surface; minimised/
+  pancake seed each other. Pancake touch box now
+  fully inside its transition box (36dp).
+- Bottom Library black band fixed: Library
+  window excludes the dock band only and its
+  opaque backdrop covers the 8dp frame-gap strip
+  (excluding the gap showed the app); content
+  inset +8dp and handle pad +8dp keep exact v111
+  positions and the 8dp visual frame gap.
+  Rail/band backdrop now paints the sheet scrim
+  so side rail and bottom band match the sheet
+  with no divider seam.
+
 ## 0.111.0 (117)
 - Capsule overlay restored: 110px was a clamp
   floor, not frame offset. Window Y never

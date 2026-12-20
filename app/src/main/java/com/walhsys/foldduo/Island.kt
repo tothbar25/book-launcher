@@ -711,6 +711,102 @@ fun capsuleOverlayWindowYPx(expanded: Boolean,
     // pancake Y=anchor. frameOffsetPx ignored.
     if (expanded) 0 else anchorPx.coerceAtLeast(0)
 
+/** v112 (Barney furious, v105-v111 oscillation:
+ *  expanded bubbles over Downloads top ~156px vs
+ *  home ~46px on 1248x1736 — exactly one status
+ *  bar — while v111 already set Y=0 + NO_LIMITS +
+ *  fitInsetsTypes=0 + internal padding=anchor):
+ *  STOP guessing whether the frame is inset or
+ *  the anchor includes the status bar. Closed-loop
+ *  self-calibration: after the window is added /
+ *  laid out for a phase, measure the root view's
+ *  getLocationOnScreen() top against the intended
+ *  physical target top and adjust params.y by
+ *  (target - measured). At most two corrections
+ *  per phase entry, total correction clamped to
+ *  +/-200px, stop when within 2px — it can never
+ *  run away, and a clamped frame simply stops
+ *  after two tries at a still-visible position.
+ *  Correction is per phase + surface bounds
+ *  (expanded full-screen frame behaviour can
+ *  differ from the small minimised/pancake
+ *  window; those two seed each other). Minimised,
+ *  pancake and expanded all share the one home
+ *  anchor; only the window-top target differs.
+ *  Pure, tested. */
+const val CAPSULE_CALIBRATION_MAX_PX = 200
+const val CAPSULE_CALIBRATION_TOLERANCE_PX = 2
+const val CAPSULE_CALIBRATION_MAX_ATTEMPTS = 2
+
+/** Intended physical window-top for a phase:
+ *  expanded full-screen window top = screen top
+ *  (anchor is internal padding); minimised =
+ *  anchor; pancake = anchor lifted by half the
+ *  extra touch height so its centre matches the
+ *  minimised bubble centre (12dp lift, 72dp
+ *  window, 40dp sliver centred). Phase 0 hidden
+ *  is never calibrated (1x1 non-touchable). */
+fun capsuleWindowTargetTopPx(expanded: Boolean,
+                             phase: Int,
+                             anchorPx: Int,
+                             pancakeLiftPx: Int): Int = when {
+    expanded -> 0
+    phase == 2 -> (anchorPx - pancakeLiftPx)
+        .coerceAtLeast(0)
+    else -> anchorPx.coerceAtLeast(0) }
+
+/** Next total correction, or null to stop
+ *  (already on target, attempts exhausted, or
+ *  the clamp leaves nothing more to give). */
+fun capsuleCalibrationCorrectionPx(targetTopPx: Int,
+                                   measuredTopPx: Int,
+                                   currentCorrectionPx: Int,
+                                   attemptsUsed: Int): Int? {
+    if (attemptsUsed >=
+            CAPSULE_CALIBRATION_MAX_ATTEMPTS)
+        return null
+    val delta = targetTopPx - measuredTopPx
+    if (kotlin.math.abs(delta) <=
+            CAPSULE_CALIBRATION_TOLERANCE_PX)
+        return null
+    val next = (currentCorrectionPx + delta)
+        .coerceIn(-CAPSULE_CALIBRATION_MAX_PX,
+            CAPSULE_CALIBRATION_MAX_PX)
+    return if (next == currentCorrectionPx) null
+        else next
+}
+
+fun capsuleCalibratedYPx(targetTopPx: Int,
+                         correctionPx: Int): Int =
+    targetTopPx + correctionPx.coerceIn(
+        -CAPSULE_CALIBRATION_MAX_PX,
+        CAPSULE_CALIBRATION_MAX_PX)
+
+/** v112 window ownership (Barney: capsule cannot
+ *  open from pancake after the taskbar triggered
+ *  once): the capsule ComposeView is NEVER
+ *  remove/re-added to raise it above taskbar
+ *  windows — that left a visible-but-dead
+ *  composition/touch target. Ownership rule: the
+ *  shown taskbar / Library rail window sits above
+ *  the capsule while it is up (pancake summon is
+ *  not required then); the moment it hides, its
+ *  window is removed and the capsule — untouched
+ *  since service start — is topmost and tappable
+ *  again. Pure, tested. */
+fun capsuleSummonAvailable(taskbarShown: Boolean,
+                           libraryOpen: Boolean): Boolean =
+    !taskbarShown && !libraryOpen
+
+/** v112: capsule zone bottom (dp from screen
+ *  top) the side taskbar trigger must clear:
+ *  pancake window bottom = anchor - 12dp lift +
+ *  72dp height. Anchor is the recorded home top
+ *  (clamped as in the overlay); fallback before
+ *  home is shown is status bar + max home offset. */
+fun capsuleZoneBottomDp(anchorDp: Int): Int =
+    anchorDp.coerceIn(16, 140) + 60
+
 /** v110 (Barney outer screenshots 15:19, expanded
  *  bubbles over Downloads exactly 110px — one
  *  status bar at density ~3 — lower than home,

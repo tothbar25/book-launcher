@@ -124,10 +124,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // span so the card/bubble never jumps vertically
     // crossing expand/minimise.
     private var windowFullScreen by mutableStateOf(false)
-    // v106: measured overlay frame offset (see
-    // capsuleOverlayWindowYPx) — locY minus
-    // paramsY, invariant under Y changes.
-    private var frameOffsetPx by mutableStateOf(0)
+    // v112 closed-loop self-calibration (see
+    // capsuleCalibrationCorrectionPx): measured
+    // correction per phase+surface, applied to
+    // every window Y for that phase. The capsule
+    // window itself is added once at service
+    // start and never remove/re-added (v112
+    // ownership rule — raiseWindow deleted).
+    private val calibrationCorrections =
+        mutableMapOf<String, Int>()
+    private var calibrationSessionKey: String? = null
+    private var calibrationAttempts = 0
     // v44: when the launcher was last left with a live
     // capsule. Inside OVERLAY_CROSSING_GUARD_MS of it the
     // overlay must stay pancaked (see Island.kt) — the
@@ -176,6 +183,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         // Fold/rotate while over another app: re-anchor.
+        // v112: frame behaviour can differ on the new
+        // surface — drop measured corrections and
+        // re-calibrate from the plain target.
+        calibrationCorrections.clear()
+        calibrationSessionKey = null
+        calibrationAttempts = 0
         handler.post { refresh() }
     }
 
@@ -187,7 +200,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // immediate refresh so the capsule crosses between
         // launcher and app with no 400ms-tick gap/flash.
         if (intent?.action == ACTION_REFRESH) refresh()
-        if (intent?.action == ACTION_RAISE) raiseWindow()
         return START_STICKY
     }
 
@@ -406,13 +418,127 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return (topDp * density).toInt().coerceIn(dp(16), dp(140))
     }
 
+    /** v112 calibration key: phase kind + physical
+     *  surface bounds. Expanded (full-screen) frame
+     *  behaviour can differ from the small window,
+     *  so it calibrates separately; minimised and
+     *  pancake are the same small window resized
+     *  and seed each other's correction. */
+    private fun calibrationKey(expanded: Boolean,
+                               phase: Int): String {
+        val bounds = try {
+            wm.currentWindowMetrics.bounds
+        } catch (e: Exception) { null }
+        val kind = when {
+            expanded -> "expanded"
+            phase == 2 -> "pancake"
+            else -> "mini" }
+        return "$kind/${bounds?.width() ?: 0}x" +
+            "${bounds?.height() ?: 0}"
+    }
+
+    private fun calibrationCorrection(
+            expanded: Boolean, phase: Int): Int {
+        val key = calibrationKey(expanded, phase)
+        calibrationCorrections[key]?.let { return it }
+        if (!expanded) {
+            val other = calibrationKey(false,
+                if (phase == 2) 1 else 2)
+            calibrationCorrections[other]?.let {
+                return it }
+        }
+        return 0
+    }
+
+    /** v112: window Y = intended physical target
+     *  top + measured correction for this phase.
+     *  Before first measurement the correction is
+     *  0 (plain v111 target); calibration then
+     *  closes the loop from the actual frame. */
+    private fun desiredWindowYPx(expanded: Boolean,
+                                 phase: Int,
+                                 anchorPx: Int): Int =
+        capsuleCalibratedYPx(
+            capsuleWindowTargetTopPx(expanded, phase,
+                anchorPx, dp(12)),
+            calibrationCorrection(expanded, phase))
+
+    /** v112: measure after layout and correct at
+     *  most twice per phase entry (see
+     *  capsuleCalibrationCorrectionPx). Runs on
+     *  phase/surface change via setPhase and the
+     *  expand/minimise window change — never on a
+     *  refresh tick loop: a settled correction
+     *  measures within tolerance and stops. The
+     *  window size must already match the phase
+     *  (minimise morph keeps the full-screen
+     *  window for 340ms; calibrating the mini
+     *  target against that frame would poison
+     *  the correction). */
+    private fun scheduleCalibration() {
+        val view = root ?: return
+        view.post { calibrateOnce() }
+    }
+
+    private fun calibrateOnce() {
+        val view = root ?: return
+        val phase = overlayPhase
+        if (phase == 0 || !view.isAttachedToWindow)
+            return
+        val expanded = phase == 1 &&
+            IslandState.mode.value ==
+                CapsuleMode.Expanded
+        val bounds = try {
+            wm.currentWindowMetrics.bounds
+        } catch (e: Exception) { null } ?: return
+        val sizeMatches = when {
+            expanded ->
+                view.width >= bounds.width() - dp(4) &&
+                view.height >= bounds.height() - dp(4)
+            phase == 2 ->
+                view.width == dp(36) &&
+                view.height == dp(72)
+            else ->
+                view.height == dp(60) &&
+                view.width == miniWindowWidthPx() }
+        if (!sizeMatches) return
+        val key = calibrationKey(expanded, phase)
+        if (key != calibrationSessionKey) {
+            calibrationSessionKey = key
+            calibrationAttempts = 0
+        }
+        val prefs = PrefsStore.get(this)
+        val target = capsuleWindowTargetTopPx(
+            expanded, phase, capsuleWindowYPx(prefs),
+            dp(12))
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val current = calibrationCorrection(
+            expanded, phase)
+        val next = capsuleCalibrationCorrectionPx(
+            target, loc[1], current,
+            calibrationAttempts) ?: return
+        calibrationAttempts++
+        calibrationCorrections[key] = next
+        val params = view.layoutParams
+            as? WindowManager.LayoutParams ?: return
+        params.y = capsuleCalibratedYPx(target, next)
+        try { wm.updateViewLayout(view, params) }
+        catch (e: Exception) { return }
+        // Re-measure once the corrected frame lays
+        // out; the pure guard stops at tolerance /
+        // two attempts / clamp, never runs away.
+        view.post { calibrateOnce() }
+    }
+
     private fun buildWindow() {
         val prefs = PrefsStore.get(this)
         val view = ComposeView(this).apply {
-            // v107: lifecycle-destroyed, not detach —
-            // raiseWindow() remove/re-adds this view
-            // above taskbar windows; detach-dispose
-            // would recompose/flicker/lose state.
+            // Lifecycle-destroyed, not detach: this
+            // view is added once and never
+            // remove/re-added (v112 ownership rule);
+            // detach-dispose would recompose/flicker/
+            // lose state on any transient detach.
             setViewCompositionStrategy(
                 ViewCompositionStrategy
                     .DisposeOnLifecycleDestroyed(
@@ -591,9 +717,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     // is internal
                                                     // padding now.
                                                     params.y =
-                                                        capsuleOverlayWindowYPx(
-                                                            true, 0,
-                                                            frameOffsetPx)
+                                                        desiredWindowYPx(
+                                                            true, 1,
+                                                            capsuleWindowYPx(prefs))
                                                     windowFullScreen = true
                                                     // No blur-behind
                                                     // full-screen.
@@ -602,6 +728,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     try { wm.updateViewLayout(
                                                         view, params) }
                                                     catch (e: Exception) { }
+                                                    scheduleCalibration()
                                                 } else {
                                                     handler.postDelayed({
                                                         if (overlayPhase == 1 &&
@@ -615,10 +742,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                             // window-Y
                                                             // anchor.
                                                             params.y =
-                                                                capsuleOverlayWindowYPx(
-                                                                    false,
-                                                                    capsuleWindowYPx(prefs),
-                                                                    frameOffsetPx)
+                                                                desiredWindowYPx(
+                                                                    false, 1,
+                                                                    capsuleWindowYPx(prefs))
                                                             windowFullScreen =
                                                                 false
                                                             if (prefs.colourScheme.startsWith("glass") &&
@@ -629,6 +755,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                                 .updateViewLayout(
                                                                     view, params) }
                                                             catch (e: Exception) { }
+                                                            scheduleCalibration()
                                                         }
                                                     }, 340)
                                                 }
@@ -821,9 +948,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
         // centred anchor, identical to home.
-        val wantY = capsuleOverlayWindowYPx(expanded,
-            capsuleWindowYPx(PrefsStore.get(this)),
-            frameOffsetPx).let { if (phase == 2) (it - dp(12)).coerceAtLeast(0) else it }
+        val wantY = desiredWindowYPx(expanded, phase,
+            capsuleWindowYPx(PrefsStore.get(this)))
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
         if (params.flags != wantFlags || params.width != wantW ||
@@ -852,6 +978,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             if (phase != 0) listOf(android.graphics.Rect(
                 0, 0, view.width, view.height))
             else emptyList() } catch (e: Exception) { } }
+        scheduleCalibration()
         scheduleRetract()
     }
 
@@ -907,10 +1034,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // v96: never re-anchor Y while expanded —
             // full-screen window stays Y=0, offset is
             // internal padding matching home.
-            val y = capsuleOverlayWindowYPx(
+            val y = desiredWindowYPx(
                 IslandState.mode.value ==
-                    CapsuleMode.Expanded,
-                capsuleWindowYPx(prefs), frameOffsetPx)
+                    CapsuleMode.Expanded &&
+                    overlayPhase == 1,
+                overlayPhase, capsuleWindowYPx(prefs))
             if (dockRight != lastDockRight || params.y != y ||
                 params.gravity != gravity) {
                 lastDockRight = dockRight
@@ -1017,38 +1145,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
         scheduleDeadlineTick()
     }
 
-    /** v107: re-add capsule window on top of
-     *  taskbar shown windows added after it. */
-    private fun raiseWindow() {
-        val view = root ?: return
-        val params = view.layoutParams
-            as? WindowManager.LayoutParams ?: return
-        try {
-            wm.removeView(view)
-            wm.addView(view, params)
-            view.post { try {
-                view.systemGestureExclusionRects =
-                    if (overlayPhase != 0) listOf(
-                        android.graphics.Rect(0, 0,
-                            view.width, view.height))
-                    else emptyList()
-            } catch (e: Exception) { } }
-        } catch (e: Exception) { }
-    }
-
     companion object {
-        const val ACTION_RAISE =
-            "com.walhsys.foldduo.action.CAPSULE_RAISE"
-        fun raise(context: Context) {
-            if (!Settings.canDrawOverlays(context)) return
-            val prefs = PrefsStore.get(context)
-            if (!prefs.islandOverlay || !prefs.islandOn) return
-            try {
-                context.startService(
-                    Intent(context, IslandOverlayService::class.java)
-                        .setAction(ACTION_RAISE))
-            } catch (e: Exception) { }
-        }
+        // v112: no ACTION_RAISE — the capsule window
+        // is never remove/re-added above taskbar
+        // windows (see capsuleSummonAvailable).
         const val ACTION_REFRESH =
             "com.walhsys.foldduo.action.CAPSULE_REFRESH"
         /** Immediate phase refresh on launcher start/stop.
@@ -1120,7 +1220,13 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     // gets squeezed by this box (was 380).
     val widthDp = if (expanded)
         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
-        else miniWidthDp + (26f - miniWidthDp) * p
+        // v112: pancake rest width = the full 36dp
+        // touch strip, so EdgePancake is entirely
+        // inside this box's hit bounds (at 26dp it
+        // overflowed 10dp and Compose hit-testing
+        // could miss the overflow part). Visual
+        // sliver unchanged (edge-aligned).
+        else miniWidthDp + (36f - miniWidthDp) * p
     Box(Modifier.width(widthDp.dp)
             .then(if (expanded) Modifier
                   else Modifier.height((44f + (PANCAKE_TAP_HEIGHT_DP - 44f) * p).dp)),

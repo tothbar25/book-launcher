@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 117
+const val CURRENT_VERSION_CODE = 118
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.112.0", 118,
+        "Capsule summon and placement fixed for good",
+        "\u2022 The capsule opens from its edge pancake again after using the taskbar: the capsule window is never rebuilt above the taskbar any more, so it cannot go touch-dead. While the taskbar or Library is open the capsule waits underneath; as soon as it closes, the pancake is tappable again.\n\u2022 Expanded, minimised and pancake capsule now measure their actual on-screen position and self-correct to the exact home anchor, instead of guessing offsets \u2014 no more one-status-bar drop over other apps, and the pancake sits centred on the minimised bubble.\n\u2022 No more black strip with the app showing between the bottom-dock Library sheet and the dock: the sheet background now covers that gap, and the side rail matches the sheet with no divider seam.",
+        "Kapszula-nyitás és -elhelyezés végleg javítva",
+        "\u2022 A kapszula a tálca használata után is újra megnyílik a szélén lévő palacsintáról: a kapszula ablaka többé nem épül újra a tálca fölé, így nem válhat érintésre érzéketlenné. Amíg a tálca vagy a Könyvtár nyitva van, a kapszula alatta vár; amint bezárul, a palacsinta újra koppintható.\n\u2022 A kibontott, kicsinyített és palacsinta kapszula most megméri a tényleges képernyőpozícióját, és önkorrekcióval a pontos kezdőképernyő-horgonyra áll, ahelyett hogy eltolásokat találgatna \u2014 nincs többé egy állapotsávnyi esés más alkalmazások felett, a palacsinta pedig a kicsinyített buborék közepére kerül.\n\u2022 Nincs többé fekete csík az alkalmazás látszásával az alsó dokkos Könyvtár lapja és a dokk között: a lap háttere most lefedi azt a rést, az oldalsó sín pedig varrat nélkül illeszkedik a laphoz."),
     ChangelogEntry("0.111.0", 117,
         "Capsule overlay restored, safe anchor",
         "\u2022 The capsule over other apps is back in every mode: expanded, minimised and pancake. The overlay window no longer moves above the screen; the expanded bubbles sit at the home anchor inside a safe full-screen window.",

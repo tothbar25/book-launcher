@@ -792,3 +792,5 @@ to v107 (verified before delivery).
 - v110 (0.110.0/116): no new permission/endpoint/SDK/data; capsule overlay window flag/geometry and Library exclusion only. Direct update over v109, cert identical (verified before delivery).
 
 - v111 (0.111.0/117): no new permission/endpoint/SDK/data; capsule overlay geometry only. Direct update over v110, cert identical (verified before delivery).
+
+- v112 (0.112.0/118): no new permission/endpoint/SDK/data; capsule/taskbar/Library overlay window ownership, self-calibration geometry and backdrop painting only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v111, cert identical (verified before delivery).

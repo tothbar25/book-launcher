@@ -1890,7 +1890,23 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
  *  clear of them at either extreme). Pure. */
 const val SIDE_DOCK_BIAS_DEFAULT = -0.35f
 fun sideDockBiasClamped(v: Float): Float =
-    v.coerceIn(-0.85f, 0.85f)
+    v.coerceIn(-0.97f, 0.97f)
+/** v121 (Barney): taller phones get a bigger dock
+ *  move range, scaled proportionally with surface
+ *  height: +-0.85 up to 760dp, +-0.97 from 1040dp,
+ *  linear between. Short surfaces keep the old
+ *  range so the dock stays clear of the capsule
+ *  and search reserves. Pure. */
+fun sideDockBiasLimit(surfaceHeightDp: Int): Float {
+    val t = ((surfaceHeightDp - 760) / 280f)
+        .coerceIn(0f, 1f)
+    return 0.85f + 0.12f * t
+}
+fun sideDockBiasForSurface(v: Float,
+        surfaceHeightDp: Int): Float {
+    val lim = sideDockBiasLimit(surfaceHeightDp)
+    return v.coerceIn(-lim, lim)
+}
 fun sideDockCentreDp(surfaceHeightDp: Int, bias: Float,
                      topReserveDp: Int = 72,
                      bottomReserveDp: Int = 128): Float {
@@ -1898,6 +1914,30 @@ fun sideDockCentreDp(surfaceHeightDp: Int, bias: Float,
         bottomReserveDp).coerceAtLeast(1)
     return topReserveDp + avail *
         (sideDockBiasClamped(bias) + 1f) / 2f
+}
+/** v121: trigger anchor. At the default bias the
+ *  trigger returns to its exact pre-v119 anchor
+ *  (screen centre, capsule-zone shift aside);
+ *  moving the dock moves the trigger by the same
+ *  delta the dock centre moved. Reset therefore
+ *  restores every dependent exactly. Pure. */
+fun sideDockTriggerCentreDp(surfaceHeightDp: Int,
+        bias: Float, bottomReserveDp: Int = 128): Float =
+    surfaceHeightDp / 2f +
+        (sideDockCentreDp(surfaceHeightDp, bias,
+            bottomReserveDp = bottomReserveDp) -
+         sideDockCentreDp(surfaceHeightDp,
+            SIDE_DOCK_BIAS_DEFAULT,
+            bottomReserveDp = bottomReserveDp))
+/** v121: release snap for the dock-height drag:
+ *  magnet to the default near it, else nearest
+ *  0.05 step. Pure. */
+fun sideDockBiasSnap(v: Float): Float {
+    val c = sideDockBiasClamped(v)
+    if (kotlin.math.abs(c - SIDE_DOCK_BIAS_DEFAULT) <= 0.04f)
+        return SIDE_DOCK_BIAS_DEFAULT
+    return sideDockBiasClamped(
+        kotlin.math.round(c / 0.05f) * 0.05f)
 }
 fun sideDockBiasFromDrag(current: Float, deltaYPx: Float,
                          railHeightPx: Float): Float =

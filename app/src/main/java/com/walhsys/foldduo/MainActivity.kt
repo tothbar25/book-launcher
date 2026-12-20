@@ -13032,11 +13032,18 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     Text(tr("Side dock height"),
                         color = theme.onSheet,
                         fontSize = 16.sp)
-                    Slider(value = prefs.sideDockBias,
+                    val dockBiasLimit = sideDockBiasLimit(
+                        LocalConfiguration.current
+                            .screenHeightDp)
+                    Slider(value = sideDockBiasForSurface(
+                            prefs.sideDockBias,
+                            LocalConfiguration.current
+                                .screenHeightDp),
                         onValueChange = {
                             prefs.updateSideDockBias(it) },
-                        valueRange = -0.85f..0.85f,
-                        steps = 33)
+                        valueRange = -dockBiasLimit..
+                            dockBiasLimit,
+                        steps = 38)
                 }
                 Box(Modifier.width(28.dp).height(72.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -13052,6 +13059,11 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         .background(theme.accent))
                 }
             }
+            // v121 (Barney): reset also in main Dock
+            // settings, not only page-edit menu.
+            Spacer(Modifier.height(8.dp))
+            DuoChip(tr("Reset position & height"), false) {
+                prefs.resetDockPositionAndHeight() }
             }
             Spacer(Modifier.height(12.dp))
             // v91 (Barney): Automatic dock is just a

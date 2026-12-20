@@ -73,6 +73,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -812,6 +813,17 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 // so the dock no longer shifts/shrinks for it.
                 val islandShift = 0.dp
                 val dockScale = 1f
+                // v121: transient drag bias. The dock
+                // follows the finger from this state;
+                // prefs (and the disk write) commit
+                // once, snapped, on release.
+                var dockDragBias by remember {
+                    mutableStateOf<Float?>(null) }
+                val effectiveDockBias =
+                    sideDockBiasForSurface(dockDragBias
+                        ?: prefs.sideDockBias,
+                        LocalConfiguration.current
+                            .screenHeightDp)
               AnimatedVisibility(
                 visible = !librarySearchExpanded,
                 enter = fadeIn(tween(220)),
@@ -821,7 +833,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 Box(Modifier.fillMaxSize()
                     .padding(top = topReserve.dp + islandShift, bottom = bottomReserve.dp),
                     contentAlignment = BiasAlignment(0f,
-                        prefs.sideDockBias)) {
+                        effectiveDockBias)) {
                     Box(Modifier.scale(dockScale)) {
                         DockBar(dock, recents, vertical = true, prefs = prefs, allApps = apps,
                             suggestedKeys = suggestedDockKeys,
@@ -839,22 +851,55 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                     !onLibraryPage && !pageEdit && !searchOverlayOpen) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
                     SearchDots(vertical = true, dotColour = searchDotColour, providerId = prefs.searchProvider, prefs = prefs, onDeviceSearch = onSearch, onGoogleSearch = onGoogleSearch)
                 }
-                // v119: drag the side dock up/down in
-                // page edit (settings slider mirrors).
+                // v121: drag the side dock up/down in
+                // page edit. v119 keyed pointerInput
+                // on the bias itself, so every drag
+                // event restarted the detector and
+                // the handle stuttered through the
+                // dock icons; it also aligned the
+                // handle in the full-height box while
+                // the dock sits in the padded rail,
+                // so handle and dock travelled at
+                // different rates. Now: one stable
+                // detector, root-accumulated travel
+                // from the drag-start bias, handle
+                // in the same padded geometry as the
+                // dock (centred on it exactly), dock
+                // follows the finger continuously,
+                // snap + commit on release.
                 if (pageEdit) Box(Modifier.fillMaxSize()
+                    .padding(top = topReserve.dp,
+                        bottom = bottomReserve.dp)
                     .zIndex(20f)
-                    .pointerInput(prefs.sideDockBias) {
-                        detectDragGestures { change, drag ->
+                    .pointerInput(Unit) {
+                        var startBias = 0f
+                        var travelPx = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                startBias =
+                                    effectiveDockBias
+                                travelPx = 0f
+                                dockDragBias = startBias },
+                            onDragEnd = {
+                                dockDragBias?.let {
+                                    prefs.updateSideDockBias(
+                                        sideDockBiasSnap(it)) }
+                                dockDragBias = null },
+                            onDragCancel = {
+                                dockDragBias = null }
+                        ) { change, dragAmount ->
                             change.consume()
-                            prefs.updateSideDockBias(
-                                sideDockBiasFromDrag(
-                                    prefs.sideDockBias,
-                                    drag.y,
-                                    size.height.toFloat()))
+                            travelPx += dragAmount
+                            dockDragBias =
+                                sideDockBiasForSurface(
+                                    sideDockBiasFromDrag(
+                                        startBias, travelPx,
+                                        size.height.toFloat()),
+                                    size.height)
                         }
                     },
                     contentAlignment = BiasAlignment(0f,
-                        prefs.sideDockBias)) {
+                        effectiveDockBias)) {
                     Box(Modifier.width(44.dp)
                         .height(64.dp)
                         .clip(RoundedCornerShape(22.dp))

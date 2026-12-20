@@ -1174,10 +1174,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             density > 0f)
                         (recordedAnchorPx / density).toInt()
                         else 108
-                    // v119: trigger centres on the
-                    // side dock's chosen height, still
-                    // clear of the capsule zone.
-                    val dockCentreDp = sideDockCentreDp(
+                    // v121: trigger follows the dock
+                    // height by delta from default, so
+                    // reset restores the exact pre-v119
+                    // centred anchor (v119 centred it on
+                    // the biased dock centre, way too
+                    // high after a reset).
+                    val dockCentreDp = sideDockTriggerCentreDp(
                         surfaceHDp, prefs.sideDockBias,
                         bottomReserveDp =
                             sideSearchReserveDp(
@@ -2674,13 +2677,30 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 }
             }
         }
-        val match = WindowManager.LayoutParams.MATCH_PARENT
+        // v121 (Barney screenshot): moving the dock
+        // shifted the taskbar background and it no
+        // longer ran full height. MATCH_PARENT is
+        // the inset parent frame on Samsung (the
+        // v114 capsule/Library lesson), so the rail
+        // backdrop stopped short of the physical
+        // edges. Explicit maximum-bounds pixels:
+        // side rail full display height, bottom
+        // band full display width, shown window
+        // full display — background edge to edge
+        // whatever height the dock sits at.
+        val maxBounds = try {
+            wm.maximumWindowMetrics.bounds
+        } catch (e: Exception) { null }
+        val fullW = maxBounds?.width()
+            ?: WindowManager.LayoutParams.MATCH_PARENT
+        val fullH = maxBounds?.height()
+            ?: WindowManager.LayoutParams.MATCH_PARENT
         val params = if (shownWindow)
             WindowManager.LayoutParams(
                 if (railWindow && railDockPos != "bottom")
-                    dp(SIDE_RAIL_WIDTH_DP.toInt()) else match,
+                    dp(SIDE_RAIL_WIDTH_DP.toInt()) else fullW,
                 if (railWindow && railDockPos == "bottom")
-                    dp(railBandDp) else match,
+                    dp(railBandDp) else fullH,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

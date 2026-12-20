@@ -49,7 +49,7 @@ class V119Test {
  }
  @Test fun sideDockHeightBias() {
   assertEquals(-0.35f, SIDE_DOCK_BIAS_DEFAULT, 0.001f)
-  assertEquals(0.85f, sideDockBiasClamped(2f), 0.001f)
+  assertEquals(0.97f, sideDockBiasClamped(2f), 0.001f)
   // Centre moves down as bias grows.
   assertTrue(sideDockCentreDp(900, 0.5f) >
       sideDockCentreDp(900, -0.35f))

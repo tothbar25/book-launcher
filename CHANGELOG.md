@@ -5,6 +5,26 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.121.0 (127)
+- Dock-height drag smooth: v119 pointerInput keyed
+  on bias restarted detector every event; handle
+  aligned full-height vs dock padded rail (different
+  rates). One stable vertical detector, root travel
+  from drag-start, transient bias, handle in same
+  padded geometry centred on dock, snap on release
+  (0.05 steps, magnet to default), prefs commit once.
+- Taskbar rail explicit maximum-bounds size:
+  MATCH_PARENT inset frame shifted/shortened
+  background when dock moved; rail full height.
+- Taller phones bigger range proportional
+  (sideDockBiasLimit 0.85<=760dp to 0.97>=1040dp);
+  padded rail + maxExtent fit guarantee no
+  capsule/search overlap, never off screen.
+- Reset trigger anchor: v119 centred trigger on
+  biased dock centre (way up after reset vs previous
+  centred anchor). Trigger = screen centre + dock
+  centre delta from default; reset exact pre-v119.
+
 ## 0.120.0 (126)
 - Slab portrait lock (David: launcher rotated
   landscape on slab): root cause old lock required

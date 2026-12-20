@@ -1,0 +1,44 @@
+package com.walhsys.foldduo
+import org.junit.Test
+import org.junit.Assert.*
+class V121Test {
+ @Test fun resetTriggerExactDefaultAnchor() {
+  // Reset (default bias) = exact pre-v119 centred anchor
+  assertEquals(450f, sideDockTriggerCentreDp(900,
+      SIDE_DOCK_BIAS_DEFAULT), 0.001f)
+  assertEquals(450f, sideDockTriggerCentreDp(900,
+      SIDE_DOCK_BIAS_DEFAULT, 104), 0.001f)
+ }
+ @Test fun triggerFollowsDockDelta() {
+  val moved = sideDockTriggerCentreDp(900, 0.5f)
+  val dockDelta = sideDockCentreDp(900, 0.5f) -
+      sideDockCentreDp(900, SIDE_DOCK_BIAS_DEFAULT)
+  assertEquals(450f + dockDelta, moved, 0.001f)
+  assertTrue(moved > 450f)
+  assertTrue(sideDockTriggerCentreDp(900, -0.85f) < 450f)
+ }
+ @Test fun dragSnap() {
+  assertEquals(SIDE_DOCK_BIAS_DEFAULT,
+      sideDockBiasSnap(-0.32f), 0.001f)
+  assertEquals(0.5f, sideDockBiasSnap(0.51f), 0.001f)
+  assertEquals(-0.95f, sideDockBiasSnap(-2f), 0.001f)
+  assertEquals(0.95f, sideDockBiasSnap(2f), 0.001f)
+ }
+ @Test fun tallerPhoneBiggerRange() {
+  assertEquals(0.85f, sideDockBiasLimit(700), 0.001f)
+  assertEquals(0.97f, sideDockBiasLimit(1100), 0.001f)
+  assertTrue(sideDockBiasLimit(900) >
+      sideDockBiasLimit(800))
+  assertEquals(0.85f,
+      sideDockBiasForSurface(0.97f, 700), 0.001f)
+  assertEquals(0.97f,
+      sideDockBiasForSurface(0.97f, 1100), 0.001f)
+ }
+ @Test fun dragTravelContinuous() {
+  // Same total travel in many small steps = one step
+  var b = SIDE_DOCK_BIAS_DEFAULT
+  repeat(10) { b = sideDockBiasFromDrag(b, 10f, 1000f) }
+  assertEquals(sideDockBiasFromDrag(
+      SIDE_DOCK_BIAS_DEFAULT, 100f, 1000f), b, 0.001f)
+ }
+}

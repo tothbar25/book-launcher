@@ -10,10 +10,20 @@ android {
     // which breaks install-over. From v54 the key is stable.
     signingConfigs {
         getByName("debug") {
-            storeFile = file("../signing/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            // Pinned keystore is not in git (see .gitignore). When it
+            // is present (maintainer builds) sign with it so APKs
+            // install over previous releases; when absent (fresh
+            // clone) fall back to AGP's default debug keystore so
+            // ./gradlew assembleDebug works out of the box. A
+            // fallback-signed build will not install over a release
+            // APK — uninstall first if switching.
+            val pinnedKeystore = file("../signing/debug.keystore")
+            if (pinnedKeystore.exists()) {
+                storeFile = pinnedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
     buildTypes { release { isMinifyEnabled = false } }

@@ -365,6 +365,39 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return config.screenWidthDp to config.screenHeightDp
     }
 
+    /** v114: maximum (full physical display)
+     *  bounds, fallback current. Expanded window
+     *  is sized EXPLICITLY from these — never
+     *  MATCH_PARENT, whose inset parent frame is
+     *  the 110px drop (Barney 0/2 in v113). */
+    private fun maxBounds(): android.graphics.Rect? =
+        try { if (::wm.isInitialized)
+            wm.maximumWindowMetrics.bounds else null
+        } catch (e: Exception) { try {
+            wm.currentWindowMetrics.bounds
+        } catch (e2: Exception) { null } }
+
+    private fun diagFrame(tag: String) {
+        val view = root ?: return
+        val params = view.layoutParams
+            as? WindowManager.LayoutParams ?: return
+        val loc = IntArray(2)
+        try { view.getLocationOnScreen(loc) }
+        catch (e: Exception) { }
+        val cur = try { wm.currentWindowMetrics.bounds }
+            catch (e: Exception) { null }
+        val max = maxBounds()
+        OverlayDiagnostics.log(this, "capsule",
+            overlayDiagFrame(tag, loc[0], loc[1],
+                view.width, view.height, params.x,
+                params.y, params.width, params.height,
+                params.flags, params.gravity) +
+            " type=${params.type} fit=${params.fitInsetsTypes}" +
+            " cur=${cur?.width()}x${cur?.height()}" +
+            " max=${max?.width()}x${max?.height()}" +
+            " phase=$overlayPhase mode=${IslandState.mode.value}")
+    }
+
     /** v40: capsule window Y — centred between the bottom
      *  of the status bar and the top of the dock (side dock;
      *  Barney), identical maths to the in-launcher capsule
@@ -517,8 +550,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 expanded, phase, view.width,
                 view.height, bounds.width(),
                 bounds.height(), miniWindowWidthPx(),
-                dp(36), dp(72), dp(60)))
-            return false
+                dp(36), dp(72), dp(60))) {
+            diagFrame("calib-not-ready expanded=$expanded")
+            return false }
         val key = calibrationKey(expanded, phase)
         if (key != calibrationSessionKey) {
             calibrationSessionKey = key
@@ -534,7 +568,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
             expanded, phase)
         val next = capsuleCalibrationCorrectionPx(
             target, loc[1], current,
-            calibrationAttempts) ?: return true
+            calibrationAttempts)
+        OverlayDiagnostics.log(this, "capsule",
+            "calib expanded=$expanded phase=$phase " +
+            "target=$target locY=${loc[1]} " +
+            "current=$current next=$next " +
+            "attempts=$calibrationAttempts " +
+            "anchor=${capsuleWindowYPx(prefs)}")
+        diagFrame("calib-measure")
+        if (next == null) return true
         calibrationAttempts++
         calibrationCorrections[key] = next
         val params = view.layoutParams
@@ -726,10 +768,29 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     // retracts (card
                                                     // stays anchored
                                                     // top/dock-side).
-                                                    params.width =
-                                                        WindowManager.LayoutParams.MATCH_PARENT
-                                                    params.height =
-                                                        WindowManager.LayoutParams.MATCH_PARENT
+                                                    // v114 explicit max
+                                                    // bounds, not
+                                                    // MATCH_PARENT.
+                                                    val mb = maxBounds()
+                                                    val (ew, eh) =
+                                                        fullDisplayWindowSizePx(
+                                                            mb?.width() ?: view.width,
+                                                            mb?.height() ?: view.height)
+                                                    params.width = ew
+                                                    params.height = eh
+                                                    params.x = 0
+                                                    params.gravity =
+                                                        Gravity.TOP or
+                                                        if (islandLeft(prefs))
+                                                            Gravity.LEFT
+                                                        else Gravity.RIGHT
+                                                    params.flags =
+                                                        fullDisplayOverlayFlags(params.flags)
+                                                    params.fitInsetsTypes =
+                                                        CAPSULE_OVERLAY_FIT_INSETS_TYPES
+                                                    params.type =
+                                                        WindowManager.LayoutParams
+                                                            .TYPE_APPLICATION_OVERLAY
                                                     // v96: full-screen
                                                     // window Y = 0;
                                                     // home top offset
@@ -747,6 +808,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     try { wm.updateViewLayout(
                                                         view, params) }
                                                     catch (e: Exception) { }
+                                                    diagFrame("expand-applied")
+                                                    view.post {
+                                                        diagFrame("expand-laidout") }
                                                     scheduleCalibration()
                                                 } else {
                                                     handler.postDelayed({
@@ -877,7 +941,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 // Y itself is never negative (v111).
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply {
+            PixelFormat.TRANSLUCENT).apply { // v114 full-display flags
             // v55 Frosted Glass: blur behind the capsule window.
             if (prefs.colourScheme.startsWith("glass") &&
                 android.os.Build.VERSION.SDK_INT >= 31) {
@@ -939,7 +1003,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             else flags or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        val wantFlags = flags
+        val wantFlags = fullDisplayOverlayFlags(flags)
         val wantSoft = if (replying)
             WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -954,13 +1018,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // 24x48dp at the edge, and the hidden phase is
         // 1x1 non-touchable, so nothing invisible eats
         // taps beyond the sliver's own neighbourhood.
+        // v114: expanded = EXPLICIT maximum-bounds
+        // pixels, never MATCH_PARENT (inset parent
+        // frame = 110px drop, Barney 0/2 v113).
+        val maxB = maxBounds()
+        val (expW, expH) = fullDisplayWindowSizePx(
+            maxB?.width() ?: params.width,
+            maxB?.height() ?: params.height)
         val wantW = when {
-            expanded -> params.width
+            expanded -> expW
             phase == 0 -> 1
             phase == 2 -> dp(36)
             else -> miniWindowWidthPx() }
         val wantH = when {
-            expanded -> params.height
+            expanded -> expH
             phase == 0 -> 1
             phase == 2 -> dp(72)
             else -> dp(60) }
@@ -971,22 +1042,35 @@ class IslandOverlayService : Service(), LifecycleOwner,
             capsuleWindowYPx(PrefsStore.get(this)))
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
+        val wantGravity = Gravity.TOP or
+            if (islandLeft(PrefsStore.get(this)))
+                Gravity.LEFT else Gravity.RIGHT
         if (params.flags != wantFlags || params.width != wantW ||
             params.height != wantH || params.y != wantY ||
+            params.x != 0 || params.gravity != wantGravity ||
+            params.fitInsetsTypes !=
+                CAPSULE_OVERLAY_FIT_INSETS_TYPES ||
+            params.type != WindowManager.LayoutParams
+                .TYPE_APPLICATION_OVERLAY ||
             params.softInputMode != wantSoft) {
             params.flags = wantFlags
             params.softInputMode = wantSoft
             params.width = wantW; params.height = wantH
-            params.y = wantY
+            params.x = 0; params.y = wantY
+            params.gravity = wantGravity
+            params.fitInsetsTypes =
+                CAPSULE_OVERLAY_FIT_INSETS_TYPES
+            params.type = WindowManager.LayoutParams
+                .TYPE_APPLICATION_OVERLAY
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { }
+            if (expanded) diagFrame("setPhase-expanded")
         }
         // v96: if this phase shrank the window back to
         // minimised height, internal expanded padding
         // must go with it (same screen position via
         // restored window Y).
-        if (!expanded && params.height !=
-                WindowManager.LayoutParams.MATCH_PARENT)
+        if (!expanded && params.height <= dp(72))
             windowFullScreen = false
         view.visibility = View.VISIBLE
         // v109 root cause: pancake flush in back-gesture

@@ -5,6 +5,22 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.114.0 (120)
+- Barney 0/2 in v113 (expanded capsule still
+  110px low, Library sheet still not under nav):
+  MATCH_PARENT was the inset parent frame on
+  Samsung. Expanded capsule window now explicit
+  maximum-bounds pixels, TYPE_APPLICATION_OVERLAY,
+  fitInsetsTypes=0, LAYOUT_IN_SCREEN|NO_LIMITS,
+  gravity TOP, synced every setPhase/expand (not
+  preserved params). Library activity window:
+  same flags + fitInsetsTypes=0 + cutout ALWAYS
+  + explicit maximum height + gravity TOP.
+- On-device diagnostics: bounded persisted log
+  (frame loc, params, current/max bounds,
+  calibration attempts) in Settings > About &
+  access > Version. Geometry only, local only.
+
 ## 0.113.0 (119)
 - Capsule calibration actually runs (Barney v112
   pixel-measured 1248x1736: home expanded top

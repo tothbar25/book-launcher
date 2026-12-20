@@ -355,9 +355,32 @@ class LibraryOverlayActivity : ComponentActivity() {
                         .toInt(),
                     (LibraryOverlayState.bottomBandDp *
                         density0).toInt())
+            // v114 (Barney 0/2 v113: sheet still
+            // not under nav): sizing from maximum
+            // bounds alone was clamped by the
+            // activity window's inset fitting.
+            // Full-display combination, same as
+            // capsule/taskbar overlays:
+            // LAYOUT_IN_SCREEN|LAYOUT_NO_LIMITS,
+            // fitInsetsTypes=0, cutout always,
+            // gravity TOP, explicit max height.
+            window.addFlags(fullDisplayOverlayFlags(0))
+            val curBounds = try { windowManager
+                .currentWindowMetrics.bounds }
+                catch (e: Exception) { null }
+            OverlayDiagnostics.log(this, "library",
+                "open dock=$dockPos0 win=${winW}x$winH " +
+                "max=${bounds.width()}x${bounds.height()} " +
+                "cur=${curBounds?.width()}x${curBounds?.height()}")
             window.attributes = window.attributes.apply {
                 width = winW
                 height = winH
+                x = 0; y = 0
+                flags = fullDisplayOverlayFlags(flags)
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 // v105: physical LEFT/RIGHT, not
                 // START/END — dock side is physical
                 // and RTL must not mirror the rail
@@ -371,6 +394,19 @@ class LibraryOverlayActivity : ComponentActivity() {
                         android.view.Gravity.START }
             }
         } catch (e: Exception) { }
+        window.decorView.post {
+            val loc = IntArray(2)
+            try { window.decorView
+                .getLocationOnScreen(loc) }
+            catch (e: Exception) { }
+            val a = window.attributes
+            OverlayDiagnostics.log(this, "library",
+                overlayDiagFrame("laidout", loc[0],
+                    loc[1], window.decorView.width,
+                    window.decorView.height, a.x, a.y,
+                    a.width, a.height, a.flags,
+                    a.gravity) +
+                " fit=${a.fitInsetsTypes}") }
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val dynamicScheme = resolveMaterialYouScheme(

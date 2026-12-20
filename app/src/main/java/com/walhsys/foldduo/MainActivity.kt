@@ -13566,6 +13566,26 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Text("Boo(k) Launcher " + changelogEntries.first().version,
                 color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 14.dp))
+            // v114: on-device overlay diagnostics
+            // (window geometry only, local only) so
+            // capsule/Library placement reports are
+            // evidence. Screenshot this after
+            // reproducing.
+            SettingsCard("about", "Overlay diagnostics") {
+                val diagLines = remember {
+                    OverlayDiagnostics.snapshot(context) }
+                if (diagLines.isEmpty())
+                    Text(tr("No diagnostics yet. Expand the capsule over another app or open the taskbar Library, then come back here."),
+                        color = theme.onSheet.copy(alpha = .72f),
+                        fontSize = 13.sp, lineHeight = 19.sp)
+                else diagLines.forEach { line ->
+                    Text(line,
+                        color = theme.onSheet.copy(alpha = .8f),
+                        fontSize = 10.sp, lineHeight = 14.sp,
+                        fontFamily = androidx.compose.ui.text
+                            .font.FontFamily.Monospace,
+                        modifier = Modifier.padding(vertical = 2.dp)) }
+            }
         }
         Spacer(Modifier.height(24.dp))
         }

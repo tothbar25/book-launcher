@@ -796,3 +796,5 @@ to v107 (verified before delivery).
 - v112 (0.112.0/118): no new permission/endpoint/SDK/data; capsule/taskbar/Library overlay window ownership, self-calibration geometry and backdrop painting only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v111, cert identical (verified before delivery).
 
 - v113 (0.113.0/119): no new permission/endpoint/SDK/data; capsule calibration geometry and Library window sizing only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v112, cert identical (verified before delivery).
+
+- v114 (0.114.0/120): no new permission/endpoint/SDK/data; explicit full-display overlay/Library window sizing + local-only overlay diagnostics in Settings (window geometry, bounded, never leaves device). New strings translated (Overlay diagnostics, all 19; empty-state HU + English fallback). Direct update over v113, cert identical (verified before delivery).

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 119
+const val CURRENT_VERSION_CODE = 120
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.114.0", 120,
+        "Explicit full-display capsule/Library windows, diagnostics",
+        "\u2022 The expanded capsule and taskbar Library windows are now sized explicitly to the full physical display with full-screen window flags, instead of MATCH_PARENT, whose inset frame sat the capsule one status bar low and stopped the Library sheet above the navigation bar.\n\u2022 Settings \u203a About & access \u203a Version now shows overlay diagnostics (window geometry only, on-device) so placement can be checked from a screenshot.",
+        "Explicit teljes képernyős kapszula/Könyvtár ablakok, diagnosztika",
+        "\u2022 A kibontott kapszula és a tálca Könyvtárának ablaka most explicit módon a teljes fizikai kijelzőre méretezett, teljes képernyős ablakjelzőkkel, MATCH_PARENT helyett, amelynek beszúrt kerete egy állapotsávnyival lejjebb ültette a kapszulát, és a navigációs sáv felett állította meg a Könyvtár lapját.\n\u2022 A Beállítások \u203a Névjegy és hozzáférés \u203a Verzió most overlay-diagnosztikát mutat (csak ablakgeometria, eszközön), így az elhelyezés képernyőfotóról ellenőrizhető."),
     ChangelogEntry("0.113.0", 119,
         "Capsule calibration actually runs, Library under nav bar",
         "• The expanded capsule over other apps was still sitting one status bar lower than home: its self-calibration check could never pass on the inset full-screen window, so it silently never corrected. The check now accepts the real inset window and retries until layout settles, so the bubbles land on the exact home position.\n• The App Library sheet background now extends under the navigation bar like the taskbar does, instead of stopping above it with a black strip.",

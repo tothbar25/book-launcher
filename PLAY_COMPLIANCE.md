@@ -786,3 +786,5 @@ on-device behaviour only. Privacy unchanged.
 Direct-update gate: same package, versionCode
 114 > v107 113, pinned keystore, cert identical
 to v107 (verified before delivery).
+
+- v109 (0.109.0/115): no new permission/endpoint/SDK/data; capsule alignment/pancake touch/player close only.

@@ -752,19 +752,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val wantW = when {
             expanded -> params.width
             phase == 0 -> 1
-            phase == 2 -> dp(24)
+            phase == 2 -> dp(36)
             else -> miniWindowWidthPx() }
         val wantH = when {
             expanded -> params.height
             phase == 0 -> 1
-            phase == 2 -> dp(48)
+            phase == 2 -> dp(72)
             else -> dp(60) }
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
         // centred anchor, identical to home.
         val wantY = capsuleOverlayWindowYPx(expanded,
             capsuleWindowYPx(PrefsStore.get(this)),
-            frameOffsetPx)
+            frameOffsetPx) - if (phase == 2) dp(12) else 0
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
         if (params.flags != wantFlags || params.width != wantW ||
@@ -1082,7 +1082,7 @@ fun CapsulePancakeTransition(pancaked: Boolean,
 fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
     val theme = LocalDuoTheme.current
     val event = IslandState.selectedEvent()
-    Box(Modifier.width(26.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
+    Box(Modifier.width(36.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
             .semantics { contentDescription =
                 tr("Live Capsule minimised on the screen edge. Tap to show it.") }
             .combinedClickable(onClick = onSummon,

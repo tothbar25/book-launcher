@@ -1626,7 +1626,7 @@ class LogicTest {
         assertEquals(null, gestureNavigationFromMode(3))
         // Pancake shorter than the old 56dp sliver.
         assertTrue(PANCAKE_HEIGHT_DP < 56f)
-        assertTrue(PANCAKE_TAP_HEIGHT_DP < 60f)
+        assertTrue(PANCAKE_TAP_HEIGHT_DP <= 72f)
         assertTrue(TASKBAR_HANDLE_SIDE_HEIGHT_DP ==
             56f)
     }

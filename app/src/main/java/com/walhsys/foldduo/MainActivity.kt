@@ -4157,7 +4157,7 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                                 IslandState.tapMinimised(ev.key) },
                             onLongClick = {
                                 IslandState.dismiss(ev) })
-                        .padding(2.dp)) {
+                        .padding(horizontal = 2.dp, vertical = 0.dp)) {
                     if (ev.icon != null) Image(ev.icon, ev.appLabel,
                         Modifier.size(22.dp)
                             .clip(RoundedCornerShape(7.dp)))

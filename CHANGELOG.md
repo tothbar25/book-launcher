@@ -5,6 +5,17 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.109.0 (115)
+- Capsule numbers: inner row vertical padding
+  removed so timer/count share +N height
+  constraints/optical centre exactly.
+- Pancake summon: touch window 36x72dp centred
+  on anchor (was 24x48), tap/swipe extends.
+- Player X gentle: pause, wait paused, one
+  terminal shade-X equivalent, one gated
+  fallback; no barrage/global MEDIA_STOP/
+  pause-after-stop corrupting reopened session.
+
 ## 0.108.0 (114)
 - Taskbar Library header/grid steady every open:
   capsule pancakes beside taskbar Library (like

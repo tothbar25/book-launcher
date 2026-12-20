@@ -227,96 +227,88 @@ class MediaControls(
      *  kept solely for sessions with no controller at
      *  all (no stop route exists there), and only while
      *  playing so it can never start playback. */
+    private val closeStarted =
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun sendPlain(pi: PendingIntent?): Boolean = try {
+        if (pi == null) false else { pi.send(); true }
+    } catch (e: Exception) { false }
+    /** v109 (Barney: PiP closes now but YouTube
+     *  reopens black): v107 barrage fired every
+     *  route 4x incl global MEDIA_STOP and
+     *  pause-after-stop, late rounds hitting a
+     *  reopened session. Gentle: pause, wait
+     *  paused, ONE terminal shade-X equivalent,
+     *  one observation-gated fallback only. */
     fun stop(playing: Boolean,
-             cancelShade: () -> Unit = {}) {
-        // v107 (Barney: YouTube PiP still not
-        // closed): v106's routes had three holes.
-        // (1) YouTube likely posts NO close/stop
-        // notification action (shade media X is
-        // SystemUI's own dismiss of a clearable
-        // notification), so closeIntent is null.
-        // (2) cancelNotification fired once,
-        // synchronously, while still playing/
-        // ongoing — refused or reposted; never
-        // repeated once paused/clearable.
-        // (3) Repeat gate skipped STATE_STOPPED,
-        // the exact state it waited for.
-        // Now each round: close/delete intents,
-        // shade cancel (listener; NMS sends
-        // deleteIntent itself on success — the
-        // shade-X equivalent), MEDIA_STOP routes,
-        // custom actions, transport stop LAST,
-        // pause floor if still playing. Rounds at
-        // 0/700/1800/3500ms, no state gate.
-        // Honest limit: no Android API closes
-        // another app's PiP window directly; if
-        // the player keeps a paused PiP after
-        // this, only its own X closes it.
-        var destroyed = false
-        fun fireCloseRoutes() {
-            send(closeIntent)
-            send(deleteIntent)
-            try { cancelShade() } catch (e: Exception) { }
-            try {
-                controller?.dispatchMediaButtonEvent(
-                    android.view.KeyEvent(
-                        android.view.KeyEvent.ACTION_DOWN,
-                        android.view.KeyEvent
-                            .KEYCODE_MEDIA_STOP))
-                controller?.dispatchMediaButtonEvent(
-                    android.view.KeyEvent(
-                        android.view.KeyEvent.ACTION_UP,
-                        android.view.KeyEvent
-                            .KEYCODE_MEDIA_STOP))
-            } catch (e: Exception) { }
-            try {
-                val am = appContext?.getSystemService(
-                    android.media.AudioManager::class.java)
-                am?.dispatchMediaKeyEvent(
-                    android.view.KeyEvent(
-                        android.view.KeyEvent.ACTION_DOWN,
-                        android.view.KeyEvent
-                            .KEYCODE_MEDIA_STOP))
-                am?.dispatchMediaKeyEvent(
-                    android.view.KeyEvent(
-                        android.view.KeyEvent.ACTION_UP,
-                        android.view.KeyEvent
-                            .KEYCODE_MEDIA_STOP))
-            } catch (e: Exception) { }
-            try {
-                controller?.playbackState?.customActions
-                    ?.filter { mediaCloseCustomAction(
-                        it.action, it.name?.toString()) }
-                    ?.forEach {
-                        try { controller
-                            ?.transportControls
-                            ?.sendCustomAction(it, null) }
-                        catch (e: Exception) { } }
-            } catch (e: Exception) { }
-            try { controller?.transportControls?.stop() }
-            catch (e: Exception) { }
-            try {
-                val state = controller?.playbackState?.state
-                if (state ==
-                        android.media.session
-                            .PlaybackState.STATE_PLAYING ||
-                    state ==
-                        android.media.session
-                            .PlaybackState.STATE_BUFFERING)
-                    controller?.transportControls?.pause()
-            } catch (e: Exception) { }
-        }
-        if (controller == null && playing)
-            send(playPauseIntent)
-        fireCloseRoutes()
+             cancelShade: () -> Boolean = { false },
+             stillInShade: () -> Boolean = { false }) {
+        if (!closeStarted.compareAndSet(false, true)) return
         val handler = android.os.Handler(
             android.os.Looper.getMainLooper())
-        for (delay in listOf(700L, 1800L, 3500L))
+        val terminalFired =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+        val sessionGone =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+        var callback: android.media.session
+            .MediaController.Callback? = null
+        fun cleanup() {
+            callback?.let { try {
+                controller?.unregisterCallback(it)
+            } catch (e: Exception) { } }
+            callback = null
+        }
+        fun fireTerminal() {
+            if (!terminalFired.compareAndSet(false, true)) return
+            cleanup()
+            val usedClose = closeIntent != null
+            val cancelled = when {
+                usedClose -> { sendPlain(closeIntent); false }
+                else -> try { cancelShade() }
+                    catch (e: Exception) { false }
+            }
+            if (!usedClose && !cancelled)
+                sendPlain(deleteIntent)
             handler.postDelayed({
-                if (mediaCloseRepeatFires(destroyed))
-                    try { fireCloseRoutes() }
-                    catch (e: Exception) { }
-            }, delay)
+                if (!sessionGone.get() &&
+                    try { stillInShade() }
+                    catch (e: Exception) { false }) {
+                    if (usedClose)
+                        try { cancelShade() }
+                        catch (e: Exception) { }
+                    else if (cancelled)
+                        sendPlain(deleteIntent)
+                }
+            }, 1200L)
+        }
+        if (playing) {
+            if (controller != null) try {
+                controller.transportControls.pause()
+            } catch (e: Exception) { }
+            else send(playPauseIntent)
+            val cb = object : android.media.session
+                .MediaController.Callback() {
+                override fun onPlaybackStateChanged(
+                        state: android.media.session
+                            .PlaybackState?) {
+                    if (state?.state == android.media
+                            .session.PlaybackState
+                            .STATE_PAUSED ||
+                        state?.state == android.media
+                            .session.PlaybackState
+                            .STATE_STOPPED) fireTerminal()
+                }
+                override fun onSessionDestroyed() {
+                    sessionGone.set(true)
+                    if (terminalFired
+                            .compareAndSet(false, true))
+                        cleanup()
+                }
+            }
+            callback = cb
+            try { controller?.registerCallback(cb, handler) }
+            catch (e: Exception) { }
+            handler.postDelayed({ fireTerminal() }, 800L)
+        } else handler.postDelayed({ fireTerminal() }, 200L)
     }
     fun playPause(playing: Boolean) {
         try {
@@ -2151,10 +2143,12 @@ object IslandState {
                     dismissedMedia.remove(
                         dismissedMedia.keys.first()) }
             event.mediaControls?.stop(event.isPlaying,
-                cancelShade = {
-                    if (event.key.isNotEmpty())
-                        IslandNotificationService
-                            .cancelShade(event.key) }) }
+                cancelShade = { event.key.isNotEmpty() &&
+                    IslandNotificationService
+                        .cancelShade(event.key) },
+                stillInShade = { event.key.isNotEmpty() &&
+                    IslandNotificationService
+                        .isInShade(event.key) }) }
         if (cancelShade && !event.isCall &&
             !event.isMedia && event.key.isNotEmpty())
             IslandNotificationService.cancelShade(event.key)
@@ -2537,10 +2531,15 @@ object NotificationDots {
 class IslandNotificationService : NotificationListenerService() {
     companion object {
         @Volatile var instance: IslandNotificationService? = null
-        fun cancelShade(key: String) {
-            try { instance?.cancelNotification(key) }
-            catch (e: Exception) { }
-        }
+        fun cancelShade(key: String): Boolean = try {
+            val i = instance
+            if (i == null) false
+            else { i.cancelNotification(key); true }
+        } catch (e: Exception) { false }
+        fun isInShade(key: String): Boolean = try {
+            instance?.activeNotifications
+                ?.any { it.key == key } == true
+        } catch (e: Exception) { false }
     }
     private val labelIconCache =
         mutableMapOf<String, Pair<String, ImageBitmap?>>()

@@ -1255,7 +1255,7 @@ const val TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP = 20
 /** v81 (Barney): capsule pancake shorter — visible
  *  sliver height (was 56dp) and its tap strip. */
 const val PANCAKE_HEIGHT_DP = 40f
-const val PANCAKE_TAP_HEIGHT_DP = 48f
+const val PANCAKE_TAP_HEIGHT_DP = 72f
 /** v82 (Barney): capsule pancake only as visible
  *  as the taskbar trigger — same sliver width and
  *  alphas as the v79 handle (was 10dp / 0.45 fill /

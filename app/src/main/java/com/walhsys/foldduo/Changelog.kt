@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 114
+const val CURRENT_VERSION_CODE = 115
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,15 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.109.0", 115,
+        "Capsule numbers aligned, pancake summon, gentle player close",
+        "\u2022 Capsule timer and counts now share the exact +N optical centre.\n" +
+        "\u2022 The edge pancake has a bigger centred touch area: tap or swipe inward to summon the capsule over other apps.\n" +
+        "\u2022 The player X closes gently (pause, then one dismissal) so reopening the player should not show a black screen.",
+        "Kapszulaszámok egy vonalban, palacsinta-előhívás, kíméletes lejátszó-bezárás",
+        "\u2022 A kapszula időzítője és számai most pontosan a +N optikai közepén vannak.\n" +
+        "\u2022 A szélső palacsintának nagyobb, középre igazított érintőfelülete van: koppints vagy húzz befelé a kapszula előhívásához más alkalmazások felett.\n" +
+        "\u2022 A lejátszó X-e kíméletesen zár (szünet, majd egy elvetés), így a lejátszó újranyitása nem mutathat fekete képernyőt."),
     ChangelogEntry("0.108.0", 114,
         "Library header steady, capsule pancake summon fixed, reversible overswipe",
         "\u2022 The taskbar App Library looks the same every time it opens: full “App Library” title and the same category columns, whether or not a capsule is present. The capsule now pancakes beside the Library instead of crowding its header.\n" +

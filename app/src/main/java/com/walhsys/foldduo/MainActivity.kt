@@ -2238,12 +2238,6 @@ class Prefs(context: Context) {
                 nativeRows = nativeRows ?: it.nativeRows)
             else it }
         saveWidgets()
-        OverlayDiagnostics.log(appContext, "widget",
-            "resize id=$widgetId foot=${nc}x$nr " +
-            "native=${nativeCols ?: w.nativeCols}x" +
-            "${nativeRows ?: w.nativeRows} " +
-            "scale=${scalePct ?: w.scalePct}% " +
-            "page=${spot.first} at=${spot.second},${spot.third}")
         return true
     }
     /** v57 (Barney): custom widget scale-up. The native span
@@ -3978,12 +3972,23 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // direct morph to bubble/pancake.
                 contentAlignment = if (islandLeft)
                     Alignment.TopStart else Alignment.TopEnd,
+                // v125: ONE animation (see Island.kt
+                // CAPSULE_MORPH_*): no crossfade — both
+                // states co-drawn translucent at full
+                // size outside the unclipped animated
+                // bounds was the ghosting in Barney's
+                // videos. Clipped size morph only,
+                // anchored top dock-side corner.
                 transitionSpec = {
                     ContentTransform(
-                        fadeIn(tween(180)), fadeOut(tween(180)),
+                        androidx.compose.animation
+                            .EnterTransition.None,
+                        androidx.compose.animation
+                            .ExitTransition.None,
                         sizeTransform = androidx.compose.animation.SizeTransform(
-                            clip = false) { _, _ ->
-                                tween(260, easing =
+                            clip = CAPSULE_MORPH_CLIP) { _, _ ->
+                                tween(CAPSULE_MORPH_TWEEN_MS,
+                                    easing =
                                     androidx.compose.animation.core
                                         .FastOutSlowInEasing) })
                 }, label = "capsuleMorph") { isExpanded ->
@@ -4211,8 +4216,11 @@ private fun CapsuleBubbleCard(group: List<IslandEvent>,
         if (group.size > 1 && !islandLeft)
             CapsuleDots(group.size,
                 capsuleGroupIndex(group, ev))
-        Box(Modifier.weight(1f)
-            .animateContentSize(tween(200))) {
+        // v125: no nested animateContentSize — the
+        // outer clipped morph is the one size
+        // animation (stacking them ghosted, see
+        // CAPSULE_MORPH_* in Island.kt).
+        Box(Modifier.weight(1f)) {
             CapsuleCardBody(ev, mediaTick)
         }
         if (group.size > 1 && islandLeft)
@@ -13061,8 +13069,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 exit = shrinkVertically(tween(240)) + fadeOut(tween(180))) {
             Column {
             ClockStylePicker(prefs)
-            val weatherDiagnostic = WeatherLinkDiagnostic.text
-                ?: remember { WeatherLinkDiagnostic.load(context) }
             SettingSwitch("Weather under the clock",
                 "Uses approximate location only.",
                 prefs.showWeather) { v ->
@@ -13854,19 +13860,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     shape = RoundedCornerShape(50)) {
                     Text(tr("Home settings"), color = theme.onSheet) }
             }
-            val rm = if (Build.VERSION.SDK_INT >= 29)
-                context.getSystemService(RoleManager::class.java) else null
-            val resolvedHome = remember(isDefaultHome) {
-                val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                context.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName ?: "(none)"
-            }
-            Text(tr("Diagnostics — HOME role available") +
-                ": ${rm?.isRoleAvailable(RoleManager.ROLE_HOME)} · " +
-                tr("held by Boo(k)") +
-                ": ${rm?.isRoleHeld(RoleManager.ROLE_HOME)} · " +
-                tr("current default") + ": $resolvedHome",
-                color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
-                modifier = Modifier.padding(top = 10.dp))
             }
             if (sub == "access") {
             Text(tr("Recent apps in dock"), color = theme.onSheet, fontWeight = FontWeight.SemiBold,
@@ -13923,6 +13916,13 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Text(tr("No account, ads or analytics. On-device only; network only for feeds, weather and searches you submit."),
                 color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
                 lineHeight = 19.sp)
+            Spacer(Modifier.height(8.dp))
+            // v125: in-app privacy summary. No external
+            // policy link until the hosted URL is live
+            // and verified (Play pack in docs/play/).
+            Text(tr("Everything Boo(k) learns stays on this phone, is excluded from backup, and is deleted when you uninstall. Permissions are optional and can be turned off any time in Android Settings."),
+                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
+                lineHeight = 19.sp)
         }
         if (section == "about" && sub == "changelog")
             SettingsCard("sparkle", "Changelog") {
@@ -13932,130 +13932,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Text("Boo(k) Launcher " + changelogEntries.first().version,
                 color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 14.dp))
-            // v114: on-device overlay diagnostics
-            // (window geometry only, local only) so
-            // capsule/Library placement reports are
-            // evidence. Screenshot this after
-            // reproducing.
-            SettingsCard("about", "Overlay diagnostics") {
-                val diagLines = remember {
-                    OverlayDiagnostics.snapshot(context) }
-                if (diagLines.isEmpty())
-                    Text(tr("No diagnostics yet. Expand the capsule over another app or open the taskbar Library, then come back here."),
-                        color = theme.onSheet.copy(alpha = .72f),
-                        fontSize = 13.sp, lineHeight = 19.sp)
-                else diagLines.forEach { line ->
-                    Text(line,
-                        color = theme.onSheet.copy(alpha = .8f),
-                        fontSize = 10.sp, lineHeight = 14.sp,
-                        fontFamily = androidx.compose.ui.text
-                            .font.FontFamily.Monospace,
-                        modifier = Modifier.padding(vertical = 2.dp)) }
-            }
-        }
-        if (section == "about" && sub == "diagnostics") {
-            // v119 (Barney): every diagnostic in one
-            // About submenu, category cards, live
-            // state + persisted log. Local only,
-            // geometry/state only, no notification
-            // content. Screenshot after reproducing.
-            val diagSections = remember {
-                val lines = OverlayDiagnostics
-                    .snapshot(context)
-                fun tagged(vararg tags: String) =
-                    lines.filter { line ->
-                        tags.any { line.contains(" $it ") } }
-                        .ifEmpty { listOf("(no log lines yet)") }
-                val rm = context.getSystemService(
-                    RoleManager::class.java)
-                val notifListeners = try {
-                    Settings.Secure.getString(
-                        context.contentResolver,
-                        "enabled_notification_listeners")
-                        ?: "" } catch (e: Exception) { "" }
-                val a11y = try {
-                    Settings.Secure.getString(
-                        context.contentResolver,
-                        Settings.Secure
-                            .ENABLED_ACCESSIBILITY_SERVICES)
-                        ?: "" } catch (e: Exception) { "" }
-                listOf(
-                "Permissions" to listOf(
-                    "overlay(canDrawOverlays)=" +
-                        Settings.canDrawOverlays(context),
-                    "notificationListener=" +
-                        notifListeners.contains(
-                            context.packageName),
-                    "usageAccess=" + hasUsageAccess(context),
-                    "accessibility=" +
-                        a11y.contains(context.packageName),
-                    "homeRoleHeld=" + (rm?.isRoleHeld(
-                        RoleManager.ROLE_HOME)),
-                    "postNotifications=" + (context
-                        .checkSelfPermission(
-                            Manifest.permission
-                                .POST_NOTIFICATIONS) ==
-                        PackageManager.PERMISSION_GRANTED),
-                    "sdk=" + Build.VERSION.SDK_INT +
-                        " device=" + Build.MANUFACTURER +
-                        " " + Build.MODEL,
-                    // v120: orientation policy inputs, so
-                    // a slab/cover/inner screenshot proves
-                    // which surface Boo(k) thinks it is on.
-                    "smallestWidthDp=" + context.resources
-                        .configuration.smallestScreenWidthDp +
-                        " genuineFoldable=" +
-                        DeviceForm.isGenuineFoldable(context) +
-                        " orientation=" +
-                        launcherRequestedOrientation(
-                            context.resources.configuration
-                                .smallestScreenWidthDp,
-                            false, false, false)),
-                "Live Capsule" to (listOf(
-                    "connected=" +
-                        IslandState.connected.value,
-                    "mode=" + IslandState.mode.value,
-                    "events=" +
-                        IslandState.events.value.size,
-                    "launcherFg=" +
-                        IslandState.launcherForeground.value,
-                    "libraryFg=" +
-                        IslandState.libraryForeground.value,
-                    "searchFg=" +
-                        IslandState.searchForeground.value) +
-                    tagged("capsule", "island")),
-                "Taskbar" to (listOf(
-                    "enabled=" + prefs.taskbarEnabled,
-                    "screens=" + prefs.taskbarScreens,
-                    "dockPosition=" + prefs.dockPosition) +
-                    tagged("taskbar", "library")),
-                "Widgets" to (listOf(
-                    "placed=" + prefs.placedWidgets.size,
-                    "gridSize=" + prefs.gridSize) +
-                    prefs.placedWidgets.map { w ->
-                        "id=${w.widgetId} page=${w.page} " +
-                        "foot=${w.cols}x${w.rows} " +
-                        "native=${placedNativeCols(w)}x" +
-                        "${placedNativeRows(w)} " +
-                        "scale=${w.scalePct}% " +
-                        "at=${w.col},${w.row}" } +
-                    tagged("widget")),
-                "Overlay diagnostics" to lines.ifEmpty {
-                    listOf("(no log lines yet)") })
-            }
-            diagSections.forEach { (title, lines) ->
-                SettingsCard("about", title) {
-                    lines.forEach { line ->
-                        Text(line,
-                            color = theme.onSheet
-                                .copy(alpha = .8f),
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier
-                                .padding(vertical = 2.dp)) }
-                }
-            }
         }
         Spacer(Modifier.height(24.dp))
         }

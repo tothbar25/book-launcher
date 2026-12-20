@@ -3,9 +3,10 @@ import org.junit.Test
 import org.junit.Assert.*
 class V124Test {
  @Test fun versionAndChangelog() {
-  assertEquals(130, CURRENT_VERSION_CODE)
-  assertEquals(130, changelogEntries.first().code)
-  assertEquals("0.124.0", changelogEntries.first().version)
+  // v124 entry remains in history (v125 superseded
+  // it as current; see V125Test).
+  assertTrue(changelogEntries.any {
+   it.code == 130 && it.version == "0.124.0" })
  }
  @Test fun inventoryReloadDecisionUnchanged() {
   // v124 fingerprint throttle must not change the

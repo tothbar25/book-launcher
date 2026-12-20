@@ -64,9 +64,14 @@ alarms, all-files access, advertising ID, accounts, payments.
 - Deletion: uninstall deletes all app data; learned interests
   removable/resettable in-app; prefs excluded from cloud backup
   and device transfer (`data_extraction_rules.xml`).
-- Privacy policy URL: host `PRIVACY_POLICY.md` publicly, add
-  contact email, link in Play Console + in-app card before
-  submission. **Open item — not yet hosted.**
+- Privacy policy URL: policy complete (v125:
+  `PRIVACY_POLICY.md`, `docs/privacy-policy.md`,
+  hosted-ready `docs/privacy-policy.html`). Enable GitHub
+  Pages (main, /docs) to publish at
+  https://tothbar25.github.io/book-launcher/privacy-policy.html
+  — **not yet enabled (404 verified 20 Dec 2026)**; add
+  contact email, paste URL in Console, and only then add
+  an in-app link. Exact steps: docs/play/PLAY_RELEASE.md.
 
 ## In-app disclosures
 
@@ -83,11 +88,15 @@ alarms, all-files access, advertising ID, accounts, payments.
 - [x] Accessibility justification in wizard, service description
   string and privacy card: global actions only, no screen
   content, no data collection.
-- [ ] Store listing: screenshots, feature graphic, content
-  rating questionnaire, target-audience declaration, app-access
-  instructions for reviewers (default-home + special-access
-  steps), release signing (Play App Signing) — submission-time
-  items, not in the debug APK.
+- [x] Store listing pack in repo (v125, docs/play/): listing
+  EN+HU, icon 512, feature graphic 1024x500, content-rating
+  answers, target audience, app-access reviewer instructions,
+  declarations, data safety, release notes, signed AAB.
+- [ ] Account-only: Play Console app creation, Play App
+  Signing enrolment (pinned key as upload key), Pages
+  hosting + contact email, declaration submission, phone
+  screenshots (device), coffee products/merchant, testing
+  track. Exact steps: docs/play/PLAY_RELEASE.md.
 
 ## Every-build checks
 
@@ -819,3 +828,20 @@ to v107 (verified before delivery).
 - v123 (0.123.0/129): no new permission/endpoint/SDK/data. Accessibility service now records foreground package name from already-subscribed window-state events (no window content, canRetrieveWindowContent=false, no screenshot capability) solely to match trigger-handle lightness to the app underneath, resolved from that app's declared theme background; usage-stats fallback reuses existing grant. Package name stays on device, not logged (diagnostics log only light/dark verdict + trigger geometry). No new user-visible strings (changelog EN+HU, Settings history). Direct update over v122, cert identical (verified before delivery). Play blockers unchanged (privacy URL, release signing/AAB, declarations, listing/rating/data-safety, coffee merchant).
 
 - v124 (0.124.0/130): no new permission/endpoint/SDK/data; performance/battery only. Now ships release build type (non-debuggable, R8 minify/optimise without obfuscation, resource shrink) signed with pinned key for direct update; Play release signing/AAB still a blocker. No new user-visible strings (changelog EN+HU, Settings history). Direct update over v123, cert identical (verified before delivery). Play blockers unchanged (privacy URL, release signing/AAB, declarations, listing/rating/data-safety, coffee merchant).
+
+- v125 (0.125.0/131): capsule expand morph single clipped
+  animation (ghosting fix); diagnostics removed entirely
+  (Settings UI, log producers, persisted log purged);
+  Play pack prepared (signed AAB bundleRelease pinned key,
+  privacy policy complete + hosted-ready HTML, docs/play/
+  declarations/data-safety/rating/app-access/listing EN+HU/
+  release notes, icon/feature-graphic assets); in-app
+  privacy summary expanded, no unverified external link;
+  allowBackup=false. No new permission/endpoint/SDK/data.
+  Direct update over v124, cert identical (verified before
+  delivery). Remaining Play blockers are account-only:
+  Console app + Play App Signing upload-key enrolment,
+  GitHub Pages enable + contact email + Console URL paste,
+  declaration/data-safety/rating submission, listing upload
+  + device screenshots, coffee merchant/products, testing
+  track. See docs/play/PLAY_RELEASE.md.

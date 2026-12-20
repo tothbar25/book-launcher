@@ -1785,6 +1785,31 @@ fun CapsuleMiniTimerText(text: String) {
         maxLines = 1, softWrap = false)
 }
 
+/** v125 (Barney videos 20 Dec, Changelog screen,
+ *  Samsung Capture live + normal bubbles): expand
+ *  ghosted — both cards translucent, full-size,
+ *  overlapping the Changelog title/text while they
+ *  grew. Root cause: THREE stacked animations.
+ *  AnimatedContent crossfaded minimised<->expanded
+ *  (fade 180ms, both states composed at once) while
+ *  its SizeTransform (260ms, clip=false) interpolated
+ *  the container from mini-pill to two-bubble column
+ *  size, so the expanded cards drew at full size
+ *  OUTSIDE the still-small animated bounds; each
+ *  bubble then ran its own animateContentSize on
+ *  top. Fix: ONE animation only — no crossfade
+ *  (neither state is ever translucent or co-drawn),
+ *  size morph CLIPPED to its animated bounds
+ *  anchored at the top dock-side corner, and no
+ *  nested per-bubble size animation. The overlay
+ *  window still resizes once up front (fixed window,
+ *  content animates inside it). Pure constants so
+ *  the regression is unit-tested. */
+const val CAPSULE_MORPH_CLIP = true
+const val CAPSULE_MORPH_FADE_MS = 0
+const val CAPSULE_MORPH_TWEEN_MS = 260
+const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
+
 /** v105 expanded bubbles shell: live bubble on top,
  *  normal bubble below, visually separate rounded
  *  surfaces with a gap, each clearing the dock rail

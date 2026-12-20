@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boo(k) Launcher — Privacy Policy</title>
+<style>body{font-family:system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#1c1c1e;background:#fff}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:1.8rem}.li{margin-left:1.2rem;text-indent:-.9rem}@media(prefers-color-scheme:dark){body{background:#121216;color:#eee}}</style>
+</head><body>
+<h1>Boo(k) Launcher — Privacy Policy</h1>
+<p>Last updated: 20 December 2026. Applies to Boo(k) Launcher</p>
+<p>(<code>com.walhsys.foldduo</code>), including Boo(k) Search and Boo(k) Settings.</p>
+<p>Contact: through the project&#x27;s public issue tracker at</p>
+<p>https://github.com/tothbar25/book-launcher/issues — the Google Play</p>
+<p>listing also shows the developer contact email provided in Play</p>
+<p>Console. (Maintainer: add that email here before submitting, and</p>
+<p>keep the two in sync.)</p>
+<h2>Summary</h2>
+<p>Boo(k) Launcher is a home-screen launcher. It has **no account, no</p>
+<p>ads, no analytics and no tracking SDKs**. Personal data it can</p>
+<p>access — your apps, notifications, contacts, files, calendar,</p>
+<p>coarse location, usage habits and learned interests — is processed</p>
+<p><strong>on your device only</strong> and is never uploaded to us or sold. We</p>
+<p>operate no servers that receive your personal data. There is no</p>
+<p>diagnostics log: Boo(k) keeps no record of window geometry,</p>
+<p>permission state or weather lookups.</p>
+<h2>Data processed on your device</h2>
+<p>Only with the permission or setting named, each explained in the</p>
+<p>setup wizard before it is requested, each skippable and revocable</p>
+<p>in Android Settings:</p>
+<p class=li>• <strong>Installed apps</strong> (<code>QUERY_ALL_PACKAGES</code>, launcher core</p>
+<p>  function): app names/icons are listed, categorised and launched.</p>
+<p>  If you choose a third-party icon pack, its icon mapping</p>
+<p>  (appfilter) and icon images are read on-device to theme icons;</p>
+<p>  nothing is uploaded. Long-press Uninstall</p>
+<p>  (<code>REQUEST_DELETE_PACKAGES</code>) only opens Android&#x27;s own uninstall</p>
+<p>  confirmation for the app you chose; Boo(k) never uninstalls</p>
+<p>  anything silently.</p>
+<p class=li>• <strong>App usage</strong> (Usage Access / <code>PACKAGE_USAGE_STATS</code>, optional):</p>
+<p>  ranks recent/suggested apps and, if learning is on, suggests</p>
+<p>  Discover topics. Usage history never leaves the device.</p>
+<p class=li>• <strong>Notifications</strong> (notification listener, optional): shown in</p>
+<p>  the Live Capsule and as icon dots, with inline reply and media</p>
+<p>  controls acting through Android&#x27;s notification APIs.</p>
+<p>  Notification titles + app name may suggest Discover topics if</p>
+<p>  that learning toggle is on; message bodies are never used for</p>
+<p>  learning, and messaging/mail/social apps are excluded.</p>
+<p class=li>• <strong>Display over other apps</strong> (<code>SYSTEM_ALERT_WINDOW</code>, optional):</p>
+<p>  draws the Live Capsule and the optional taskbar over other apps</p>
+<p>  when you enable them. A foreground service</p>
+<p>  (<code>FOREGROUND_SERVICE_SPECIAL_USE</code>) keeps those user-enabled</p>
+<p>  overlays alive; it does nothing else.</p>
+<p class=li>• <strong>Accessibility</strong> (&quot;Boo(k) gestures&quot;, optional): performs only</p>
+<p>  pull-down notification shade / quick-settings and double-tap-to-</p>
+<p>  lock global actions, and notes which app is in the foreground</p>
+<p>  (package name only) so the taskbar handle can match its</p>
+<p>  lightness. It cannot read screen content</p>
+<p>  (<code>canRetrieveWindowContent=false</code>) and collects no data.</p>
+<p class=li>• <strong>Contacts</strong> (<code>READ_CONTACTS</code>, optional) and <strong>files/media</strong></p>
+<p>  (<code>READ_MEDIA_IMAGES</code>/<code>VIDEO</code>/<code>AUDIO</code>, <code>READ_EXTERNAL_STORAGE</code></p>
+<p>  on Android 12 and below, optional): searched locally in Boo(k)</p>
+<p>  Search. Results never leave the device.</p>
+<p class=li>• <strong>Calendar</strong> (<code>READ_CALENDAR</code>, optional): next event under the</p>
+<p>  home clock; upcoming event-title keywords may suggest topics</p>
+<p>  if that toggle is on. Titles themselves are not stored.</p>
+<p class=li>• <strong>Coarse location</strong> (<code>ACCESS_COARSE_LOCATION</code>, optional):</p>
+<p>  weather line and, if that toggle is on, your town/area name as</p>
+<p>  a local topic. Coordinates are never stored; no precise</p>
+<p>  location, no background location, no tracking.</p>
+<p class=li>• <strong>Microphone</strong> (<code>RECORD_AUDIO</code>, optional): only while you use</p>
+<p>  voice search.</p>
+<p class=li>• <strong>Biometric / PIN</strong> (<code>USE_BIOMETRIC</code>): unlocks the hidden-apps</p>
+<p>  vault and locked apps. The PIN is stored only as a hash on the</p>
+<p>  device; biometric data never reaches Boo(k).</p>
+<p class=li>• <strong>Wallpaper, vibration</strong> (<code>SET_WALLPAPER</code>, <code>VIBRATE</code>): setting</p>
+<p>  your chosen wallpaper and haptic feedback.</p>
+<p class=li>• <strong>Purchases</strong> (optional): &quot;Buy the dev a coffee&quot; in</p>
+<p>  Settings → About &amp; access is charged through Google Play</p>
+<p>  Billing. Google processes the payment; Boo(k) receives only</p>
+<p>  the purchase state/token needed to acknowledge and consume the</p>
+<p>  coffee, stores no card details, and sends no purchase data to</p>
+<p>  us.</p>
+<p class=li>• <strong>Learning</strong>: device-learning toggles are <strong>on by default</strong> and</p>
+<p>  can be turned off in the setup wizard (before any</p>
+<p>  outside-launcher learning runs) or in Settings → Privacy &amp;</p>
+<p>  learning. Sources: app usage, notification titles, Boo(k)</p>
+<p>  searches (the query itself is not stored), installed apps,</p>
+<p>  calendar-title keywords, coarse-location town name, plus</p>
+<p>  in-launcher habits (opens, reading dwell, time of day). Every</p>
+<p>  learned interest is labelled with its source and removable;</p>
+<p>  reset is in Settings → Privacy &amp; learning. Nothing learned</p>
+<p>  leaves the device.</p>
+<p>Preferences, layout and learned interests are stored in the app&#x27;s</p>
+<p>private storage. Backup is disabled (<code>allowBackup=false</code>) and</p>
+<p>data-extraction rules exclude everything from cloud backup and</p>
+<p>device-to-device transfer. Uninstalling deletes all of it.</p>
+<h2>Data sent over the network</h2>
+<p>Only requests you trigger or enable, to the named third parties</p>
+<p>under their own policies; we receive none of it. Cleartext (HTTP)</p>
+<p>traffic is disabled; all requests are HTTPS.</p>
+<p class=li>• <strong>Discover / Entertainment feeds</strong>: public RSS feeds (news</p>
+<p>  sources for your chosen country edition, Reddit, YouTube)</p>
+<p>  fetched over HTTPS. Feed providers see your IP address and the</p>
+<p>  feed requested, as with any feed reader.</p>
+<p class=li>• <strong>Custom RSS feeds</strong>: feed URLs you add are stored on your</p>
+<p>  device and fetched directly from that feed&#x27;s server.</p>
+<p class=li>• <strong>Weather</strong>: coarse coordinates sent to Open-Meteo</p>
+<p>  (<code>api.open-meteo.com</code>) to fetch the forecast, if location is</p>
+<p>  allowed and weather is on. Tapping the weather line opens your</p>
+<p>  local forecast directly from those coordinates: in the UK a</p>
+<p>  Met Office forecast link containing a geohash of the</p>
+<p>  coordinates rounded to about 100 m; elsewhere an AccuWeather</p>
+<p>  location search with coordinates rounded to about 1 km.</p>
+<p class=li>• <strong>Search</strong>: queries and suggestion requests go to the web</p>
+<p>  search provider you choose (Google by default; Bing,</p>
+<p>  DuckDuckGo, Brave Search, Ecosia, Yahoo, Startpage or Qwant);</p>
+<p>  voice-search audio is processed by your device&#x27;s</p>
+<p>  speech-recognition service (typically Google) when you use it.</p>
+<p>  Recent searches are stored on-device only.</p>
+<p class=li>• <strong>Article / weather / search links</strong> open in the respective</p>
+<p>  app or browser when tapped.</p>
+<p>No other network traffic. No advertising ID, no analytics, no</p>
+<p>crash-reporting upload.</p>
+<h2>Children</h2>
+<p>Boo(k) is a general-audience launcher, not directed at children,</p>
+<p>and collects no personal data from anyone.</p>
+<h2>Changes</h2>
+<p>Material changes will be published at the policy URL and noted in</p>
+<p>the app&#x27;s release notes before they take effect.</p>
+</body></html>

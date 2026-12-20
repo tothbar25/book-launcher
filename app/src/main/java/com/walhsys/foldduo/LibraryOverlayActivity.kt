@@ -369,13 +369,6 @@ class LibraryOverlayActivity : ComponentActivity() {
             // fitInsetsTypes=0, cutout always,
             // gravity TOP, explicit max height.
             window.addFlags(fullDisplayOverlayFlags(0))
-            val curBounds = try { windowManager
-                .currentWindowMetrics.bounds }
-                catch (e: Exception) { null }
-            OverlayDiagnostics.log(this, "library",
-                "open dock=$dockPos0 win=${winW}x$winH " +
-                "max=${bounds.width()}x${bounds.height()} " +
-                "cur=${curBounds?.width()}x${curBounds?.height()}")
             window.attributes = window.attributes.apply {
                 width = winW
                 height = winH
@@ -398,19 +391,6 @@ class LibraryOverlayActivity : ComponentActivity() {
                         android.view.Gravity.START }
             }
         } catch (e: Exception) { }
-        window.decorView.post {
-            val loc = IntArray(2)
-            try { window.decorView
-                .getLocationOnScreen(loc) }
-            catch (e: Exception) { }
-            val a = window.attributes
-            OverlayDiagnostics.log(this, "library",
-                overlayDiagFrame("laidout", loc[0],
-                    loc[1], window.decorView.width,
-                    window.decorView.height, a.x, a.y,
-                    a.width, a.height, a.flags,
-                    a.gravity) +
-                " fit=${a.fitInsetsTypes}") }
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val dynamicScheme = resolveMaterialYouScheme(

@@ -384,27 +384,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
             wm.currentWindowMetrics.bounds
         } catch (e2: Exception) { null } }
 
-    private fun diagFrame(tag: String) {
-        val view = root ?: return
-        val params = view.layoutParams
-            as? WindowManager.LayoutParams ?: return
-        val loc = IntArray(2)
-        try { view.getLocationOnScreen(loc) }
-        catch (e: Exception) { }
-        val cur = try { wm.currentWindowMetrics.bounds }
-            catch (e: Exception) { null }
-        val max = maxBounds()
-        OverlayDiagnostics.log(this, "capsule",
-            overlayDiagFrame(tag, loc[0], loc[1],
-                view.width, view.height, params.x,
-                params.y, params.width, params.height,
-                params.flags, params.gravity) +
-            " type=${params.type} fit=${params.fitInsetsTypes}" +
-            " cur=${cur?.width()}x${cur?.height()}" +
-            " max=${max?.width()}x${max?.height()}" +
-            " phase=$overlayPhase mode=${IslandState.mode.value}")
-    }
-
     /** v40: capsule window Y — centred between the bottom
      *  of the status bar and the top of the dock (side dock;
      *  Barney), identical maths to the in-launcher capsule
@@ -558,7 +537,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 view.height, bounds.width(),
                 bounds.height(), miniWindowWidthPx(),
                 dp(36), dp(72), dp(60))) {
-            diagFrame("calib-not-ready expanded=$expanded")
             return false }
         val key = calibrationKey(expanded, phase)
         if (key != calibrationSessionKey) {
@@ -576,13 +554,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val next = capsuleCalibrationCorrectionPx(
             target, loc[1], current,
             calibrationAttempts)
-        OverlayDiagnostics.log(this, "capsule",
-            "calib expanded=$expanded phase=$phase " +
-            "target=$target locY=${loc[1]} " +
-            "current=$current next=$next " +
-            "attempts=$calibrationAttempts " +
-            "anchor=${capsuleWindowYPx(prefs)}")
-        diagFrame("calib-measure")
         if (next == null) return true
         calibrationAttempts++
         calibrationCorrections[key] = next
@@ -626,8 +597,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
         try { old.disposeComposition() }
         catch (e: Exception) { }
         try { wm.removeView(old) } catch (e: Exception) { }
-        OverlayDiagnostics.log(this, "capsule",
-            "raise-above-taskbar phase=$overlayPhase")
     }
 
     private fun buildWindow(): Boolean {
@@ -846,9 +815,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                     try { wm.updateViewLayout(
                                                         view, params) }
                                                     catch (e: Exception) { }
-                                                    diagFrame("expand-applied")
-                                                    view.post {
-                                                        diagFrame("expand-laidout") }
                                                     scheduleCalibration()
                                                 } else {
                                                     handler.postDelayed({
@@ -1103,8 +1069,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 .TYPE_APPLICATION_OVERLAY
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { }
-            if (expanded) diagFrame("setPhase-expanded")
-        }
+            }
         // v96: if this phase shrank the window back to
         // minimised height, internal expanded padding
         // must go with it (same screen position via

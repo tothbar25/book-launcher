@@ -162,11 +162,11 @@ val settingsTree: List<SettingsTop> = listOf(
                 "privacy data account ads analytics permissions network"))),
     SettingsTop("about", "about", "About & access",
         "Default home, permissions, wizard",
-        "about default home permissions access setup wizard version diagnostics",
+        "about default home permissions access setup wizard version",
         listOf(
             SettingsLeaf("default", "about", "Default home app",
-                "Home role and diagnostics",
-                "default home app role launcher diagnostics"),
+                "Home role",
+                "default home app role launcher"),
             SettingsLeaf("access", "check", "Permissions & access",
                 "Usage and notification access",
                 "permissions usage access notification access recents"),
@@ -184,11 +184,7 @@ val settingsTree: List<SettingsTop> = listOf(
                 "coffee support donate tip buy dev google play payment"),
             SettingsLeaf("version", "about", "Version",
                 "About Boo(k) Launcher",
-                "version about launcher"),
-            SettingsLeaf("diagnostics", "about",
-                "Diagnostics",
-                "Overlay, capsule, taskbar, widgets, permissions",
-                "diagnostics overlay capsule taskbar widget permissions debug log"))))
+                "version about launcher"))))
 
 fun settingsTop(id: String?): SettingsTop? =
     settingsTree.firstOrNull { it.id == id }

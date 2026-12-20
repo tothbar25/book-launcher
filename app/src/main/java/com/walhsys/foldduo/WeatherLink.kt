@@ -2,18 +2,11 @@ package com.walhsys.foldduo
 
 import android.content.Context
 import android.content.Intent
-import android.location.Geocoder
 import android.location.LocationManager
 import android.net.Uri
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
@@ -46,12 +39,10 @@ import java.util.Locale
  * open — disclosed in PRIVACY_POLICY.md. The old
  * Open-Meteo geocoding + BigDataCloud endpoints are gone.
  *
- * Diagnostic (Barney could never see what the tap had
- * resolved): every tap logs town/provider/link id under
- * BooKWeather and stores a one-line summary shown in
- * Settings -> Home -> Weather under the clock. The town
- * name is best-effort decoration for that line only — it
- * never gates the link.
+ * v125: the weather-tap diagnostic line (town/provider/
+ * link id stored for Settings) is removed with the rest
+ * of Settings diagnostics; the link itself is unchanged
+ * and no geocoder lookup runs on tap any more.
  */
 data class WeatherLinkTarget(val provider: String,
                              val url: String,
@@ -122,44 +113,6 @@ fun weatherLinkFor(latitude: Double,
                 rounded(latitude, 2), rounded(longitude, 2)))
     }
 
-/** Last weather-tap diagnostic, shown in Settings so
- *  Barney can see exactly what resolved (town, provider,
- *  link id) without logcat. Persisted across restarts. */
-object WeatherLinkDiagnostic {
-    var text by mutableStateOf<String?>(null)
-    fun load(context: Context): String? {
-        if (text == null) text = context
-            .getSharedPreferences("foldduo", Context.MODE_PRIVATE)
-            .getString("weatherLinkDiagnosticV43", null)
-        return text
-    }
-    fun record(context: Context, value: String) {
-        text = value
-        context.getSharedPreferences("foldduo",
-            Context.MODE_PRIVATE).edit()
-            .putString("weatherLinkDiagnosticV43", value).apply()
-        Log.i("BooKWeather", "weather tap: $value")
-    }
-}
-
-/** Best-effort town for the diagnostic line only. Never
- *  blocks the link: 1.5s cap, failure = no town shown. */
-private suspend fun diagnosticTown(context: Context,
-                                   latitude: Double,
-                                   longitude: Double): String? =
-    try {
-        withTimeoutOrNull(1_500L) {
-            withContext(Dispatchers.IO) {
-                @Suppress("DEPRECATION")
-                val address = Geocoder(context, Locale.UK)
-                    .getFromLocation(latitude, longitude, 1)
-                    ?.firstOrNull()
-                address?.locality ?: address?.subAdminArea
-                    ?: address?.adminArea
-            }
-        }?.takeIf { it.isNotBlank() }
-    } catch (e: Throwable) { null }
-
 private fun lastKnownCoords(context: Context):
         Pair<Double, Double>? = try {
     val lm = context.getSystemService(
@@ -188,20 +141,12 @@ suspend fun openWeatherLink(context: Context,
     if (coords != null) {
         val (lat, lon) = coords
         val target = weatherLinkFor(lat, lon)
-        val town = coroutineScope {
-            async { diagnosticTown(context, lat, lon) }.await()
-        }
-        WeatherLinkDiagnostic.record(context,
-            listOfNotNull(town, target.provider,
-                target.linkId).joinToString(" · "))
         val page = Uri.parse(target.url)
         if (target.provider == "AccuWeather")
             candidates += Intent(Intent.ACTION_VIEW, page)
                 .setPackage("com.accuweather.android")
         candidates += Intent(Intent.ACTION_VIEW, page)
     } else {
-        WeatherLinkDiagnostic.record(context,
-            "No location yet — opened weather app/home")
         context.packageManager
             .getLaunchIntentForPackage("com.accuweather.android")
             ?.let { candidates += it }

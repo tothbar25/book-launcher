@@ -518,7 +518,6 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private var lastUsageForegroundCheckMs = 0L
     private val appLightCache =
         mutableMapOf<String, Boolean?>()
-    private var lastTriggerCentreDiagDp = -1f
     // v90: live navigation mode (bottom summon).
     private var gestureNav by mutableStateOf(true)
     // v95: current surface, refreshed on fold/
@@ -825,8 +824,6 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             }
         } catch (e: Exception) { null }
         appLightCache[key] = result
-        OverlayDiagnostics.log(this, "taskbar",
-            "handle appIsLight=" + result)
         return result
     }
 
@@ -988,8 +985,6 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 buildShownWindow()
             windowShown = true
             transition("show")
-            OverlayDiagnostics.log(this, "taskbar",
-                "shown libraryOpen=$libraryOpen")
             loadAppsAsync()
             if (!libraryOpen)
                 handler.postDelayed(autoHide, 5000)
@@ -1337,17 +1332,6 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                         measuredBias = if (measuredValid)
                             prefs.dockCentreBias
                         else Float.NaN)
-                    if (kotlin.math.abs(dockCentreDp -
-                            lastTriggerCentreDiagDp) > 1f) {
-                        lastTriggerCentreDiagDp =
-                            dockCentreDp
-                        OverlayDiagnostics.log(this,
-                            "taskbar",
-                            "trigger centreDp=" +
-                            dockCentreDp.toInt() +
-                            " measured=" + measuredValid +
-                            " bias=" + prefs.sideDockBias)
-                    }
                     val desiredTopDp =
                         taskbarSideTriggerTopDp(surfaceHDp,
                             TASKBAR_TRIGGER_SIDE_HEIGHT_DP,

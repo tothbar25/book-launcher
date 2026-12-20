@@ -5,6 +5,39 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.125.0 (131)
+- Capsule expand ghosting fixed (Barney videos, Changelog
+  screen, Samsung Capture live+normal): root cause three
+  stacked animations — AnimatedContent crossfade 180ms
+  (both states co-drawn translucent) + SizeTransform
+  260ms clip=false (expanded cards drawn full-size
+  outside still-small animated bounds, overlapping
+  title/text) + per-bubble animateContentSize. Now ONE
+  clipped size morph anchored top dock-side corner, no
+  fade, no nested size anim (CAPSULE_MORPH_* constants,
+  V125Test). Overlay window geometry/raise, two-bubble
+  live-top/normal-bottom, +N/timer, swipe-pancake, X
+  dismiss, ringing/ongoing-call rules untouched.
+- Diagnostics removed entirely: Settings > About
+  Diagnostics leaf + Version overlay-diagnostics card +
+  HOME-role diagnostic line + weather-tap diagnostic;
+  OverlayDiagnostics log object and all producers
+  (capsule/taskbar/Library/widget) deleted, persisted
+  overlay_diag ring + weatherLinkDiagnosticV43 purged
+  on update; full-display geometry moved to
+  FullDisplayWindow.kt. Orphan strings removed x19,
+  "Home role" subtitle translated x19.
+- Play-ready pack: signed AAB (bundleRelease, pinned
+  key), complete privacy policy (PRIVACY_POLICY.md +
+  docs/privacy-policy.md/.html, hosted-ready for GitHub
+  Pages /docs — not yet enabled), docs/play/ declarations,
+  data-safety, content-rating, app-access, store listing
+  EN+HU, release notes EN+HU, icon 512 + feature graphic
+  1024x500 assets. In-app privacy summary expanded
+  (Your data; no external link until URL live).
+  allowBackup=false (was true with all-excluding rules).
+  No permission change expected (verify aapt2 diff).
+
 ## 0.124.0 (130)
 - Performance/battery pass, no feature/default/visual
   change. Ships release build type: non-debuggable,

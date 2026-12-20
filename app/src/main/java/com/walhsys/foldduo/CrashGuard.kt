@@ -169,6 +169,15 @@ object CrashGuard {
 class BookApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // v125: diagnostics removed — purge the
+        // persisted overlay-diagnostics ring and the
+        // weather-tap diagnostic from older versions
+        // so nothing diagnostic remains on device.
+        try { deleteSharedPreferences("overlay_diag") }
+        catch (e: Throwable) { }
+        try { getSharedPreferences("foldduo", MODE_PRIVATE)
+            .edit().remove("weatherLinkDiagnosticV43")
+            .apply() } catch (e: Throwable) { }
         CrashGuard.install(this)
         // v62: package install/remove/change watcher, once per
         // process, event-driven (no polling) so newly installed

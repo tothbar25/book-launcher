@@ -38,13 +38,18 @@ Boo(k) as your default home app when prompted.
 Kotlin + Jetpack Compose, minSdk 31, targetSdk 36.
 
 ```
-./gradlew assembleRelease
+./gradlew assembleRelease   # signed APK (pinned key if present)
+./gradlew bundleRelease     # signed AAB for Google Play
 ```
+
+Play submission pack (declarations, data safety, listing,
+assets, account-only steps): [docs/play/PLAY_RELEASE.md](docs/play/PLAY_RELEASE.md).
 
 ## Privacy
 
 Boo(k) works on-device: app categories, suggestions and learning never
-leave your phone. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+leave your phone. See [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
+(hosted-ready HTML: [docs/privacy-policy.html](docs/privacy-policy.html)).
 
 ## Changelog
 

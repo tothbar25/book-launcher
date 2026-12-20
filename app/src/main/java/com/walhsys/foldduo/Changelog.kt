@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 118
+const val CURRENT_VERSION_CODE = 119
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.113.0", 119,
+        "Capsule calibration actually runs, Library under nav bar",
+        "• The expanded capsule over other apps was still sitting one status bar lower than home: its self-calibration check could never pass on the inset full-screen window, so it silently never corrected. The check now accepts the real inset window and retries until layout settles, so the bubbles land on the exact home position.\n• The App Library sheet background now extends under the navigation bar like the taskbar does, instead of stopping above it with a black strip.",
+        "A kapszula-kalibráció tényleg lefut, Könyvtár a navigációs sáv alatt",
+        "• A kibontott kapszula más alkalmazások felett még mindig egy állapotsávnyival lejjebb ült, mint a kezdőképernyőn: az önkalibrációs ellenőrzése sosem mehetett át a beszúrt teljes képernyős ablakon, így csendben sosem korrigált. Az ellenőrzés most elfogadja a valódi beszúrt ablakot, és addig próbálkozik, amíg az elrendezés megállapodik, így a buborékok pontosan a kezdőképernyő pozíciójára kerülnek.\n• Az Alkalmazáskönyvtár lapjának háttere most a navigációs sáv alá is kiterjed, akárcsak a tálca, ahelyett hogy fekete csíkkal felette megállna."),
     ChangelogEntry("0.112.0", 118,
         "Capsule summon and placement fixed for good",
         "\u2022 The capsule opens from its edge pancake again after using the taskbar: the capsule window is never rebuilt above the taskbar any more, so it cannot go touch-dead. While the taskbar or Library is open the capsule waits underneath; as soon as it closes, the pancake is tappable again.\n\u2022 Expanded, minimised and pancake capsule now measure their actual on-screen position and self-correct to the exact home anchor, instead of guessing offsets \u2014 no more one-status-bar drop over other apps, and the pancake sits centred on the minimised bubble.\n\u2022 No more black strip with the app showing between the bottom-dock Library sheet and the dock: the sheet background now covers that gap, and the side rail matches the sheet with no divider seam.",

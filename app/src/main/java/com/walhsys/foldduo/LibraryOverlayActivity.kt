@@ -334,38 +334,41 @@ class LibraryOverlayActivity : ComponentActivity() {
         val dockPos0 = effectiveDockPosition(
             this, prefs.dockPosition)
         try {
+            // v113 (Barney: taskbar background goes
+            // under the navigation bar but the
+            // Library's doesn't): currentWindowMetrics
+            // bounds exclude the nav bar, so the sheet
+            // stopped above it with a black strip
+            // below, while the taskbar overlay
+            // (fitInsetsTypes=0) extends under it.
+            // Size from MAXIMUM bounds (full display);
+            // content keeps navigationBarsPadding,
+            // only the sheet background extends.
             val bounds = windowManager
-                .currentWindowMetrics.bounds
+                .maximumWindowMetrics.bounds
             val density0 = resources.displayMetrics.density
+            val (winW, winH) =
+                libraryOverlayWindowSizePx(
+                    dockPos0, bounds.width(),
+                    bounds.height(),
+                    (SIDE_RAIL_WIDTH_DP * density0)
+                        .toInt(),
+                    (LibraryOverlayState.bottomBandDp *
+                        density0).toInt())
             window.attributes = window.attributes.apply {
-                when (dockPos0) {
-                    // v105: physical LEFT/RIGHT, not
-                    // START/END — dock side is physical
-                    // and RTL must not mirror the rail
-                    // exclusion onto the wrong edge.
-                    "right" -> {
-                        width = bounds.width() -
-                            (SIDE_RAIL_WIDTH_DP * density0)
-                                .toInt()
-                        height = bounds.height()
-                        gravity = android.view.Gravity.LEFT or
-                            android.view.Gravity.TOP }
-                    "left" -> {
-                        width = bounds.width() -
-                            (SIDE_RAIL_WIDTH_DP * density0)
-                                .toInt()
-                        height = bounds.height()
-                        gravity = android.view.Gravity.RIGHT or
-                            android.view.Gravity.TOP }
-                    else -> {
-                        width = bounds.width()
-                        height = bounds.height() -
-                            (LibraryOverlayState
-                                .bottomBandDp * density0)
-                                .toInt()
-                        gravity = android.view.Gravity.TOP or
-                            android.view.Gravity.START }
-                }
+                width = winW
+                height = winH
+                // v105: physical LEFT/RIGHT, not
+                // START/END — dock side is physical
+                // and RTL must not mirror the rail
+                // exclusion onto the wrong edge.
+                gravity = when (dockPos0) {
+                    "right" -> android.view.Gravity.LEFT or
+                        android.view.Gravity.TOP
+                    "left" -> android.view.Gravity.RIGHT or
+                        android.view.Gravity.TOP
+                    else -> android.view.Gravity.TOP or
+                        android.view.Gravity.START }
             }
         } catch (e: Exception) { }
         setContent {

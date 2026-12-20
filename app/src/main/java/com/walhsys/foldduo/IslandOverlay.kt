@@ -475,33 +475,50 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  window for 340ms; calibrating the mini
      *  target against that frame would poison
      *  the correction). */
+    // v113: calibration retries until the window
+    // has actually relaid out at the phase size —
+    // v112's single post ran pre-layout and its
+    // bounds-4dp size guard could never pass for
+    // the inset full-screen frame, so calibration
+    // silently never ran (Barney v112: still
+    // exactly 110px low). Bounded retries, then
+    // stops; no tick loop (battery rule).
+    private var calibrationRetry: Runnable? = null
     private fun scheduleCalibration() {
-        val view = root ?: return
-        view.post { calibrateOnce() }
+        calibrationRetry?.let {
+            handler.removeCallbacks(it) }
+        var tries = 0
+        val r = object : Runnable {
+            override fun run() {
+                if (calibrateOnce()) return
+                if (++tries < 12)
+                    handler.postDelayed(this, 40L)
+            } }
+        calibrationRetry = r
+        handler.postDelayed(r, 40L)
     }
 
-    private fun calibrateOnce() {
-        val view = root ?: return
+    /** True when settled (measured on target,
+     *  attempts exhausted, or nothing to do);
+     *  false to retry after layout. */
+    private fun calibrateOnce(): Boolean {
+        val view = root ?: return true
         val phase = overlayPhase
-        if (phase == 0 || !view.isAttachedToWindow)
-            return
+        if (phase == 0) return true
+        if (!view.isAttachedToWindow ||
+            !view.isLaidOut) return false
         val expanded = phase == 1 &&
             IslandState.mode.value ==
                 CapsuleMode.Expanded
         val bounds = try {
             wm.currentWindowMetrics.bounds
-        } catch (e: Exception) { null } ?: return
-        val sizeMatches = when {
-            expanded ->
-                view.width >= bounds.width() - dp(4) &&
-                view.height >= bounds.height() - dp(4)
-            phase == 2 ->
-                view.width == dp(36) &&
-                view.height == dp(72)
-            else ->
-                view.height == dp(60) &&
-                view.width == miniWindowWidthPx() }
-        if (!sizeMatches) return
+        } catch (e: Exception) { null } ?: return true
+        if (!capsuleCalibrationSizeReady(
+                expanded, phase, view.width,
+                view.height, bounds.width(),
+                bounds.height(), miniWindowWidthPx(),
+                dp(36), dp(72), dp(60)))
+            return false
         val key = calibrationKey(expanded, phase)
         if (key != calibrationSessionKey) {
             calibrationSessionKey = key
@@ -517,18 +534,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
             expanded, phase)
         val next = capsuleCalibrationCorrectionPx(
             target, loc[1], current,
-            calibrationAttempts) ?: return
+            calibrationAttempts) ?: return true
         calibrationAttempts++
         calibrationCorrections[key] = next
         val params = view.layoutParams
-            as? WindowManager.LayoutParams ?: return
+            as? WindowManager.LayoutParams ?: return true
         params.y = capsuleCalibratedYPx(target, next)
         try { wm.updateViewLayout(view, params) }
-        catch (e: Exception) { return }
+        catch (e: Exception) { return true }
         // Re-measure once the corrected frame lays
         // out; the pure guard stops at tolerance /
         // two attempts / clamp, never runs away.
-        view.post { calibrateOnce() }
+        // Returning false re-enters via the retry
+        // loop after the next layout pass.
+        return false
     }
 
     private fun buildWindow() {

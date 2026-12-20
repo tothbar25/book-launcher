@@ -782,6 +782,63 @@ fun capsuleCalibratedYPx(targetTopPx: Int,
         -CAPSULE_CALIBRATION_MAX_PX,
         CAPSULE_CALIBRATION_MAX_PX)
 
+/** v113 (Barney v112 screenshots, pixel-measured
+ *  1248x1736: home expanded bubble top 67px,
+ *  overlay 177px — still exactly one 110px status
+ *  bar low, calibration never corrected): the v112
+ *  size guard demanded the expanded window measure
+ *  bounds-4dp tall, but the whole point is the
+ *  Samsung frame is inset by the status bar (and
+ *  nav), so a MATCH_PARENT window measures ~170px
+ *  short of bounds and the guard rejected every
+ *  measurement. The single view.post also ran
+ *  before relayout (old mini size) with no retry.
+ *  Ready now means: expanded window is plainly the
+ *  big window (over half the surface each way —
+ *  inset full-screen passes, mini/pancake never
+ *  do); mini/pancake at their exact window height.
+ *  Pure, tested. */
+fun capsuleCalibrationSizeReady(expanded: Boolean,
+                                phase: Int,
+                                viewWPx: Int,
+                                viewHPx: Int,
+                                boundsWPx: Int,
+                                boundsHPx: Int,
+                                miniWPx: Int,
+                                pancakeWPx: Int,
+                                pancakeHPx: Int,
+                                miniHPx: Int): Boolean =
+    when {
+        expanded -> viewWPx > boundsWPx / 2 &&
+            viewHPx > boundsHPx / 2
+        phase == 2 -> viewWPx == pancakeWPx &&
+            viewHPx == pancakeHPx
+        else -> viewHPx == miniHPx &&
+            viewWPx >= miniWPx }
+
+/** v113: Library overlay window size from the
+ *  MAXIMUM window bounds (full display, under the
+ *  status/nav bars), not currentWindowMetrics
+ *  bounds, which exclude the nav bar — Barney:
+ *  taskbar background goes under the navigation
+ *  bar but the Library sheet stopped above it,
+ *  leaving a black strip. Side dock: full height,
+ *  width minus rail. Bottom: full width, height
+ *  minus the dock band (band already includes the
+ *  nav pad). Content keeps its own
+ *  navigationBarsPadding, so only the sheet
+ *  background extends. Pure, tested. */
+fun libraryOverlayWindowSizePx(dockPos: String,
+                               maxWPx: Int,
+                               maxHPx: Int,
+                               railPx: Int,
+                               bottomBandPx: Int):
+        Pair<Int, Int> = when (dockPos) {
+    "right", "left" ->
+        (maxWPx - railPx).coerceAtLeast(1) to maxHPx
+    else -> maxWPx to
+        (maxHPx - bottomBandPx).coerceAtLeast(1) }
+
 /** v112 window ownership (Barney: capsule cannot
  *  open from pancake after the taskbar triggered
  *  once): the capsule ComposeView is NEVER

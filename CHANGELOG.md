@@ -5,6 +5,25 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.113.0 (119)
+- Capsule calibration actually runs (Barney v112
+  pixel-measured 1248x1736: home expanded top
+  67px, overlay 177px, still exactly one 110px
+  status bar low): v112 size guard demanded
+  expanded height >= bounds-4dp, impossible for
+  the status/nav-inset MATCH_PARENT frame, and
+  the single view.post ran pre-layout with no
+  retry — calibration silently never corrected.
+  Size-ready now accepts the inset big window
+  (over half surface), retries bounded until
+  layout settles, re-measures after correction.
+- Library sheet under nav bar (Barney: taskbar
+  background goes under navigation bar, Library
+  doesn't): window sized from maximumWindowMetrics
+  (full display) instead of currentWindowMetrics
+  (excludes nav bar). Content keeps
+  navigationBarsPadding; only sheet extends.
+
 ## 0.112.0 (118)
 - Capsule summon root-cause fix: capsule window
   is NEVER remove/re-added above taskbar windows

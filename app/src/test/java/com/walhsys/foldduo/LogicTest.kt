@@ -1261,8 +1261,12 @@ class LogicTest {
         // Ongoing call = callActive: full bubble in the
         // overlay and launcher long past the 2s window,
         // and on the Library/search too.
-        assertTrue(capsuleCallActive(true))
-        assertEquals(false, capsuleCallActive(false))
+        // v104: only ringing stays full; ongoing
+        // pancakes after the window (see
+        // V104CapsuleTest). Pure phase helpers below
+        // still take callActive = ringing.
+        assertTrue(capsuleCallStaysFull(true, true))
+        assertEquals(false, capsuleCallStaysFull(true, false))
         assertEquals(1, overlayCapsulePhase(
             true, false, false, true, 999_999, 200))
         assertEquals(false,

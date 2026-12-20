@@ -5,6 +5,33 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.104.0 (110)
+- Library overlay design matches home: wallpaper +
+  theme scrim (or scheme gradient), no solid sheet
+  slab; duplicate in-Library search pill removed,
+  taskbar search buttons are the entry.
+- Library back handle + taskbar Library handle: one
+  awaitEachGesture owns tap+swipe (two competing
+  detectors left back handle dead); wider strip,
+  chip further from edge, gesture exclusion kept.
+- Continuous swipe: trigger detector stays composed
+  across summon, trigger window stays touchable
+  (alpha 0) while shown; taskbarSwipeStage summon
+  then Library at 72dp inward in same gesture.
+  Tap summons only. Bottom+gesture-nav unchanged.
+- Ongoing call pancakes after 3s home + overlay
+  (capsuleCallStaysFull = ringing only; supersedes
+  v69 never-pancake). Bubble+timer 3s, tap summons.
+- Configure button only for real widgets with a
+  launchable provider configure activity; built-in
+  Clock/Suggested never (widgetConfigureOffered).
+- Suggested direct drag: fallback long-press
+  observer off in edit mode (info==null fired edit
+  panel mid-drag), no clickable children in edit.
+- Folder centre-drop restored: folderCentreDrop
+  shared by drop + preview; centre = occupant stays
+  as folder target (no dodge), edge = push/swap.
+
 ## 0.103.0 (109)
 - Taskbar + Library overlay redesign: taskbar stays
   visible/touchable alongside (Library window excludes

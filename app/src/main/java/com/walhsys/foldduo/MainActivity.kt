@@ -4049,9 +4049,18 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                         Spacer(Modifier.width(4.dp))
                     if (ev.isCall) {
                         val t = tick
+                        // v104 (Barney screenshot): timer
+                        // sat off-centre vs the +1 — font
+                        // padding/line height differed in
+                        // effect. Same no-padding style as
+                        // +1 below, baseline-aligned.
                         Text(formatMediaTime(ev.callElapsedMs()),
                             color = theme.onIsland, fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(lineHeight = 11.sp,
+                                platformStyle = PlatformTextStyle(
+                                    includeFontPadding = false)),
+                            modifier = Modifier.alignByBaseline())
                     } else if (ev.isMedia) {
                         // v75: drawn glyph in a box exactly
                         // the icon height (22dp), geometry
@@ -4100,7 +4109,11 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
             }
             if (total > 2) Text(tr("+${total - 2}"),
                 color = theme.onIsland.copy(alpha = .8f),
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                style = TextStyle(lineHeight = 11.sp,
+                    platformStyle = PlatformTextStyle(
+                        includeFontPadding = false)),
+                modifier = Modifier.alignByBaseline())
         }
     }
 }
@@ -6723,6 +6736,22 @@ fun HomeScreen(args: HomeScreenArgs) {
             cell.first, cell.second, 1, 1, exceptKey = key)
         if (plan != null && plan.widgetMoves.isNotEmpty()) {
             PushPreviewState.publish(dest, plan); return }
+        // v104 (Barney: folder creation lost to the
+        // dodge): ghost centre in the middle of an
+        // occupied cell is a FOLDER drop — occupant
+        // stays put as the target, no dodge preview,
+        // so the user can aim at it. Nearer the edge
+        // the swap preview below dodges as before.
+        val centre = IconDragGhost.centerPx
+        val cellCx = grid.left + (cell.first + 0.5f) * grid.cellW
+        val cellCy = grid.top + (cell.second + 0.5f) * grid.cellH
+        val occupantKeyNow = prefs.occupantKey(dest,
+            cell.first, cell.second, grid.columns,
+            grid.rows, key)
+        if (occupantKeyNow != null && folderCentreDrop(
+                (centre.x - cellCx) / grid.cellW,
+                (centre.y - cellCy) / grid.cellH)) {
+            PushPreviewState.clear(); return }
         // Icon-on-icon: preview the swap (occupant takes
         // the dragged icon's origin cell on this page).
         val dragged = prefs.pinnedApps.firstOrNull {
@@ -7848,10 +7877,17 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                                             b.left.toInt(), b.top.toInt(),
                                             b.right.toInt(), b.bottom.toInt()) }
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(enabled = !editMode) {
-                                        launchApp(context, app,
-                                            sugHost, sugBounds)
-                                    }
+                                    // v104: no clickable at
+                                    // all in edit mode — a
+                                    // disabled clickable still
+                                    // competes for the drag
+                                    // that should move the
+                                    // widget like any other.
+                                    .then(if (editMode) Modifier
+                                        else Modifier.clickable {
+                                            launchApp(context, app,
+                                                sugHost, sugBounds)
+                                        })
                                     .padding(vertical = 2.dp)) {
                                 val icon = displayIconOf(app)
                                 val iconDp = (40f * scaleFactor)
@@ -8103,7 +8139,9 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // "unavailable" (widget never appeared).
     var info by remember(placed.widgetId) { mutableStateOf<AppWidgetProviderInfo?>(null) }
     LaunchedEffect(placed.widgetId) {
-        if (isSuggestedWidget(placed.widgetId))
+        // v104: built-ins (Clock/Suggested, id <= 0)
+        // have no provider — never look one up.
+        if (placed.widgetId <= 0)
             return@LaunchedEffect
         repeat(6) {
             val found = try { AppWidgetManager.getInstance(context).getAppWidgetInfo(placed.widgetId) }
@@ -8196,7 +8234,16 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             .then(if (resizeMode) Modifier.border(2.dp, LocalDuoTheme.current.accent,
                 RoundedCornerShape((22 * scale).dp)) else Modifier)
             .pointerInput(placed.widgetId, resizeMode, editMode, info != null) {
-                if (resizeMode) return@pointerInput
+                // v104 (Barney video: Suggested drag
+                // opened the edit panel instead of
+                // moving): Suggested has no provider
+                // info, so this fallback observer fired
+                // handleWidgetLongPress after 450ms even
+                // in page edit, flipping to resizeMode
+                // mid-drag and killing the move. In
+                // edit mode the edit overlay owns tap +
+                // direct drag for every widget.
+                if (resizeMode || editMode) return@pointerInput
                 // Observe (Initial pass) for long-press without
                 // stealing widget taps. v49: when the widget
                 // itself is loaded the BookWidgetHostView owns
@@ -8227,7 +8274,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             // through into the widget's app.
                             if (fired) ch.consume()
                             if (ch.changedToUp() || !ch.pressed) break
-                            if (hypot(ch.position.x - start.x, ch.position.y - start.y) > viewConfiguration.touchSlop * 2) break
+                            if (hypot(ch.position.x - start.x, ch.position.y - start.y) > viewConfiguration.touchSlop) break
                         }
                     }
                 }
@@ -8778,7 +8825,23 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             color = theme.onSheet, fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp))
-                        if (info?.configure != null)
+                        // v104 (Barney): Configure showed
+                        // for the built-in Clock, dormant.
+                        // Only a real widget whose provider
+                        // configure activity actually
+                        // exists and is launchable.
+                        val configureOffered = remember(
+                            placed.widgetId, info?.configure) {
+                            val cfg = info?.configure
+                            val act = cfg?.let {
+                                try { context.packageManager
+                                    .getActivityInfo(it, 0) }
+                                catch (e: Exception) { null } }
+                            widgetConfigureOffered(
+                                placed.widgetId, cfg != null,
+                                act?.enabled == true,
+                                act?.exported == true) }
+                        if (configureOffered)
                         TextButton(onClick = {
                             val cfg = info?.configure
                             if (cfg != null) try {

@@ -9,8 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
@@ -111,10 +114,18 @@ class LibraryOverlayActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawableResource(
             android.R.color.transparent)
+        // v104 (Barney: overlay design not matching —
+        // solid navy slab): same backdrop as home.
+        // System wallpaper behind the transparent
+        // window + the theme scrim gradient in
+        // Compose, exactly the home Library look.
+        // (Checked again below once prefs load.)
         if (CrashGuard.safeModeArmed(this)) { finish(); return }
         RecentApps.init(this)
         val prefs = PrefsStore.get(this)
         if (prefs.setupWizardPending) { finish(); return }
+        if (prefs.useWallpaper) window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         // v103 (Barney): taskbar STAYS visible alongside
         // the Library. This window excludes the dock
         // rail (92dp side / 118dp bottom band), so the
@@ -191,9 +202,6 @@ class LibraryOverlayActivity : ComponentActivity() {
                         AppCache.apps ?: emptyList()) }
                     var menuApp by remember {
                         mutableStateOf<AppEntry?>(null) }
-                    var searchExpanded by remember {
-                        mutableStateOf(false) }
-                    var query by remember { mutableStateOf("") }
                     var showHidden by remember {
                         mutableStateOf(false) }
                     LaunchedEffect(AppCache.generation) {
@@ -256,7 +264,7 @@ class LibraryOverlayActivity : ComponentActivity() {
                     // in), it does not strand the user
                     // back in the app with no bar. The
                     // X still closes completely.
-                    BackHandler(enabled = !searchExpanded &&
+                    BackHandler(enabled =
                         LibraryUiState.openCategory == null &&
                         !LibraryUiState.editing) {
                         backToTaskbar() }
@@ -281,7 +289,17 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 else -> translationY =
                                     f * size.height
                             } }
-                        .background(theme.sheet.copy(alpha = .96f))) {
+                        // v104: home backdrop exactly —
+                        // wallpaper + scrim gradient (or
+                        // the scheme gradient when the
+                        // wallpaper toggle is off), never
+                        // the solid sheet slab.
+                        .background(Brush.verticalGradient(
+                            if (prefs.useWallpaper) listOf(
+                                theme.scrimTop, theme.scrimMid,
+                                theme.scrimBottom)
+                            else listOf(theme.gradientTop,
+                                theme.gradientBottom)))) {
                       // v102: same inset box home uses —
                       // Library frame, pill, X and handle
                       // all resolve inside it.
@@ -308,11 +326,11 @@ class LibraryOverlayActivity : ComponentActivity() {
                             endInsetDp = 0,
                             topPadDp = (outerDockTopDp - 60f)
                                 .coerceAtLeast(16f),
-                            searchExpanded = searchExpanded,
-                            query = query,
-                            onQueryChange = { query = it },
-                            onSearchExpandedChange = {
-                                searchExpanded = it },
+                            // v104: no search state here —
+                            // the taskbar's search buttons
+                            // beside the Library are the
+                            // search entry (no duplicate
+                            // pill inside the Library).
                             inner = inner,
                             onHiddenApps = {
                                 showHidden = !showHidden },
@@ -320,39 +338,6 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 .showHiddenCategory)
                                 hiddenApps.size else 0,
                             onClose = { closeCompletely() })
-                        // Library search pill, exact home
-                        // anchor (v74: vertical pill
-                        // everywhere, bottom pad 14 side
-                        // rail / 6 bottom dock, side pad
-                        // 19 / 8); no dock duplicated.
-                        if (prefs.searchButtonStyle != "hidden")
-                            FusedLibrarySearch(
-                                providerId = prefs.searchProvider,
-                                prefs = prefs,
-                                expanded = searchExpanded,
-                                query = query,
-                                verticalPill = true,
-                                dockOnRight = dockRight,
-                                collapsedBottomPadDp =
-                                    if (sideDock)
-                                        SIDE_PILL_BOTTOM_DP
-                                    else BOTTOM_PILL_BOTTOM_DP,
-                                collapsedSidePadDp =
-                                    if (sideDock) 19f else 8f,
-                                onExpandedChange = {
-                                    searchExpanded = it },
-                                onQueryChange = { query = it },
-                                onGoogleSearch = {
-                                    try { startActivity(Intent(
-                                        this@LibraryOverlayActivity,
-                                        SearchActivity::class.java)
-                                        .putExtra("search_mode",
-                                            "google")
-                                        .addFlags(Intent
-                                            .FLAG_ACTIVITY_NEW_TASK)) }
-                                    catch (e: Exception) { }
-                                    finish() },
-                                modifier = Modifier.fillMaxSize())
                         // v102 opposite-side handle: the
                         // taskbar handle's pair. Visible
                         // chip inset 8dp from the edge
@@ -380,10 +365,10 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     AbsoluteAlignment.CenterRight
                                 else -> Alignment.TopCenter })
                             .then(if (sideDock)
-                                Modifier.width(44.dp)
+                                Modifier.width(56.dp)
                                     .height(176.dp)
                                 else Modifier.width(176.dp)
-                                    .height(44.dp))
+                                    .height(56.dp))
                             .onGloballyPositioned { c ->
                                 if (android.os.Build.VERSION
                                         .SDK_INT >= 29) {
@@ -401,47 +386,61 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 role = Role.Button
                                 onClick(label = tr("Taskbar")) {
                                     backToTaskbar(); true } }
+                            // v104 (Barney video: back
+                            // handle not working): ONE
+                            // gesture owns tap + swipe.
+                            // Two competing detectors
+                            // (tap + drag) on the same
+                            // strip left the handle dead
+                            // on device. Down -> track ->
+                            // swipe toward the dock past
+                            // the threshold fires at once;
+                            // release with little travel
+                            // is a tap and also returns.
                             .pointerInput(dockPos) {
-                                detectTapGestures {
-                                    backToTaskbar() } }
-                            .pointerInput(dockPos) {
-                                var dx = 0f; var dy = 0f
-                                var locked = false
-                                var rejected = false
-                                var fired = false
-                                detectDragGestures(
-                                    onDragStart = {
-                                        dx = 0f; dy = 0f
-                                        locked = false
-                                        rejected = false
-                                        fired = false },
-                                    onDrag = { change, drag ->
-                                        if (!fired && !rejected) {
-                                            dx += drag.x
-                                            dy += drag.y
-                                            when (libraryHandleSwipe(
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    down.consume()
+                                    var dx = 0f; var dy = 0f
+                                    var fired = false
+                                    while (true) {
+                                        val event =
+                                            awaitPointerEvent()
+                                        val change = event.changes
+                                            .firstOrNull {
+                                                it.id == down.id }
+                                            ?: break
+                                        val delta =
+                                            change.positionChange()
+                                        dx += delta.x
+                                        dy += delta.y
+                                        if (!fired &&
+                                            libraryHandleSwipe(
                                                 dockPos,
                                                 dx / density,
                                                 dy / density,
-                                                opening = false)) {
-                                                LibraryHandleSwipe.Fire -> {
-                                                    fired = true
-                                                    change.consume()
-                                                    backToTaskbar() }
-                                                LibraryHandleSwipe.Consume -> {
-                                                    locked = true
-                                                    change.consume() }
-                                                LibraryHandleSwipe.Reject ->
-                                                    if (locked)
-                                                        change.consume()
-                                                    else
-                                                        rejected = true
-                                                LibraryHandleSwipe.Ignore ->
-                                                    if (locked)
-                                                        change.consume()
-                                            }
-                                        } else if (locked || fired)
-                                            change.consume() })
+                                                opening = false) ==
+                                            LibraryHandleSwipe.Fire) {
+                                            fired = true
+                                            change.consume()
+                                            backToTaskbar()
+                                        } else if (kotlin.math.abs(dx) >
+                                                4f * density ||
+                                            kotlin.math.abs(dy) >
+                                                4f * density)
+                                            change.consume()
+                                        if (change.changedToUp()) {
+                                            if (!fired &&
+                                                kotlin.math.abs(dx) <
+                                                    12f * density &&
+                                                kotlin.math.abs(dy) <
+                                                    12f * density)
+                                                backToTaskbar()
+                                            break
+                                        }
+                                        if (!change.pressed) break
+                                    }
+                                }
                             }) {
                             Box(Modifier.align(when (dockPos) {
                                     "right" ->
@@ -457,11 +456,11 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 // frame, fully in bounds.
                                 .padding(
                                     start = if (dockPos == "right")
-                                        10.dp else 0.dp,
+                                        14.dp else 0.dp,
                                     end = if (dockPos == "left")
-                                        10.dp else 0.dp,
+                                        14.dp else 0.dp,
                                     top = if (sideDock) 0.dp
-                                        else 10.dp)
+                                        else 14.dp)
                                 .size(if (sideDock) 28.dp
                                         else 96.dp,
                                     if (sideDock) 96.dp

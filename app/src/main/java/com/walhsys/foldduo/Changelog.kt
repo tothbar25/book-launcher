@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 109
+const val CURRENT_VERSION_CODE = 110
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,21 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.104.0", 110,
+        "Library matches home, one-swipe Library, call capsule pancakes",
+        "\u2022 The taskbar App Library now looks exactly like the home Library \u2014 your wallpaper with the theme scrim behind it, not a solid navy slab \u2014 and the duplicate search buttons inside it are gone: the taskbar's search buttons beside it are the search entry.\n" +
+        "\u2022 The Library back handle works: tap it or swipe it toward the taskbar to return. One gesture now owns the handle (two competing detectors left it dead), with a wider touch strip further from the screen edge.\n" +
+        "\u2022 One continuous swipe: swipe in from the taskbar handle and keep going past the dock, and the App Library opens straight away in the same gesture. A tap still just summons the taskbar.\n" +
+        "\u2022 An ongoing call now pancakes after 3 seconds like other live activities, on the home screen and over other apps: minimised bubble with the timer for 3s, then the edge pancake; tap it for the bubble again. A ringing call still stays full.\n" +
+        "\u2022 The widget Configure button only shows when the widget really has its own settings screen \u2014 it no longer shows dormant on the built-in Clock.\n" +
+        "\u2022 The Suggested widget drags directly in page edit like every other widget, instead of opening its edit panel. Dropping an icon on the centre of another icon creates a folder again: the centre is the folder target (the icon stays put to aim at), nearer the cell edge still pushes/swaps.",
+        "Az Alkalmazástár illik az otthonhoz, egy húzás az Alkalmazástárhoz, híváskapszula-palacsinta",
+        "\u2022 A Tálcáról nyíló Alkalmazástár most pontosan úgy néz ki, mint az otthoni Alkalmazástár \u2014 a háttérképed a téma fátylával mögötte, nem tömör sötétkék lap \u2014, és a benne lévő duplikált keresőgombok eltűntek: a mellette lévő Tálca-keresőgombok a keresési belépő.\n" +
+        "\u2022 Az Alkalmazástár vissza-fogantyúja működik: érintsd meg, vagy húzd a Tálca felé a visszatéréshez. Most egy gesztus birtokolja a fogantyút (két versengő érzékelő halottá tette), szélesebb érintési csíkkal, távolabb a képernyő szélétől.\n" +
+        "\u2022 Egy folyamatos húzás: húzz be a Tálca fogantyújáról, és folytasd a dokkon túl, és az Alkalmazástár azonnal megnyílik ugyanabban a gesztusban. Az érintés továbbra is csak a Tálcát hívja elő.\n" +
+        "\u2022 A folyamatban lévő hívás most 3 másodperc után palacsintává lapul, mint a többi élő tevékenység, az otthoni képernyőn és más alkalmazások felett is: minimalizált buborék az időzítővel 3 másodpercig, aztán a szélső palacsinta; érintsd meg a buborékért újra. A csörgő hívás továbbra is teljes marad.\n" +
+        "\u2022 A widget Beállítás gombja csak akkor jelenik meg, ha a widgetnek valóban van saját beállításképernyője \u2014 nem jelenik meg többé tétlenül a beépített Órán.\n" +
+        "\u2022 Az Ajánlott widget közvetlenül húzható oldalszerkesztésben, mint minden más widget, ahelyett hogy a szerkesztőpaneljét nyitná meg. Egy ikon másik ikon közepére ejtése újra mappát hoz létre: a közép a mappa célpontja (az ikon helyben marad, hogy célozhass rá), a cella széléhez közelebb továbbra is tol/cserél."),
     ChangelogEntry("0.103.0", 109,
         "Library beside the taskbar, push preview, capsule anchor rebuilt",
         "\u2022 The App Library now opens BESIDE the taskbar, which stays visible and usable next to it, sliding in cleanly from the taskbar side (closing mirrors it). The handle is a floating pill fully clear of the dock frame, and the X sits in the Library header right of Edit/Sort instead of covering content. Back or the opposite handle returns to the taskbar; X closes everything.\n" +

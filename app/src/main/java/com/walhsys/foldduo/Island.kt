@@ -435,8 +435,9 @@ enum class CapsuleMode { Minimised, Expanded }
  *  Over other apps the capsule no longer vanishes when its
  *  pop-up window ends (Barney) — it squashes to a thin pancake
  *  on the screen edge until tapped or he returns to Boo(k).
- *  Expanded and calls (ringing AND ongoing, v69)
- *  always stay full. Pure for tests. */
+ *  Expanded and RINGING calls always stay full;
+ *  an ongoing call pancakes after its 3s window
+ *  (v104). Pure for tests. */
 /** v70: capsule keys with no shade backing (orphans). */
 fun orphanCapsuleKeys(eventKeys: List<String>,
                       activeKeys: Set<String>): Set<String> =
@@ -451,15 +452,28 @@ fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
     else -> 2
 }
 
-/** v69 (Barney: "When call is on even on the launcher
- *  the capsule just retracts quickly to pancake"):
- *  an ONGOING call never pancakes — minimised it stays
- *  the bubble (icon + live mm:ss) on the launcher and
- *  over apps, expanded it may idle-minimise to that
- *  bubble, and only the call ending clears it. This
- *  reverses v58's "ongoing follows the 2s rule" for
- *  calls only; media/timer/navigation keep it. Pure. */
-fun capsuleCallActive(isCall: Boolean): Boolean = isCall
+/** v104 (Barney 20 Dec: "Ongoing call still keeps the
+ *  capsule minimal instead of going back to pancake in
+ *  3s on overlay" — supersedes v69's never-pancake):
+ *  only a RINGING call stays full. An ongoing call
+ *  follows the normal live-activity rule everywhere,
+ *  home and overlay alike: minimised bubble (icon +
+ *  live mm:ss) for 3s, then edge pancake; tap the
+ *  pancake for the bubble again, tap that to extend
+ *  (timer in both), idle 3s pancakes again; swipe-out
+ *  pancakes at once. Pure. */
+fun capsuleCallStaysFull(isCall: Boolean,
+                         callRinging: Boolean): Boolean =
+    isCall && callRinging
+
+/** Home call site (MainActivity) passes only isCall,
+ *  so resolve ringing against the live capsule state:
+ *  true iff a ringing call is currently in the
+ *  capsule. An ongoing call alone returns false, so
+ *  the home pancake paths treat it like media. */
+fun capsuleCallActive(isCall: Boolean): Boolean =
+    isCall && IslandState.events.value.any {
+        capsuleCallStaysFull(it.isCall, it.callRinging) }
 
 /** v58 (Barney): live activities (ongoing call/media/timer/
  *  navigation/progress) retract to the pancake after 2s like
@@ -497,7 +511,7 @@ const val OVERLAY_LEAVE_LAUNCHER_MS = 0L
  *  notification repost landing as "new", previously
  *  re-showed it full briefly before pancaking again
  *  (the repeat in his video). User summon (tap on the
- *  pancake), expanded and ongoing calls are exempt:
+ *  pancake), expanded and ringing calls are exempt:
  *  summon sets the phase directly, never via refresh.
  *  Pure for tests. */
 const val OVERLAY_CROSSING_GUARD_MS = 2500L
@@ -1068,7 +1082,8 @@ object IslandState {
     /** v29 overlay: epoch ms until which the OVERLAY capsule
      *  shows minimised. Over other apps it disappears shortly
      *  after popping up (Barney); in the launcher it stays until
-     *  dismissed. Expanded-by-user and ongoing calls stay. */
+     *  dismissed. Expanded-by-user and ringing calls stay;
+     *  ongoing calls pancake when the window ends (v104). */
     val overlayShowUntilMs = mutableStateOf(0L)
     /** v58: in-launcher live-activity full window (3s). */
     val launcherLiveShowUntilMs = mutableStateOf(0L)
@@ -1251,6 +1266,23 @@ object IslandState {
                 .take(24)
         if (selectedKey.value == null)
             selectedKey.value = events.value.firstOrNull()?.key
+        // v104: a seeded ongoing call that is new to the
+        // capsule (listener start/reconnect mid-call)
+        // gets the same 3s minimised-bubble window as a
+        // posted one, home and overlay, then pancakes.
+        // Re-seeds of a call already in the capsule
+        // (existing >= 0) never reset the timer, so a
+        // pancaked call stays pancaked.
+        if (existing < 0 && event.isCall &&
+                !event.callRinging) {
+            val until = System.currentTimeMillis() +
+                OVERLAY_SHOW_MS
+            launcherLiveShowUntilMs.value = until
+            if (!launcherForeground.value)
+                overlayShowUntilMs.value = until
+            overlayPancaked.value = false
+            userPancaked.value = false
+        }
         syncCurrent()
         notifyChanged()
     }
@@ -1300,6 +1332,10 @@ object IslandState {
                 val until = System.currentTimeMillis() +
                     OVERLAY_SHOW_MS
                 launcherLiveShowUntilMs.value = until
+                // v104: answered = new call state — the
+                // 3s bubble shows even if the ringing
+                // capsule had been swiped to pancake.
+                userPancaked.value = false
                 if (!launcherForeground.value) {
                     overlayShowUntilMs.value = until
                     overlayPancaked.value = false
@@ -1364,6 +1400,7 @@ object IslandState {
             if (launcherForeground.value) 0L
             else System.currentTimeMillis() + OVERLAY_SHOW_MS
         overlayPancaked.value = false
+        userPancaked.value = false
         if (isLiveActivity(event.ongoing, event.isCall,
                 event.isMedia) && !event.callRinging)
             launcherLiveShowUntilMs.value =
@@ -1386,6 +1423,7 @@ object IslandState {
             expandedByUser.value = false
             autoMinimiseAtMs.value = 0L
             overlayPancaked.value = false
+            userPancaked.value = false
             // v54: cancelling the LAST capsule leaves nothing
             // behind — no pancake, no pop-up window, no pending
             // return animation, so the overlay goes fully
@@ -1493,17 +1531,19 @@ object IslandState {
 
     /** v83 (Barney): tap outside the EXTENDED capsule
      *  retracts to minimised (launcher + overlay).
-     *  Reply typing exempt; minimise() keeps the
-     *  ongoing-call bubble rule (never pancake). */
+     *  Reply typing exempt; minimise() then gives the
+     *  bubble its 3s before the pancake (v104 calls
+     *  included; ringing stays full). */
     /** v103 (Barney, superseding swipe-dismiss):
      *  swiping the capsule out — any direction,
      *  expanded or minimised, home or overlay — just
      *  pancakes it. Never dismisses from capsule or
      *  shade. X still dismisses (media X closes the
-     *  player). Ongoing call: bubble, never pancake. */
+     *  player). v104: ongoing call pancakes too;
+     *  only a ringing call stays full. */
     fun swipeOutToPancake() {
-        userPancaked.value =
-            events.value.none { it.isCall }
+        userPancaked.value = events.value.none {
+            capsuleCallStaysFull(it.isCall, it.callRinging) }
         minimise(liveRetract = true)
     }
 
@@ -1517,10 +1557,15 @@ object IslandState {
         mode.value = CapsuleMode.Minimised
         expandedByUser.value = false
         autoMinimiseAtMs.value = 0L
-        // v69: idle-minimising an expanded call lands on
-        // the bubble, never the pancake, while any call
-        // is active (even alongside other capsules).
-        if (liveRetract && events.value.none { it.isCall }) {
+        // v104: idle-minimising an expanded ongoing
+        // call retracts straight to the pancake in the
+        // one morph (like media, v59) — no minimised
+        // beat, no second animation. Only a ringing
+        // call (even alongside other capsules) lands
+        // on the bubble and stays full.
+        if (liveRetract && events.value.none {
+                capsuleCallStaysFull(it.isCall,
+                    it.callRinging) }) {
             // v59: ONE retract — expanded straight to the
             // pancake. The old path minimised full for 2s
             // THEN pancaked: two animations, and any tick
@@ -1647,9 +1692,10 @@ object IslandState {
         if (kind == CapsuleActionKind.EndCall) {
             // v69 verification: if the call notification
             // is still live seconds later the action did
-            // not end the call — say so; the bubble (never
-            // pancaked during a call) stays for a retry or
-            // a tap into the dialer. If it ended, removal
+            // not end the call — say so; the capsule
+            // (bubble, then pancake per v104 — tap to
+            // summon) stays for a retry or a tap into
+            // the dialer. If it ended, removal
             // already cleared the capsule and this no-ops.
             val appCtx = context.applicationContext
             val key = ev.key
@@ -1692,7 +1738,7 @@ object IslandState {
  *  the minimised bubble sits over the Sort button in the
  *  Library title row. On the Library it squashes to the
  *  edge pancake (tap summons it full); expanded and
- *  ongoing calls stay full, and leaving the Library
+ *  ringing calls stay full, and leaving the Library
  *  brings the full capsule back. Pure for tests. */
 fun libraryCapsulePancaked(hasEvents: Boolean,
                            libraryForeground: Boolean,
@@ -1702,8 +1748,10 @@ fun libraryCapsulePancaked(hasEvents: Boolean,
     hasEvents && libraryForeground && !expanded &&
         !callActive && !summoned
 
-/** v58: in-launcher live-activity pancake — full for the 2s
- *  window after appearing/answering/summoning, then edge. */
+/** v58/v104: in-launcher live-activity pancake — full
+ *  for the 3s window after appearing/answering/
+ *  summoning (ongoing call included), then edge.
+ *  callActive here means ringing (capsuleCallActive). */
 fun launcherLivePancaked(hasLive: Boolean, callActive: Boolean,
                          expanded: Boolean, nowMs: Long,
                          showUntilMs: Long): Boolean =

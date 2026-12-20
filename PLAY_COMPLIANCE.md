@@ -740,3 +740,13 @@ anchor are on-device prefs only. Privacy policy
 unchanged. Direct-update gate: same package,
 versionCode 109 > v102 108, pinned keystore, cert
 identical to v102 (verified before delivery).
+
+## v104 (0.104.0, versionCode 110)
+No new permission/endpoint/SDK/data. Library overlay
+wallpaper flag, handle gestures, continuous swipe,
+call-capsule pancake timing, Configure gating,
+Suggested drag, folder centre-drop are on-device
+behaviour only. Privacy policy unchanged.
+Direct-update gate: same package, versionCode 110 >
+v103 109, pinned keystore, cert identical to v103
+(verified before delivery).

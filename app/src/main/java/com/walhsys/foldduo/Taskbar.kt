@@ -24,6 +24,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -44,7 +46,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.Role
@@ -590,7 +594,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // bar's own full-screen window (v78: drags
             // and menu need the full surface) is added
             // and removed, never resized.
-            if (windowShown || triggerHidden)
+            // v104 (Barney: continue the summon swipe
+            // into the Library): while shown the strip
+            // stays TOUCHABLE (alpha 0 below) — setting
+            // FLAG_NOT_TOUCHABLE mid-gesture cancelled
+            // the very swipe that summoned the bar, so
+            // it could never continue. The shown
+            // window sits above it, so new touches land
+            // there; only the in-flight gesture that
+            // started on the trigger keeps reporting
+            // to it. Launcher/keyboard still zero it.
+            if (triggerHidden)
                 params.flags = params.flags or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else params.flags = params.flags and
@@ -779,14 +793,19 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 layoutWindow()
                             } else layoutWindow() }
                         if (!shownWindow &&
-                            (onLauncher || imeVisible ||
-                                windowShown)) {
-                            // Dock is already here, the
-                            // keyboard is open, or the
-                            // shown window owns the bar:
-                            // no handle in the trigger
-                            // window (v98: it keeps its
-                            // strip size regardless).
+                            (onLauncher || imeVisible)) {
+                            // Dock is already here or the
+                            // keyboard is open: no handle
+                            // in the trigger window (v98:
+                            // it keeps its strip size
+                            // regardless). v104: while the
+                            // bar is shown the trigger
+                            // stays composed (invisible,
+                            // alpha 0) so the summon swipe
+                            // can continue into the
+                            // Library in one gesture —
+                            // unmounting it on summon
+                            // cancelled that swipe.
                         } else if (!shownWindow) {
                             // v76 trigger: only inside the
                             // system nav/gesture area on the
@@ -799,31 +818,50 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             val triggerMod = Modifier.fillMaxSize()
                                 .pointerInput(gestureNav, dockPos) {
                                     detectTapGestures {
-                                        if (taskbarTapSummonAllowed(
+                                        // Tap summons only —
+                                        // never straight to the
+                                        // Library (v104).
+                                        if (!shown &&
+                                            taskbarTapSummonAllowed(
                                                 dockPos, gestureNav))
                                             updateShown(true)
                                     }
                                 }
                                 .pointerInput(gestureNav, dockPos) {
                                     var dx = 0f; var dy = 0f
+                                    var stage = 0
                                     detectDragGestures(
-                                        onDragStart = { dx = 0f; dy = 0f },
+                                        onDragStart = {
+                                            dx = 0f; dy = 0f
+                                            stage = 0 },
                                         onDrag = { change, drag ->
                                             dx += drag.x; dy += drag.y
                                             change.consume()
-                                            // v77: bottom strip is
-                                            // shallow — a short
-                                            // upward flick must
-                                            // summon (it could
-                                            // not slide out).
-                                            val inward = when (dockPos) {
-                                                "left" -> dx > 18f
-                                                "right" -> dx < -18f
-                                                else -> dy < -8f }
-                                            if (inward &&
-                                                taskbarSwipeSummonAllowed(
-                                                    dockPos, gestureNav))
-                                                updateShown(true)
+                                            // v104 (Barney):
+                                            // continue the same
+                                            // swipe past the
+                                            // rail and the
+                                            // Library opens
+                                            // straight away.
+                                            val density = resources
+                                                .displayMetrics.density
+                                            val inwardDp = when (dockPos) {
+                                                "left" -> dx / density
+                                                "right" -> -dx / density
+                                                else -> -dy / density }
+                                            val crossDp = kotlin.math.abs(
+                                                if (dockPos == "bottom")
+                                                    dx else dy) / density
+                                            val next = taskbarSwipeStage(
+                                                dockPos, gestureNav,
+                                                inwardDp, crossDp)
+                                            if (next > stage) {
+                                                stage = next
+                                                if (next >= 1 && !shown)
+                                                    updateShown(true)
+                                                if (next >= 2)
+                                                    openLibraryOverlay()
+                                            }
                                         })
                                 }
                             // v79 (Barney screenshots:
@@ -838,7 +876,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // very screen edge. The touch
                             // strip stays generous.
                             Box(triggerMod) {
-                                if (sideTrigger) Box(Modifier
+                                if (windowShown) {
+                                    // Invisible while shown
+                                    // (window alpha 0 too);
+                                    // detector above stays
+                                    // alive for the
+                                    // continuous swipe.
+                                } else if (sideTrigger) Box(Modifier
                                     .align(if (dockPos == "left")
                                         Alignment.CenterStart
                                         else Alignment.CenterEnd)
@@ -1294,56 +1338,73 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             tr("App Library")) {
                                             openLibraryOverlay()
                                             true } }
+                                    // v104: one gesture owns
+                                    // tap + swipe (see Library
+                                    // back handle — two
+                                    // competing detectors left
+                                    // it dead on device).
                                     .pointerInput(dockPos) {
-                                        detectTapGestures {
-                                            openLibraryOverlay() } }
-                                    .pointerInput(dockPos) {
-                                        var dx = 0f; var dy = 0f
-                                        var locked = false
-                                        var rejected = false
-                                        var fired = false
-                                        detectDragGestures(
-                                            onDragStart = {
-                                                dx = 0f; dy = 0f
-                                                locked = false
-                                                rejected = false
-                                                fired = false
-                                                handler.removeCallbacks(autoHide) },
-                                            onDrag = { change, drag ->
+                                        awaitEachGesture {
+                                            val down =
+                                                awaitFirstDown()
+                                            down.consume()
+                                            handler.removeCallbacks(
+                                                autoHide)
+                                            var dx = 0f; var dy = 0f
+                                            var fired = false
+                                            while (true) {
+                                                val event =
+                                                    awaitPointerEvent()
+                                                val change = event
+                                                    .changes
+                                                    .firstOrNull {
+                                                        it.id ==
+                                                            down.id }
+                                                    ?: break
+                                                val delta = change
+                                                    .positionChange()
+                                                dx += delta.x
+                                                dy += delta.y
                                                 if (!fired &&
-                                                    !rejected) {
-                                                    dx += drag.x
-                                                    dy += drag.y
-                                                    when (libraryHandleSwipe(
+                                                    libraryHandleSwipe(
                                                         dockPos,
                                                         dx / density,
                                                         dy / density,
-                                                        opening = true)) {
-                                                        LibraryHandleSwipe.Fire -> {
-                                                            fired = true
-                                                            change.consume()
-                                                            openLibraryOverlay() }
-                                                        LibraryHandleSwipe.Consume -> {
-                                                            locked = true
-                                                            change.consume() }
-                                                        LibraryHandleSwipe.Reject ->
-                                                            if (locked)
-                                                                change.consume()
-                                                            else
-                                                                rejected = true
-                                                        LibraryHandleSwipe.Ignore ->
-                                                            if (locked)
-                                                                change.consume()
-                                                    }
-                                                } else if (locked ||
-                                                    fired)
-                                                    change.consume() },
-                                            onDragEnd = {
-                                                if (!fired)
-                                                    restartAutoHide() },
-                                            onDragCancel = {
-                                                if (!fired)
-                                                    restartAutoHide() })
+                                                        opening = true) ==
+                                                    LibraryHandleSwipe
+                                                        .Fire) {
+                                                    fired = true
+                                                    change.consume()
+                                                    openLibraryOverlay()
+                                                } else if (kotlin.math
+                                                        .abs(dx) >
+                                                        4f * density ||
+                                                    kotlin.math.abs(dy) >
+                                                        4f * density)
+                                                    change.consume()
+                                                if (change
+                                                        .changedToUp()) {
+                                                    if (!fired &&
+                                                        kotlin.math
+                                                            .abs(dx) <
+                                                            12f *
+                                                                density &&
+                                                        kotlin.math
+                                                            .abs(dy) <
+                                                            12f *
+                                                                density)
+                                                        openLibraryOverlay()
+                                                    else if (!fired)
+                                                        restartAutoHide()
+                                                    break
+                                                }
+                                                if (!change.pressed) {
+                                                    if (!fired)
+                                                        restartAutoHide()
+                                                    break
+                                                }
+                                            }
+                                        }
                                     }) {
                                     Box(Modifier.align(
                                             Alignment.Center)

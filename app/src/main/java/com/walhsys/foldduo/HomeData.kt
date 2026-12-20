@@ -1284,6 +1284,53 @@ fun taskbarTapSummonAllowed(dockPosition: String,
         gestureNavigation: Boolean): Boolean =
     dockPosition != "bottom" || gestureNavigation
 
+/** v104 (Barney): one continuous swipe in from the
+ *  taskbar trigger summons the bar and, if the same
+ *  gesture keeps travelling inward past the dock
+ *  rail, opens the App Library straight away. A tap
+ *  summon never does this (no travel). Bottom dock +
+ *  gesture navigation: swipe-up is the system home
+ *  gesture, so no stage ever fires from a swipe.
+ *  Returns 0 = nothing, 1 = summon taskbar,
+ *  2 = summon + open Library. Pure. */
+fun taskbarSwipeStage(dockPosition: String,
+        gestureNavigation: Boolean,
+        inwardDp: Float, crossDp: Float): Int {
+    if (!taskbarSwipeSummonAllowed(dockPosition,
+            gestureNavigation)) return 0
+    if (crossDp > 24f && crossDp > inwardDp) return 0
+    val summonAt = if (dockPosition == "bottom") 3f else 6f
+    return when {
+        inwardDp >= 72f -> 2
+        inwardDp >= summonAt -> 1
+        else -> 0 }
+}
+
+/** v104 (Barney screenshot): Configure showed for
+ *  the built-in Clock and did nothing. Only a real
+ *  AppWidget (positive host id) whose provider
+ *  configure activity exists, is enabled and is
+ *  exported (launchable by us) gets the button.
+ *  Built-ins (Clock -777, Suggested <= -100000)
+ *  never do. Pure. */
+/** v104 (Barney: push/dodge amazing but folder
+ *  creation lost): centre-drop vs push
+ *  disambiguation. Ghost centre within the middle
+ *  of an occupied cell = folder target (occupant
+ *  stays put, no dodge preview); nearer the cell
+ *  edge = push/swap (occupant dodges). Fractions of
+ *  cell size from the cell centre. Pure. */
+fun folderCentreDrop(dxFrac: Float, dyFrac: Float): Boolean =
+    kotlin.math.abs(dxFrac) < 0.34f &&
+        kotlin.math.abs(dyFrac) < 0.34f
+
+fun widgetConfigureOffered(widgetId: Int,
+        hasConfigureActivity: Boolean,
+        activityEnabled: Boolean,
+        activityExported: Boolean): Boolean =
+    widgetId > 0 && hasConfigureActivity &&
+        activityEnabled && activityExported
+
 /** v90: AOSP navigation_mode values. 0 = 3-button,
  *  1 = 2-button, 2 = gesture. Anything else is
  *  unknown -> null, caller falls back. Pure. */

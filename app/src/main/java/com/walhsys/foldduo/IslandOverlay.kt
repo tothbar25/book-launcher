@@ -470,9 +470,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // Expanded overlay window is
                             // full-screen so the outside
                             // tap lands here, not in the
-                            // app; reply typing exempt,
-                            // call bubble rule retained
-                            // via minimise().
+                            // app; reply typing exempt;
+                            // minimise() gives the bubble
+                            // 3s, then pancake (v104).
                             if (IslandState.mode.value ==
                                     CapsuleMode.Expanded &&
                                 !IslandState.replyEditing.value)
@@ -734,8 +734,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val delay = IslandState.overlayShowUntilMs.value -
             System.currentTimeMillis()
         if (delay > 0) handler.postDelayed(retract, delay)
+        // v104: window already expired — refresh now so
+        // an ongoing call pancakes like any live
+        // activity. A ringing call stays full and must
+        // not post (refresh -> setPhase -> here would
+        // loop with no deadline to wait for).
         else if (IslandState.events.value.isNotEmpty() &&
-            IslandState.events.value.none { it.isCall })
+            IslandState.events.value.none {
+                capsuleCallStaysFull(it.isCall,
+                    it.callRinging) })
             handler.post(retract)
     }
 
@@ -771,8 +778,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             }
         }
         // v38 (Barney): over other apps the capsule pops up
-        // full for its window (12s new / 6s after minimise,
-        // expanded and ongoing calls stay), then squashes to
+        // full for its window (3s new / after minimise,
+        // expanded and ringing calls stay), then squashes to
         // the edge pancake instead of disappearing. While
         // Boo(k) is foreground the overlay hides, the pancake
         // state clears and the window refreshes, so returning
@@ -787,11 +794,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // v39: do NOT keep extending the window while on
             // the launcher (that made it linger over apps).
         }
+        // v104: leaving the launcher pancakes an
+        // ongoing call immediately, like media (v44);
+        // only a ringing call crosses full.
         val justLeftLauncher = !foreground &&
             wasLauncherForeground &&
             IslandState.events.value.isNotEmpty() &&
             IslandState.mode.value != CapsuleMode.Expanded &&
-            IslandState.events.value.none { it.isCall }
+            IslandState.events.value.none {
+                capsuleCallStaysFull(it.isCall,
+                    it.callRinging) }
         wasLauncherForeground = foreground
         if (justLeftLauncher) {
             // v44 (Barney, video): capsule already live on
@@ -818,9 +830,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val nowMs = System.currentTimeMillis()
         val expandedNow = IslandState.mode.value ==
             CapsuleMode.Expanded
-        // v69: ringing OR ongoing call stays full bubble.
+        // v104: only a ringing call stays full bubble;
+        // ongoing follows the 3s window to pancake.
         val ringingCallNow = IslandState.events.value.any {
-            capsuleCallActive(it.isCall) }
+            capsuleCallStaysFull(it.isCall, it.callRinging) }
         var phase = overlayCapsulePhase(
             hasEvents = IslandState.events.value.isNotEmpty(),
             launcherForeground = IslandState.launcherForeground.value,
@@ -833,7 +846,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // window, brief foreground flip) must not
         // un-pancake the overlay. Only a user summon —
         // which sets phase 1 directly, so overlayPhase
-        // is already 1 here — expanded, or an ongoing
+        // is already 1 here — expanded, or a ringing
         // call may show full this soon after leaving.
         if (phase == 1 && overlayPhase == 2 &&
             overlayReFullSuppressed(nowMs, leaveLauncherAtMs,

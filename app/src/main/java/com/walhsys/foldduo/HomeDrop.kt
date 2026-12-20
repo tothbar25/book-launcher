@@ -281,8 +281,9 @@ fun handleHomeIconDrop(prefs: Prefs, apps: List<AppEntry>,
         val cellCenter = Offset(
             geom.left + (cell.first + 0.5f) * geom.cellW,
             geom.top + (cell.second + 0.5f) * geom.cellH)
-        val nearCentre = kotlin.math.abs(center.x - cellCenter.x) < geom.cellW * 0.34f &&
-            kotlin.math.abs(center.y - cellCenter.y) < geom.cellH * 0.34f
+        val nearCentre = folderCentreDrop(
+            (center.x - cellCenter.x) / geom.cellW,
+            (center.y - cellCenter.y) / geom.cellH)
         val occupantAny = prefs.occupantKey(
             geom.page, cell.first, cell.second, geom.columns, geom.rows, key)
         // v21: dropping anywhere on its own folder's cell keeps

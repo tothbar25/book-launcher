@@ -354,7 +354,27 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                         }
                                         if (released || InteractionGuard.iconDragging ||
                                             InteractionGuard.editDragClaimed ||
-                                            InteractionGuard.widgetEditing) { released = true; continue }
+                                            InteractionGuard.widgetEditing) {
+                                            // v103 (Barney video:
+                                            // page swipe peeked
+                                            // Discover while
+                                            // dragging Suggested
+                                            // in edit): the strip
+                                            // ancestor sees the
+                                            // down BEFORE the
+                                            // widget claim, so it
+                                            // can start moving
+                                            // first. The moment
+                                            // the drag claims the
+                                            // gesture, undo the
+                                            // peek — drag is the
+                                            // sole owner.
+                                            if (!released && dragging &&
+                                                pageEdit)
+                                                scope.launch {
+                                                    bookOffset.snapTo(
+                                                        startOffset) }
+                                            released = true; continue }
                                         val dx = ch.position.x - startPos.x
                                         val dy = ch.position.y - startPos.y
                                         if (!dragging) {

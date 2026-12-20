@@ -22,6 +22,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -324,14 +325,32 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  internal top padding alike, so all three states
      *  share the home anchor on the current surface. */
     private fun capsuleWindowYPx(prefs: Prefs): Int {
+        // v103 clean rework (see capsuleAnchorTopPx):
+        // the anchor is the recorded home card top in
+        // physical px for these exact physical bounds.
+        // No density conversion, no status-bar term, no
+        // Configuration dp — the three things that made
+        // placement oscillate v96-v102. This one Y feeds
+        // minimised window Y, pancake Y and expanded
+        // internal padding, for every capsule type
+        // (media, notification, call, live).
+        val bounds = try {
+            if (::wm.isInitialized)
+                wm.currentWindowMetrics.bounds else null
+        } catch (e: Exception) { null }
+        if (bounds != null) {
+            val recorded = capsuleAnchorTopPx(
+                prefs.capsuleAnchorsPx,
+                bounds.width(), bounds.height())
+            if (recorded >= 0) return recorded
+        }
+        // Fallback only until home has shown once on
+        // this surface: the home offset formula alone.
+        // Home's statusBars inset reads 0 in Barney's
+        // screenshots, so NO status resource is added
+        // (that was the one-status-bar-too-low bug).
         val (surfaceWDp, surfaceHDp) = actualSurfaceDp()
-        val statusPx = statusBarHeightPx()
         val density = resources.displayMetrics.density
-        val statusDp = statusPx / density
-        // Dock frame is recorded keyed by activity
-        // Configuration dims too, so accept the same
-        // near/same-shape match as the capsule frame
-        // (never the other orientation's dock top).
         val measured = DockFrame.topDp?.takeIf {
             DockFrame.screenWidthDp.compareTo(
                 DockFrame.screenHeightDp) ==
@@ -341,28 +360,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     kotlin.math.abs(DockFrame.screenHeightDp -
                         surfaceHDp) <= CAPSULE_FRAME_NEAR_DP }
         val topDp = capsuleTopOffsetDp(
-            dockTopBelowStatusDp = measured?.minus(statusDp),
-            contentHeightDp = surfaceHDp - statusDp)
-        // v99: recorded home card top wins over the
-        // status-resource guess (home inset reads 0
-        // for Barney; resource added ~36dp). Expanded
-        // internal padding derives from this same Y,
-        // so expanded/minimised/pancake all match home.
-        // v102: per-surface recorded home top, exact
-        // or nearest same-shape surface only — never
-        // the other orientation's top; no match falls
-        // through to the fallback maths for THIS
-        // surface (legacy single frame exact-only too).
-        val recordedTop = capsuleFrameTopFor(
-            prefs.capsuleFrames, surfaceWDp, surfaceHDp)
-        val overlayTopDp = if (recordedTop >= 0f)
-            recordedTop else capsuleOverlayTopDp(
-            prefs.capsuleFrameTopDp,
-            prefs.capsuleFrameScreenWDp,
-            prefs.capsuleFrameScreenHDp,
-            surfaceWDp, surfaceHDp,
-            fallbackDp = statusDp + topDp)
-        return (overlayTopDp * density).toInt()
+            dockTopBelowStatusDp = measured,
+            contentHeightDp = surfaceHDp.toFloat())
+        return (topDp * density).toInt()
     }
 
     private fun buildWindow() {
@@ -451,14 +451,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // home/Library on this surface.
                             // Minimised/pancake: no padding,
                             // window-Y anchor unchanged.
+                            // v103: expanded internal
+                            // padding IS the anchor px
+                            // (window Y = 0 expanded),
+                            // same px as minimised/
+                            // pancake window Y. No
+                            // status term either side.
                             val expandedTopDp =
-                                capsuleExpandedOverlayTopDp(
-                                    statusBarHeightPx() /
-                                        resources.displayMetrics.density,
-                                    capsuleWindowYPx(prefs) /
-                                        resources.displayMetrics.density -
-                                        statusBarHeightPx() /
-                                        resources.displayMetrics.density)
+                                capsuleWindowYPx(prefs) /
+                                    resources.displayMetrics.density
                             Box(Modifier.fillMaxSize(),
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
@@ -970,7 +971,7 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
             bottomEnd = if (islandLeft) 8.dp else 0.dp)
         Box(Modifier.width(PANCAKE_WIDTH_DP.dp).height(PANCAKE_HEIGHT_DP.dp)
                 .clip(handleShape)
-                .background(theme.islandBg.copy(alpha = PANCAKE_FILL_ALPHA)),
+                .background(pancakeFillColor(theme, isSystemInDarkTheme()).copy(alpha = PANCAKE_FILL_ALPHA)),
             contentAlignment = Alignment.Center) {
             // v39 (Barney): no app icon on the pancake —
             // just an indication it is there to be opened:
@@ -984,7 +985,8 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
                     Box(Modifier.size(3.dp)
                         .clip(androidx.compose.foundation.shape
                             .CircleShape)
-                        .background(theme.onIsland
+                        .background(pancakeGlyphColor(theme,
+                                isSystemInDarkTheme())
                             .copy(alpha = PANCAKE_DOT_ALPHA)))
                 }
             }

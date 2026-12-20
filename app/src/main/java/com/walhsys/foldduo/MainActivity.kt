@@ -117,6 +117,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -711,6 +713,48 @@ class Prefs(context: Context) {
         for (c in 0 until columns) for (r in r0 until r0 + 2) out += c to r
         return out
     }
+    /** v103: clock as a pseudo-widget for the unified
+     *  push planner (full width x 2, CLOCK_ID), so a
+     *  widget/icon drop can push the clock to another
+     *  row pair and the clock can push others. Null
+     *  when the clock is not on [page]. */
+    fun clockPseudoWidget(page: Int, columns: Int,
+                          rows: Int): PlacedWidget? =
+        if (!showClock || page != clockPage ||
+            columns < 1 || rows < 2) null
+        else PlacedWidget(page, WidgetDragState.CLOCK_ID,
+            cols = columns, rows = 2, col = 0,
+            row = clockRow.coerceIn(0, rows - 2))
+    /** v103: widgets on [page] plus the clock pseudo-
+     *  widget — the planner's widget list. */
+    fun pushWidgets(page: Int, columns: Int,
+                    rows: Int): List<PlacedWidget> =
+        placedWidgets + listOfNotNull(
+            clockPseudoWidget(page, columns, rows))
+    /** v103: apply a push plan (preview = drop, same
+     *  plan object). Clock move rides widgetMoves. */
+    fun applyPushPlan(plan: PushPlan, page: Int) {
+        if (plan.iconMoves.isNotEmpty()) {
+            pinnedApps = pinnedApps.map { pin ->
+                plan.iconMoves[pin.key]?.let { cell ->
+                    pin.copy(page = page, col = cell.first,
+                        row = cell.second) } ?: pin }
+            savePinned()
+        }
+        val clockMove = plan.widgetMoves[
+            WidgetDragState.CLOCK_ID]
+        if (clockMove != null)
+            updateClockPlacement(page, clockMove.second)
+        val realMoves = plan.widgetMoves -
+            WidgetDragState.CLOCK_ID
+        if (realMoves.isNotEmpty()) {
+            placedWidgets = placedWidgets.map { w ->
+                realMoves[w.widgetId]?.let { cell ->
+                    w.copy(page = page, col = cell.first,
+                        row = cell.second) } ?: w }
+            saveWidgets()
+        }
+    }
     fun clockReservedRows(page: Int): Int = when {
         page != clockPage || !showClock -> 0
         // v47: always two rows. v45 always shows the
@@ -764,6 +808,35 @@ class Prefs(context: Context) {
         HomeLayoutSystem.FullLandscape -> fullLandscapeGridSize
         HomeLayoutSystem.FullPortrait -> fullPortraitGridSize }
     fun updateGridSizeFor(system: HomeLayoutSystem, v: String) {
+        // v103 (Dávid slab): grid density change must
+        // preserve PHYSICAL widget size — spans and
+        // positions rescale proportionally (nearest
+        // span, nearest-free/new page via
+        // inheritLayout), never shrink a widget below
+        // its physical/provider minimum into a broken
+        // narrow tile. Icons rescale with it.
+        try {
+            val (oc, orr) = canonicalGrid(
+                gridSizeFor(system))
+            val (nc, nr) = canonicalGrid(v)
+            if ((oc != nc || orr != nr) &&
+                (pinnedOf(system).isNotEmpty() ||
+                    widgetsOf(system).isNotEmpty())) {
+                val rescaled = inheritLayout(
+                    pinnedOf(system), widgetsOf(system),
+                    oc, orr, nc, nr,
+                    clockPage = if (showClock) clockPage
+                        else -1,
+                    clockRow = clockRow)
+                setPinnedOf(system, rescaled.pinned)
+                setWidgetsOf(system, rescaled.widgets)
+                if (rescaled.pagesNeeded > userPageCount) {
+                    userPageCount = rescaled.pagesNeeded
+                        .coerceIn(1, 8)
+                    sp.edit().putInt("userPageCount",
+                        userPageCount).apply() }
+            }
+        } catch (e: Throwable) { }
         when (system) {
             HomeLayoutSystem.Canonical -> updateGridSize(v)
             HomeLayoutSystem.BottomDock -> { bottomDockGridSize = v
@@ -1151,68 +1224,98 @@ class Prefs(context: Context) {
         sp.edit().putString(widgetsKey(system), encodeWidgets(list)).apply() }
     private fun savePinned() = savePinnedFor(activeLayout, pinnedApps)
     private fun saveWidgets() = saveWidgetsFor(activeLayout, placedWidgets)
-    /** Switch the active layout system, seeding the full-inner
-     *  stores on first use. Guarded: a seeding failure falls
-     *  back to empty full layouts, never a launch crash. */
+    private fun pinnedOf(system: HomeLayoutSystem):
+            List<PinnedApp> = when (system) {
+        HomeLayoutSystem.Canonical -> canonicalPinned
+        HomeLayoutSystem.FullLandscape ->
+            fullLandscapePinned ?: emptyList()
+        HomeLayoutSystem.FullPortrait ->
+            fullPortraitPinned ?: emptyList()
+        HomeLayoutSystem.BottomDock ->
+            bottomDockPinned ?: emptyList() }
+    private fun widgetsOf(system: HomeLayoutSystem):
+            List<PlacedWidget> = when (system) {
+        HomeLayoutSystem.Canonical -> canonicalWidgets
+        HomeLayoutSystem.FullLandscape ->
+            fullLandscapeWidgets ?: emptyList()
+        HomeLayoutSystem.FullPortrait ->
+            fullPortraitWidgets ?: emptyList()
+        HomeLayoutSystem.BottomDock ->
+            bottomDockWidgets ?: emptyList() }
+    private fun setPinnedOf(system: HomeLayoutSystem,
+                            list: List<PinnedApp>) {
+        when (system) {
+            HomeLayoutSystem.Canonical ->
+                canonicalPinned = list
+            HomeLayoutSystem.FullLandscape ->
+                fullLandscapePinned = list
+            HomeLayoutSystem.FullPortrait ->
+                fullPortraitPinned = list
+            HomeLayoutSystem.BottomDock ->
+                bottomDockPinned = list }
+        savePinnedFor(system, list) }
+    private fun setWidgetsOf(system: HomeLayoutSystem,
+                             list: List<PlacedWidget>) {
+        when (system) {
+            HomeLayoutSystem.Canonical ->
+                canonicalWidgets = list
+            HomeLayoutSystem.FullLandscape ->
+                fullLandscapeWidgets = list
+            HomeLayoutSystem.FullPortrait ->
+                fullPortraitWidgets = list
+            HomeLayoutSystem.BottomDock ->
+                bottomDockWidgets = list }
+        saveWidgetsFor(system, list) }
+    private fun gridOf(system: HomeLayoutSystem):
+            Pair<Int, Int> =
+        fullInnerGrid(system, bottomDockGridSize,
+            fullLandscapeGridSize, fullPortraitGridSize)
+            ?: canonicalGrid(gridSize)
+    /** Switch the active layout system. v103 (Barney):
+     *  inheritance BOTH ways — a layout that is not
+     *  set up yet (empty icons AND widgets: side<->
+     *  bottom dock, book<->fullscreen, any switch
+     *  where the layout key differs) seeds from
+     *  whichever other layout is populated, placed as
+     *  close as possible to the original positions
+     *  (inheritLayout), adding a page if items do not
+     *  fit rather than dropping/overlapping. Folders
+     *  ride their pins; the clock placement is global
+     *  and its cells are reserved. A set-up layout is
+     *  never touched. Guarded: seeding failure leaves
+     *  the target empty, never a launch crash. */
     fun activateLayout(system: HomeLayoutSystem) {
-        if (system == HomeLayoutSystem.BottomDock &&
-            (bottomDockPinned == null || bottomDockWidgets == null)) {
-            try {
-                val (cols, rows) = canonicalGrid(gridSize)
-                if (bottomDockPinned == null) {
-                    bottomDockPinned = seedBottomDockPinned(
-                        canonicalPinned, cols, rows)
-                    savePinnedFor(HomeLayoutSystem.BottomDock,
-                        bottomDockPinned ?: emptyList())
+        try {
+            val targetEmpty = pinnedOf(system).isEmpty() &&
+                widgetsOf(system).isEmpty()
+            if (targetEmpty) {
+                val source = HomeLayoutSystem.entries
+                    .filter { it != system }
+                    .maxByOrNull {
+                        pinnedOf(it).size +
+                            widgetsOf(it).size }
+                if (source != null &&
+                    pinnedOf(source).size +
+                        widgetsOf(source).size > 0) {
+                    val (srcCols, srcRows) = gridOf(source)
+                    val (dstCols, dstRows) = gridOf(system)
+                    val inherited = inheritLayout(
+                        pinnedOf(source), widgetsOf(source),
+                        srcCols, srcRows, dstCols, dstRows,
+                        clockPage = if (showClock) clockPage
+                            else -1,
+                        clockRow = clockRow)
+                    setPinnedOf(system, inherited.pinned)
+                    setWidgetsOf(system, inherited.widgets)
+                    if (inherited.pagesNeeded >
+                        userPageCount) {
+                        userPageCount = inherited
+                            .pagesNeeded.coerceIn(1, 8)
+                        sp.edit().putInt("userPageCount",
+                            userPageCount).apply() }
                 }
-                if (bottomDockWidgets == null) {
-                    bottomDockWidgets = seedBottomDockWidgets(
-                        canonicalWidgets, cols, rows)
-                    saveWidgetsFor(HomeLayoutSystem.BottomDock,
-                        bottomDockWidgets ?: emptyList())
-                }
-            } catch (e: Throwable) {
-                if (bottomDockPinned == null) bottomDockPinned = emptyList()
-                if (bottomDockWidgets == null) bottomDockWidgets = emptyList()
             }
-        }
-        if ((system == HomeLayoutSystem.FullLandscape ||
-             system == HomeLayoutSystem.FullPortrait) &&
-            (fullLandscapePinned == null || fullPortraitPinned == null ||
-             fullLandscapeWidgets == null || fullPortraitWidgets == null)) {
-            try {
-                val (cols, rows) = canonicalGrid(gridSize)
-                if (fullLandscapePinned == null) {
-                    fullLandscapePinned = seedFullLandscapePinned(
-                        canonicalPinned, cols, rows)
-                    savePinnedFor(HomeLayoutSystem.FullLandscape,
-                        fullLandscapePinned ?: emptyList())
-                }
-                if (fullLandscapeWidgets == null) {
-                    fullLandscapeWidgets = seedFullLandscapeWidgets(
-                        canonicalWidgets, cols, rows)
-                    saveWidgetsFor(HomeLayoutSystem.FullLandscape,
-                        fullLandscapeWidgets ?: emptyList())
-                }
-                if (fullPortraitPinned == null) {
-                    fullPortraitPinned = transposePinned(
-                        fullLandscapePinned ?: emptyList())
-                    savePinnedFor(HomeLayoutSystem.FullPortrait,
-                        fullPortraitPinned ?: emptyList())
-                }
-                if (fullPortraitWidgets == null) {
-                    fullPortraitWidgets = transposeWidgets(
-                        fullLandscapeWidgets ?: emptyList())
-                    saveWidgetsFor(HomeLayoutSystem.FullPortrait,
-                        fullPortraitWidgets ?: emptyList())
-                }
-            } catch (e: Throwable) {
-                if (fullLandscapePinned == null) fullLandscapePinned = emptyList()
-                if (fullPortraitPinned == null) fullPortraitPinned = emptyList()
-                if (fullLandscapeWidgets == null) fullLandscapeWidgets = emptyList()
-                if (fullPortraitWidgets == null) fullPortraitWidgets = emptyList()
-            }
-        }
+        } catch (e: Throwable) { }
         activeLayout = system
     }
     /** Apply a pin change to EVERY layout system (folder
@@ -1355,21 +1458,23 @@ class Prefs(context: Context) {
                 it.row.coerceIn(0, rows - 1) == r }
         val widgetCells = occupiedCells(emptyList(), placedWidgets, target, columns, rows, reservedCells = clockCells(target, columns, rows))
         var list = pinnedApps.filter { it.key != key }
-        // v102 (Barney): dropping an icon onto a widget
-        // pushes the widget to the nearest free rect
-        // that fits it, when one exists — the icon lands
-        // where it was dropped. Clock cells never push.
-        val widgetPush = if (c to r in widgetCells)
-            planWidgetPush(list, placedWidgets, target,
-                clockCells(target, columns, rows),
-                columns, rows, c, r) else null
-        if (widgetPush != null) {
-            placedWidgets = placedWidgets.map {
-                if (it.widgetId == widgetPush.first)
-                    it.copy(col = widgetPush.second.first,
-                        row = widgetPush.second.second)
-                else it }
-            saveWidgets()
+        // Icon lands where dropped; blocker pushes.
+        // v103: unified push — icon/folder onto a
+        // widget OR the clock pushes it to the nearest
+        // fitting rect (the dragged icon's vacated cell
+        // is free for it). Same plan as the preview.
+        val pushPlan = if (c to r in widgetCells)
+            planPush(list, pushWidgets(target, columns, rows),
+                target, columns, rows, c, r, 1, 1,
+                exceptKey = key) else null
+        if (pushPlan != null && !pushPlan.isEmpty) {
+            applyPushPlan(pushPlan, target)
+            if (pushPlan.iconMoves.isNotEmpty())
+                list = list.map { pin ->
+                    pushPlan.iconMoves[pin.key]?.let { cell ->
+                        pin.copy(page = target,
+                            col = cell.first,
+                            row = cell.second) } ?: pin }
             list = list + PinnedApp(target, key, c, r)
         } else if (c to r in widgetCells) {
             val occ = occupiedCells(list, placedWidgets, target, columns, rows, reservedCells = clockCells(target, columns, rows))
@@ -1453,21 +1558,23 @@ class Prefs(context: Context) {
                 it.col.coerceIn(0, columns - 1) == c && it.row.coerceIn(0, rows - 1) == r }
         val widgetCells = occupiedCells(emptyList(), placedWidgets, target, columns, rows, reservedCells = clockCells(target, columns, rows))
         var list = pinnedApps.filter { it.key != key }
-        // v102 (Barney): dropping an icon onto a widget
-        // pushes the widget to the nearest free rect
-        // that fits it, when one exists — the icon lands
-        // where it was dropped. Clock cells never push.
-        val widgetPush = if (c to r in widgetCells)
-            planWidgetPush(list, placedWidgets, target,
-                clockCells(target, columns, rows),
-                columns, rows, c, r) else null
-        if (widgetPush != null) {
-            placedWidgets = placedWidgets.map {
-                if (it.widgetId == widgetPush.first)
-                    it.copy(col = widgetPush.second.first,
-                        row = widgetPush.second.second)
-                else it }
-            saveWidgets()
+        // Icon lands where dropped; blocker pushes.
+        // v103: unified push — icon/folder onto a
+        // widget OR the clock pushes it to the nearest
+        // fitting rect (the dragged icon's vacated cell
+        // is free for it). Same plan as the preview.
+        val pushPlan = if (c to r in widgetCells)
+            planPush(list, pushWidgets(target, columns, rows),
+                target, columns, rows, c, r, 1, 1,
+                exceptKey = key) else null
+        if (pushPlan != null && !pushPlan.isEmpty) {
+            applyPushPlan(pushPlan, target)
+            if (pushPlan.iconMoves.isNotEmpty())
+                list = list.map { pin ->
+                    pushPlan.iconMoves[pin.key]?.let { cell ->
+                        pin.copy(page = target,
+                            col = cell.first,
+                            row = cell.second) } ?: pin }
             list = list + PinnedApp(target, key, c, r)
         } else if (c to r in widgetCells) {
             val occ = occupiedCells(list, placedWidgets, target, columns, rows, reservedCells = clockCells(target, columns, rows))
@@ -1838,6 +1945,26 @@ class Prefs(context: Context) {
     // v101: per-surface recorded home tops.
     var capsuleFrames by mutableStateOf(
         sp.getString("capsuleFrames", "") ?: ""); private set
+    // v103: THE capsule anchor — home card top in
+    // physical px, keyed by window-metrics bounds px.
+    // Shared by home (writer) and overlay (reader);
+    // see capsuleAnchorTopPx. Legacy dp frames above
+    // are no longer read for placement.
+    var capsuleAnchorsPx by mutableStateOf(
+        sp.getString("capsuleAnchorsPx", "") ?: "")
+        private set
+    fun recordCapsuleAnchorPx(topPx: Int, wPx: Int,
+                              hPx: Int) {
+        if (topPx !in 0..800 || wPx <= 0 || hPx <= 0)
+            return
+        if (capsuleAnchorTopPx(capsuleAnchorsPx,
+                wPx, hPx) == topPx &&
+            capsuleAnchorsPx.contains("${wPx}x${hPx}:"))
+            return
+        capsuleAnchorsPx = capsuleAnchorsWith(
+            capsuleAnchorsPx, topPx, wPx, hPx)
+        sp.edit().putString("capsuleAnchorsPx",
+            capsuleAnchorsPx).apply() }
     fun recordCapsuleFrame(top: Float, w: Int, h: Int) {
         if (!top.isFinite() || top !in 0f..200f) return
         if (kotlin.math.abs(top - capsuleFrameTopDp) < 0.5f &&
@@ -2122,60 +2249,35 @@ class Prefs(context: Context) {
         val w = placedWidgets.firstOrNull {
             it.widgetId == widgetId } ?: return false
         val target = page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
-        val occ = occupiedCells(pinnedApps, placedWidgets, target,
-            columns, rows, exceptWidgetId = widgetId,
-            reservedCells = clockCells(target, columns, rows))
-        if (!widgetSpanFree(occ, columns, rows, col, row,
-                w.cols, w.rows)) {
-            // v102 (Barney): dropping a widget onto icons
-            // pushes each blocking icon to the nearest
-            // free cell when one is available; blocked by
-            // another widget/the clock (or nowhere for an
-            // icon to go) still cancels home.
-            val plan = planIconPush(pinnedApps, target,
-                occupiedCells(emptyList(), placedWidgets,
-                    target, columns, rows,
-                    exceptWidgetId = widgetId,
-                    reservedCells = clockCells(target,
-                        columns, rows)),
-                columns, rows, col, row, w.cols, w.rows)
-                ?: return false
-            if (plan.isEmpty()) return false
-            pinnedApps = pinnedApps.map { pin ->
-                plan[pin.key]?.let { cell ->
-                    pin.copy(page = target, col = cell.first,
-                        row = cell.second) } ?: pin }
-            savePinned()
-        }
+        // v103: unified push — icons, other widgets and
+        // the clock can all be pushed out of the span;
+        // the dragged widget's vacated space is free for
+        // them to land on. No plan = cancel home, the
+        // widget returns to its original cell, never
+        // disappears.
+        val plan = planPush(pinnedApps,
+            pushWidgets(target, columns, rows), target,
+            columns, rows, col, row, w.cols, w.rows,
+            exceptWidgetId = widgetId) ?: return false
+        applyPushPlan(plan, target)
         placedWidgets = placedWidgets.map {
             if (it.widgetId == widgetId)
                 it.copy(page = target, col = col, row = row) else it }
         saveWidgets(); return true
     }
     /** v54 clock drag: full-width 2-row block to an exact row on a
-     *  page, only where those rows are clear. */
+     *  page. v103: pushes icons/widgets out of its rows
+     *  like any widget (unified planner). */
     fun moveClockExact(page: Int, row: Int,
                        columns: Int, rows: Int): Boolean {
         if (!showClock) return false
         val target = page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
-        val occ = occupiedCells(pinnedApps, placedWidgets, target,
-            columns, rows)
-        if (!widgetSpanFree(occ, columns, rows, 0, row,
-                columns, 2)) {
-            // v102: clock block pushes blocking icons to
-            // nearest free cells like a widget does.
-            val plan = planIconPush(pinnedApps, target,
-                occupiedCells(emptyList(), placedWidgets,
-                    target, columns, rows),
-                columns, rows, 0, row, columns, 2)
-                ?: return false
-            if (plan.isEmpty()) return false
-            pinnedApps = pinnedApps.map { pin ->
-                plan[pin.key]?.let { cell ->
-                    pin.copy(page = target, col = cell.first,
-                        row = cell.second) } ?: pin }
-            savePinned()
-        }
+        val plan = planPush(pinnedApps,
+            pushWidgets(target, columns, rows), target,
+            columns, rows, 0, row, columns, 2,
+            exceptWidgetId = WidgetDragState.CLOCK_ID)
+            ?: return false
+        applyPushPlan(plan, target)
         updateClockPlacement(target, row); return true
     }
     fun moveWidgetToPage(widgetId: Int, page: Int) {
@@ -2191,6 +2293,55 @@ class Prefs(context: Context) {
  *  island and dock tints (home text over the wallpaper stays white with
  *  the readability scrim, so a light scheme does not wash out on a dark
  *  wallpaper). */
+/** v103 (Barney): handles follow the SYSTEM scheme
+ *  (immersive over other apps) — light system, lighter
+ *  handle; dark system, darker. Dark appearance is
+ *  EXACTLY as before: when system and Boo(k) theme
+ *  agree, the theme colours are used untouched. Only
+ *  a disagreement (forced dark theme on a light
+ *  system, or vice versa) swaps to the matching
+ *  neutral. Applies to taskbar trigger handle,
+ *  Library handles and the capsule pancake sliver,
+ *  home and overlay alike. Pure kind, tested. */
+enum class HandlePaletteKind { Theme, ForcedLight, ForcedDark }
+fun handlePaletteKind(systemDark: Boolean,
+                      themeIsLight: Boolean): HandlePaletteKind =
+    when {
+        systemDark && themeIsLight ->
+            HandlePaletteKind.ForcedDark
+        !systemDark && !themeIsLight ->
+            HandlePaletteKind.ForcedLight
+        else -> HandlePaletteKind.Theme
+    }
+fun handleFillColor(theme: DuoTheme,
+                    systemDark: Boolean): Color =
+    when (handlePaletteKind(systemDark, theme.isLight)) {
+        HandlePaletteKind.Theme -> theme.dockBg
+        HandlePaletteKind.ForcedLight -> Color.White
+        HandlePaletteKind.ForcedDark -> Color(0xFF1A1A1C)
+    }
+fun handleGlyphColor(theme: DuoTheme,
+                     systemDark: Boolean): Color =
+    when (handlePaletteKind(systemDark, theme.isLight)) {
+        HandlePaletteKind.Theme -> theme.onSheet
+        HandlePaletteKind.ForcedLight -> Color(0xFF1C1C1E)
+        HandlePaletteKind.ForcedDark -> Color.White
+    }
+fun pancakeFillColor(theme: DuoTheme,
+                     systemDark: Boolean): Color =
+    when (handlePaletteKind(systemDark, theme.isLight)) {
+        HandlePaletteKind.Theme -> theme.islandBg
+        HandlePaletteKind.ForcedLight -> Color.White
+        HandlePaletteKind.ForcedDark -> Color.Black
+    }
+fun pancakeGlyphColor(theme: DuoTheme,
+                      systemDark: Boolean): Color =
+    when (handlePaletteKind(systemDark, theme.isLight)) {
+        HandlePaletteKind.Theme -> theme.onIsland
+        HandlePaletteKind.ForcedLight -> Color(0xFF1C1C1E)
+        HandlePaletteKind.ForcedDark -> Color.White
+    }
+
 @Immutable
 data class DuoTheme(
     val sheet: Color, val sheetSolid: Color, val onSheet: Color,
@@ -3420,7 +3571,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // the bubble — no Library/search/live pancake
     // during a call (Barney video).
     val callActive = events.any { capsuleCallActive(it.isCall) }
-    val pancaked = libraryCapsulePancaked(
+    val pancaked = (IslandState.userPancaked.value &&
+        !expanded && !callActive && !summoned) ||
+        libraryCapsulePancaked(
         hasEvents = events.isNotEmpty(),
         libraryForeground = library,
         expanded = expanded,
@@ -3480,20 +3633,30 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         // v99: record the exact card top on home —
         // the overlay anchors to this, not to a
         // guessed status-bar height (see Island.kt).
-        val capsuleCfg = LocalConfiguration.current
-        val capsuleDensity2 = LocalDensity.current
+        val capsuleContext = LocalContext.current
         Box(Modifier.onGloballyPositioned { coords ->
-            prefs.recordCapsuleFrame(
-                with(capsuleDensity2) {
-                    coords.positionInRoot().y.toDp().value },
-                capsuleCfg.screenWidthDp,
-                capsuleCfg.screenHeightDp) }) {
+            // v103: record the exact card top in
+            // physical px against the physical
+            // window-metrics bounds — the overlay
+            // anchors to this px directly (see
+            // capsuleAnchorTopPx). positionInRoot is
+            // physical with edge-to-edge decor.
+            val bounds = try {
+                (capsuleContext.getSystemService(
+                    android.view.WindowManager::class.java))
+                    ?.currentWindowMetrics?.bounds
+            } catch (e: Exception) { null }
+            if (bounds != null)
+                prefs.recordCapsuleAnchorPx(
+                    coords.positionInRoot().y.toInt(),
+                    bounds.width(), bounds.height()) }) {
         CapsulePancakeTransition(
             pancaked = pancaked,
             islandLeft = islandLeft,
             expanded = expanded,
             miniWidthDp = miniContainerDp,
             onSummon = {
+                IslandState.userPancaked.value = false
                 summoned = true
                 IslandState.noteLiveInteraction()
                 Haptics.islandExpand() }) {
@@ -3757,9 +3920,14 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             // siblings of it, never children.
                             // Swipe (drag-only) stays card-wide.
                             .capsuleSwipe(islandLeft,
-                                onEdge = { IslandState.minimise() },
+                                onEdge = {
+                                    IslandState
+                                        .swipeOutToPancake() },
                                 onVertical = { dir ->
                                     IslandState.swipeCard(dir) },
+                                onAway = {
+                                    IslandState
+                                        .swipeOutToPancake() },
                                 eventKey = event.key)) {
                         // v35 (Barney): scroll dots on the side
                         // OPPOSITE the screen edge (not under
@@ -3818,9 +3986,8 @@ private fun CapsuleDots(count: Int, selectedIndex: Int) {
 
 /** v35 (Barney): minimised capsule is ONE shared bubble —
  *  up to two notifications share it with smaller icons.
- *  Tap an icon to extend that event; long-press an icon, or
- *  swipe the bubble, to dismiss (capsule only, notification
- *  stays in the shade). */
+ *  Tap an icon to extend that event. v103: swiping the
+ *  bubble out pancakes it — never dismisses; X dismisses. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SharedMiniBubble(shown: List<IslandEvent>,
@@ -3835,8 +4002,10 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
             .border(1.dp, theme.border, RoundedCornerShape(50))
             .frostedGlass(theme, 50f)
             .capsuleSwipe(islandLeft,
-                onEdge = { IslandState.dismiss(first) },
-                onVertical = { IslandState.dismiss(first) },
+                onEdge = { IslandState.swipeOutToPancake() },
+                onVertical = {
+                    IslandState.swipeOutToPancake() },
+                onAway = { IslandState.swipeOutToPancake() },
                 thresholdDp = 26f, eventKey = first.key)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp,
@@ -3944,6 +4113,7 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
 private fun Modifier.capsuleSwipe(islandLeft: Boolean,
                                   onEdge: () -> Unit,
                                   onVertical: (Int) -> Unit,
+                                  onAway: () -> Unit = {},
                                   thresholdDp: Float = 40f,
                                   // v54 ROOT CAUSE (Barney: last
                                   // capsule cannot be cancelled):
@@ -3979,9 +4149,9 @@ private fun Modifier.capsuleSwipe(islandLeft: Boolean,
                     when {
                         towardsEdge -> onEdge()
                         vertical -> onVertical(if (total.y < 0) 1 else -1)
-                        // Swipe away from the edge on a minimised
-                        // capsule extends it via onVertical(0) is
-                        // not used; expanded: ignore.
+                        // v103: swipe away from the edge
+                        // is also a swipe-out (pancake).
+                        else -> onAway()
                     }
                 }
             })
@@ -5155,6 +5325,7 @@ object IconDragGhost {
         cancelledHandler = null; longerMenuHandler = null
         beganAt = 0L
         DropZones.clearHover()
+        PushPreviewState.clear()
         InteractionGuard.setIconDragging(false)
     }
 }
@@ -5296,8 +5467,33 @@ fun WidgetDragGhostOverlay() {
         WidgetDragState.ghostWidthPx.toDp() }
     val hDp = with(density) {
         WidgetDragState.ghostHeightPx.toDp() }
-    val colour = if (WidgetDragState.valid) theme.accent
-        else Color(0xFFE5484D)
+    // v103: red means remove-armed (ghost centre in
+    // the fixed top pill strip) or genuinely blocked —
+    // never an ordinary upward move (the Suggested
+    // vanish). The pill is drawn here at the root, in
+    // the exact strip that arms it.
+    val colour = if (WidgetDragState.removeArmed ||
+        !WidgetDragState.valid) Color(0xFFE5484D)
+        else theme.accent
+    if (WidgetDragState.removeAware) Box(
+        Modifier.zIndex(62f).fillMaxWidth()
+            .height(WIDGET_REMOVE_ZONE_BOTTOM_DP.dp),
+        contentAlignment = Alignment.TopCenter) {
+        Surface(shape = RoundedCornerShape(50),
+            color = if (WidgetDragState.removeArmed)
+                Color(0xFFE5484D)
+                else Color.Black.copy(alpha = .78f),
+            shadowElevation = 8.dp,
+            modifier = Modifier.padding(top = 40.dp)) {
+            Text(if (WidgetDragState.removeArmed)
+                    tr("Release to remove")
+                else tr("Drag up here to remove"),
+                color = Color.White, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(
+                    horizontal = 16.dp, vertical = 9.dp))
+        }
+    }
     Box(Modifier.zIndex(61f)
         .offset { IntOffset(
             WidgetDragState.topLeftPx.x.toInt(),
@@ -6485,35 +6681,68 @@ fun HomeScreen(args: HomeScreenArgs) {
                 WidgetDragState.cols, WidgetDragState.rows)
             else WidgetDragState.col to WidgetDragState.row
         val col = if (isClock) 0 else cell.first
-        val occ = occupiedCells(prefs.pinnedApps,
-            prefs.placedWidgets, dest, columns, rows,
-            exceptWidgetId = if (isClock) null
-                else WidgetDragState.widgetId,
-            reservedCells = if (isClock) emptySet()
-                else prefs.clockCells(dest, columns, rows))
-        // v102: landing is valid when the span is clear
-        // OR only icons block it and each can be pushed
-        // to a nearest free cell (accent, not red).
-        val valid = widgetSpanFree(occ, columns, rows, col,
-            cell.second, WidgetDragState.cols,
-            WidgetDragState.rows) ||
-            planIconPush(prefs.pinnedApps, dest,
-                occupiedCells(emptyList(),
-                    prefs.placedWidgets, dest, columns, rows,
-                    exceptWidgetId = if (isClock) null
-                        else WidgetDragState.widgetId,
-                    reservedCells = if (isClock) emptySet()
-                        else prefs.clockCells(dest, columns,
-                            rows)),
-                columns, rows, col, cell.second,
-                WidgetDragState.cols,
-                WidgetDragState.rows)?.isNotEmpty() == true
+        // v103: ONE plan for validity + live preview +
+        // drop. Valid when the span is clear or every
+        // blocker (icon, widget, clock) can be pushed;
+        // pushed objects glide to the plan's cells
+        // before the drop, and the drop applies this
+        // exact plan. Blocked = red, cancels home.
+        val plan = planPush(prefs.pinnedApps,
+            prefs.pushWidgets(dest, columns, rows), dest,
+            columns, rows, col, cell.second,
+            WidgetDragState.cols, WidgetDragState.rows,
+            exceptWidgetId = WidgetDragState.widgetId)
+        val valid = plan != null
+        PushPreviewState.publish(dest,
+            if (valid) plan else null)
         if (WidgetDragState.col != col ||
             WidgetDragState.row != cell.second ||
             WidgetDragState.valid != valid ||
             WidgetDragState.landingPage != dest)
             WidgetDragState.updateLanding(dest, col,
                 cell.second, valid)
+    }
+    /** v103: icon/folder drag push preview — hovering
+     *  a widget/clock shows it gliding to its pushed
+     *  rect; hovering an icon shows the swap occupant
+     *  gliding to the dragged icon's vacated cell.
+     *  Same planner as the drop. */
+    fun updateIconPushPreview() {
+        val hover = DropZones.hoverCell
+        val key = IconDragGhost.sourceKey
+        if (hover == null || key == null ||
+            DropZones.hoverDock) {
+            PushPreviewState.clear(); return }
+        val (dest, cell) = hover
+        val grid = DropZones.grids[dest]
+        if (grid == null) {
+            PushPreviewState.clear(); return }
+        val plan = planPush(prefs.pinnedApps,
+            prefs.pushWidgets(dest, grid.columns, grid.rows),
+            dest, grid.columns, grid.rows,
+            cell.first, cell.second, 1, 1, exceptKey = key)
+        if (plan != null && plan.widgetMoves.isNotEmpty()) {
+            PushPreviewState.publish(dest, plan); return }
+        // Icon-on-icon: preview the swap (occupant takes
+        // the dragged icon's origin cell on this page).
+        val dragged = prefs.pinnedApps.firstOrNull {
+            it.key == key }
+        val occupant = prefs.pinnedApps.firstOrNull {
+            it.page == dest && it.key != key &&
+                it.col.coerceIn(0, grid.columns - 1) ==
+                    cell.first &&
+                it.row.coerceIn(0, grid.rows - 1) ==
+                    cell.second }
+        if (occupant != null && dragged != null &&
+            dragged.page == dest && dragged.col >= 0 &&
+            dragged.row >= 0)
+            PushPreviewState.publish(dest, PushPlan(
+                mapOf(occupant.key to
+                    (dragged.col.coerceIn(0, grid.columns - 1) to
+                        dragged.row.coerceIn(0,
+                            grid.rows - 1))),
+                emptyMap()))
+        else PushPreviewState.clear()
     }
     fun onDragEdgeMove(center: Offset, widget: Boolean = false) {
         val widthPx = with(dropDensity) { dropScreenWidthDp.dp.toPx() }
@@ -6569,6 +6798,7 @@ fun HomeScreen(args: HomeScreenArgs) {
         DropZones.visiblePages = visibleLogical().filter { it >= 0 }.toSet()
         IconDragGhost.dropHandler = { a, src, pg, c, m -> handleIconDrop(a, src, pg, c, m) }
         IconDragGhost.moveHandler = { c ->
+            updateIconPushPreview()
             if (IconDragGhost.source == DragSource.Library) onLibraryDragMove(c)
             if (IconDragGhost.source != DragSource.Dock) onDragEdgeMove(c) }
         WidgetDragState.moveHandler = { c ->
@@ -7171,10 +7401,20 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                     // (see widget drag root-cause note).
                     var clockRoot by remember(pageIndex) {
                         mutableStateOf(Offset.Zero) }
+                    val clockPreview = PushPreviewState
+                        .widgetTarget(pageIndex,
+                            WidgetDragState.CLOCK_ID)
+                    val clockPreviewDy by animateFloatAsState(
+                        if (clockPreview != null)
+                            (clockPreview.second - clockRowHere) *
+                                cellHDp
+                        else 0f, tween(220),
+                        label = "pushPreviewClockDy")
                     if (clockRows > 0) Box(
                         Modifier.offset {
                                 IntOffset(clockDragOffset.x.toInt(),
-                                    (clockRowHere * cellHDp *
+                                    ((clockRowHere * cellHDp +
+                                        clockPreviewDy) *
                                         density.density).toInt() +
                                         clockDragOffset.y.toInt()) }
                             .alpha(if (WidgetDragState.widgetId ==
@@ -7385,7 +7625,21 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                         .forEach { placed ->
                         val col = placed.col.coerceIn(0, (columns - placed.cols).coerceAtLeast(0))
                         val row = placed.row.coerceIn(0, (rows - placed.rows).coerceAtLeast(0))
-                        Box(Modifier.offset(x = (col * cellWDp).dp, y = (row * cellHDp).dp)
+                        // v103 push preview: glide to the
+                        // displaced cell before the drop.
+                        val previewCell = PushPreviewState
+                            .widgetTarget(pageIndex, placed.widgetId)
+                        val previewDx by animateFloatAsState(
+                            if (previewCell != null)
+                                (previewCell.first - col) * cellWDp
+                            else 0f, tween(220),
+                            label = "pushPreviewDx")
+                        val previewDy by animateFloatAsState(
+                            if (previewCell != null)
+                                (previewCell.second - row) * cellHDp
+                            else 0f, tween(220),
+                            label = "pushPreviewDy")
+                        Box(Modifier.offset(x = (col * cellWDp + previewDx).dp, y = (row * cellHDp + previewDy).dp)
                             .zIndex(if (WidgetDragState.widgetId ==
                                 placed.widgetId) 30f else 0f)
                             .width((placed.cols.coerceAtMost(columns) * cellWDp).dp)
@@ -7456,7 +7710,19 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                         // a cell), so a 2-row widget's top
                         // and bottom line up with the two
                         // icon rows beside it.
-                        Box(Modifier.offset(x = (col * cellWDp).dp, y = (row * cellHDp).dp)
+                        val previewCell = PushPreviewState
+                            .iconTarget(pageIndex, pin.key)
+                        val previewDx by animateFloatAsState(
+                            if (previewCell != null)
+                                (previewCell.first - col) * cellWDp
+                            else 0f, tween(220),
+                            label = "pushPreviewIconDx")
+                        val previewDy by animateFloatAsState(
+                            if (previewCell != null)
+                                (previewCell.second - row) * cellHDp
+                            else 0f, tween(220),
+                            label = "pushPreviewIconDy")
+                        Box(Modifier.offset(x = (col * cellWDp + previewDx).dp, y = (row * cellHDp + previewDy).dp)
                             .width(cellWDp.dp).height(cellHDp.dp)
                             .alpha(if (isDragging) 0.18f else 1f)
                             .onGloballyPositioned { coords ->
@@ -7644,6 +7910,18 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     val density = LocalDensity.current
     val theme = LocalDuoTheme.current
     var resizeMode by remember(placed.widgetId) { mutableStateOf(false) }
+    // v103 (Dávid): widget's own settings were
+    // inaccessible — long-press only opened launcher
+    // edit. Configure button in the edit panel when
+    // the provider has a configure activity; result
+    // (OK or cancel) refreshes the host view.
+    var configureTick by remember(placed.widgetId) {
+        mutableIntStateOf(0) }
+    val widgetConfigureLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts
+                .StartActivityForResult()) {
+            configureTick++ }
     // v11 guard fix: sync from state, and ALWAYS clear on dispose with a
     // Unit key (the old effect read the already-cleared state on dispose
     // and left the guard stuck true — no settings/swipe/gestures after).
@@ -7757,15 +8035,19 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             placed.cols, placed.rows, gridCols, gridRows,
             topLeft + Offset(wPx / 2, hPx / 2), topLeft,
             wPx, hPx, label, removeAware = removeAware,
+            removeZoneBottomPx = with(density) {
+                WIDGET_REMOVE_ZONE_BOTTOM_DP.dp.toPx() },
             onDrop = {
                 val dest = WidgetDragState.page
                 val destCol = WidgetDragState.col
                 val destRow = WidgetDragState.row
-                val wasValid = WidgetDragState.valid
-                val deltaY = WidgetDragState.centerPx.y -
-                    WidgetDragState.startCenter.y
+                val decision = widgetDropDecision(
+                    removeAware,
+                    WidgetDragState.centerPx.y,
+                    WidgetDragState.removeZoneBottomPx,
+                    WidgetDragState.valid)
                 when {
-                    removeAware && deltaY < -260f -> {
+                    decision == WidgetDropDecision.Remove -> {
                         prefs.removeWidget(placed.widgetId)
                         try { widgetHost.deleteAppWidgetId(
                             placed.widgetId) }
@@ -7773,7 +8055,8 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         resizeMode = false
                         Haptics.dropSuccess()
                     }
-                    wasValid && prefs.moveWidgetExact(
+                    decision == WidgetDropDecision.Place &&
+                        prefs.moveWidgetExact(
                         placed.widgetId, dest, destCol, destRow,
                         gridCols, gridRows) ->
                         Haptics.dropSuccess()
@@ -7980,6 +8263,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 // widget was only clickable on its
                 // original-size region. Native child
                 // transform inverse-maps every touch.
+                androidx.compose.runtime.key(configureTick) {
                 AndroidView(modifier = Modifier
                     .align(Alignment.Center)
                     .requiredSize(animWidth, animHeight),
@@ -8096,6 +8380,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             view.requestLayout()
                         } catch (e: Exception) { Log.w("Boo(k)", "widget size update failed", e) }
                     })
+                }
             }
             // v49 (Barney video): in page-edit mode widget
             // clicks are IGNORED and tap/long-press opens
@@ -8223,13 +8508,28 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         }
                     },
                 contentAlignment = Alignment.TopEnd) {
+                // v103 (Dávid slab): narrow 1-cell
+                // widget — "Edit" broke mid-word
+                // (Edi/t) and blanked on denser
+                // grids. Glyph-only pill in tiny
+                // cells; label never wraps.
                 Surface(shape = RoundedCornerShape(50),
                     color = theme.accent,
-                    modifier = Modifier.padding(8.dp)) {
-                    Text(tr("Edit"), color = theme.onAccent,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(6.dp)) {
+                    if (cellWidthDp * placed.cols < 64f)
+                        Box(Modifier.size(26.dp),
+                            contentAlignment =
+                                Alignment.Center) {
+                            DuoGlyph("widget",
+                                theme.onAccent, 14.dp) }
+                    else Text(tr("Edit"),
+                        color = theme.onAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false,
                         modifier = Modifier.padding(
-                            horizontal = 12.dp, vertical = 5.dp))
+                            horizontal = 12.dp,
+                            vertical = 5.dp))
                 }
             }
             if (resizeMode) {
@@ -8299,15 +8599,24 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     placed.page) {
                     val wi = info
                     if (isSuggestedWidget(placed.widgetId))
-                        listOf(2 to 1, 2 to 2, 3 to 2, 4 to 2,
-                            4 to 3, 4 to 4, 6 to 3)
-                            .filter { it.first <= gridCols &&
-                                it.second <= gridRows }
+                        suggestedSizeOptions(gridCols,
+                            gridRows)
                             .ifEmpty { listOf(
                                 placed.cols to placed.rows) }
                     else if (wi == null) listOf(placed.cols to placed.rows)
                     else {
-                        val (tc, tr) = widgetCells(wi)
+                        val (rawTc, rawTr) = widgetCells(wi)
+                        // v103: target span scaled by
+                        // grid density (provider cells
+                        // are ~70dp; denser grid needs
+                        // more slots for same size).
+                        // Provider dp min/max below
+                        // already divide by cell dp, so
+                        // they stay truthful.
+                        val tc = densityScaledSpan(
+                            rawTc, cellWidthDp)
+                        val tr = densityScaledSpan(
+                            rawTr, cellHeightDp)
                         fun cells(dp: Int, cellDp: Float, fallback: Int) =
                             if (dp > 0) kotlin.math.ceil(dp / cellDp)
                                 .toInt().coerceAtLeast(1) else fallback
@@ -8398,7 +8707,8 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
                   Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                       horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.horizontalScrollWithEdgeFade(),
+                    Row(Modifier.horizontalScrollWithEdgeFade()
+                        .padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         sizeOptions.forEach { (oc, orr) ->
                             // Chips are the provider's native
@@ -8422,13 +8732,25 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     // v57 (Barney): custom scale-up — a widget
                     // that only supports e.g. 1x2 can fill 2x4
                     // at 200%, visually bigger, same layout.
-                    Row(Modifier.horizontalScrollWithEdgeFade(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr("Scale up"), color = theme.onSheet,
-                            fontSize = 13.sp,
+                    // v103: "Scale up" label fixed
+                    // OUTSIDE the scroll row (it
+                    // clipped to "ale up" when
+                    // scrolled); chips inset + fade.
+                    Row(verticalAlignment =
+                        Alignment.CenterVertically) {
+                        Text(tr("Scale up"),
+                            color = theme.onSheet,
+                            fontSize = 13.sp, maxLines = 1,
+                            softWrap = false,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp))
+                            modifier = Modifier.padding(
+                                start = 10.dp, end = 4.dp))
+                    Row(Modifier.horizontalScrollWithEdgeFade()
+                        .padding(end = 10.dp),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(6.dp),
+                        verticalAlignment =
+                            Alignment.CenterVertically) {
                         WIDGET_SCALE_OPTIONS.forEach { pct ->
                             DuoChip("$pct%",
                                 pct == placed.scalePct) {
@@ -8447,6 +8769,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             }
                         }
                     }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(if (placed.scalePct > 100)
@@ -8455,6 +8778,23 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             color = theme.onSheet, fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp))
+                        if (info?.configure != null)
+                        TextButton(onClick = {
+                            val cfg = info?.configure
+                            if (cfg != null) try {
+                                widgetConfigureLauncher.launch(
+                                    Intent(AppWidgetManager
+                                        .ACTION_APPWIDGET_CONFIGURE)
+                                        .setComponent(cfg)
+                                        .putExtra(AppWidgetManager
+                                            .EXTRA_APPWIDGET_ID,
+                                            placed.widgetId))
+                            } catch (e: Exception) {
+                                Log.w("Boo(k)",
+                                    "widget configure " +
+                                    "launch failed", e) }
+                        }) { Text(tr("Configure"),
+                            color = theme.onSheet) }
                         TextButton(onClick = {
                             prefs.removeWidget(placed.widgetId)
                             try { widgetHost.deleteAppWidgetId(placed.widgetId) } catch (e: Exception) { }
@@ -8475,26 +8815,6 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                   }
                 }
                 }
-            }
-        }
-        // v13 remove drop zone: appears while dragging, arms when the
-        // widget is pulled up into it.
-        if ((moveDragging || draggingThis) &&
-            WidgetDragState.removeAware) {
-            val armed = if (draggingThis)
-                WidgetDragState.centerPx.y -
-                    WidgetDragState.startCenter.y < -260f
-                else moveOffset.y < -260f
-            Surface(shape = RoundedCornerShape(50),
-                color = if (armed) Color(0xFFE5484D)
-                    else Color.Black.copy(alpha = .78f),
-                shadowElevation = 8.dp,
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .offset(y = (-54).dp).zIndex(9f)) {
-                Text(if (armed) tr("Release to remove") else tr("Drag up here to remove"),
-                    color = Color.White, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
             }
         }
     }
@@ -9569,8 +9889,27 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                                     }
                                     else -> {
                                         // Mini cluster: next 4 apps, tap opens category.
-                                        Box(Modifier.fillMaxSize().clip(currentIconShape())
-                                            .background(cellSurface)
+                                        // v103 (Dávid slab screenshot):
+                                        // with <=3 apps the mini
+                                        // cluster is EMPTY and its
+                                        // cellSurface background
+                                        // rendered a black square
+                                        // slot. Empty slots are
+                                        // invisible (transparent,
+                                        // tile shows through);
+                                        // only real apps get a
+                                        // cell. Same tile serves
+                                        // Suggested. Folder
+                                        // previews already use
+                                        // transparent spacers.
+                                        val hasMini = inCat.size > 3
+                                        Box(Modifier.fillMaxSize()
+                                            .then(if (hasMini)
+                                                Modifier.clip(
+                                                    currentIconShape())
+                                                    .background(
+                                                        cellSurface)
+                                                else Modifier)
                                             .clickable { onOpen() }) {
                                             Column(Modifier.fillMaxSize().padding(6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -9878,14 +10217,15 @@ fun AppLibraryPage(apps: List<AppEntry>, prefs: Prefs, onLongPress: (AppEntry) -
                    onLibraryDragStart: () -> Unit = {},
                    onLibraryDragMove: (Offset) -> Unit = {},
                    onHiddenApps: () -> Unit = {},
-                   hiddenCount: Int = 0) {
+                   hiddenCount: Int = 0,
+                   onClose: (() -> Unit)? = null) {
     // v55 icon scope: the Library is a non-home surface.
     CompositionLocalProvider(LocalIconSurface provides "library") {
         AppLibraryPageInner(apps, prefs, onLongPress, bottomInsetDp,
             startInsetDp, endInsetDp, topPadDp, searchExpanded, query,
             onQueryChange, onSearchExpandedChange, inner, onIconDrop,
             onLibraryDragStart, onLibraryDragMove, onHiddenApps,
-            hiddenCount)
+            hiddenCount, onClose)
     }
 }
 
@@ -9903,7 +10243,8 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                    onLibraryDragStart: () -> Unit = {},
                    onLibraryDragMove: (Offset) -> Unit = {},
                    onHiddenApps: () -> Unit = {},
-                   hiddenCount: Int = 0) {
+                   hiddenCount: Int = 0,
+                   onClose: (() -> Unit)? = null) {
     // iOS App Library as the right-hand page: square auto-categorised tiles;
     // tap cluster/tile to expand a category.
     // v9 search: the bar OVERLAYS the library (floating, translucent, morphs
@@ -10096,6 +10437,24 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     }
                 } else if (q.isEmpty()) DuoChip("Sort", sortMenuOpen) {
                     sortMenuOpen = !sortMenuOpen; Haptics.toggle() }
+                // v103 (Barney): overlay X sits in the
+                // header row, right of Edit/Sort — never
+                // covering text/content in a corner.
+                if (onClose != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(38.dp)
+                        .clip(CircleShape)
+                        .background(LocalDuoTheme.current
+                            .onSheet.copy(alpha = .14f))
+                        .semantics {
+                            contentDescription = tr("Close")
+                            role = Role.Button }
+                        .clickable { onClose() },
+                        contentAlignment = Alignment.Center) {
+                        DuoGlyph("close",
+                            LocalDuoTheme.current.onSheet,
+                            16.dp) }
+                }
             }
             if (libraryEdit && q.isEmpty() && openCategory == null)
                 Text(tr("Long-press and drag to reorder") + " · " +

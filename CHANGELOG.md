@@ -5,6 +5,53 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.103.0 (109)
+- Taskbar + Library overlay redesign: taskbar stays
+  visible/touchable alongside (Library window excludes
+  dock rail), slide in/out from taskbar side, handle
+  floating pill fully off dock frame, X in Library
+  header right of Edit/Sort, opposite handle/Back ->
+  taskbar, X/launch closes all.
+- Suggested vanish root cause: remove armed by
+  relative -260px upward drag; now absolute fixed
+  top pill strip only (widgetDropDecision), blocked
+  drop returns home; strip snap-back on drag claim
+  (no Discover peek in edit).
+- Push preview: one planner (planPush) for preview +
+  drop; widget->widget, clock pushable/pushes,
+  vacated-space reuse, pushed items glide live.
+- Capsule anchor clean rework: physical-px home top
+  keyed by window-metrics bounds px, shared by all
+  capsule types/states; no density/status/dp terms.
+- Player X: session stop + deleteIntent + MEDIA_STOP
+  + pause floor; no API to close another app's PiP.
+- Trigger touch = handle strip only (bottom 76x20,
+  side 20x96; Messenger field unblocked); trigger
+  window never resizes show/hide (fade, no slide);
+  handles/pancake follow system scheme, dark exact.
+- Layout inheritance both ways: empty layout seeds
+  from populated (inheritLayout, nearest fit, spill
+  page, folders/clock), set-up layouts untouched.
+- Category/Suggested tile empty mini-cluster slot
+  invisible (was black square, Dávid slab).
+- Capsule shade inclusion by visibility: LOW
+  importance + childless group summary in, MIN/NONE/
+  suspended out; ranking update re-seeds. Swipe-out
+  pancakes, never dismisses (call -> bubble).
+- Widget Configure button in edit panel when
+  provider has configure activity (new string
+  "Configure", 19 languages); refresh on result.
+- Alarm glance: NEXT_ALARM_CLOCK_CHANGED broadcast +
+  resume refresh; creator check accepts empty/clock
+  packages (Samsung alarm was filtered out).
+- Widget span options scale with grid density
+  (target/Suggested/proportional steps/full page).
+- Grid change rescales spans/positions physical;
+  edit pill glyph in tiny cells; chip row insets,
+  Scale label fixed; toolbar tiers; capsule centre
+  on dock when narrow, wide edge inset 7dp.
+- Changelog EN+HU.
+
 ## 0.102.0 (108)
 - Push dragging (Barney): widget/clock drop onto icons
   pushes blockers to nearest free cells same page

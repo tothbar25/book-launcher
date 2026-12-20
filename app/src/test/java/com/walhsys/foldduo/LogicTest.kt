@@ -375,7 +375,7 @@ class LogicTest {
             resizeHorizontal = true, resizeVertical = true)
         assertTrue(opts.contains(4 to 2))
         assertTrue(opts.all { it.first in 1..4 && it.second in 1..3 })
-        assertTrue(opts.size <= 8)
+        assertTrue(opts.size <= 12) // v103 density steps
         // Non-resizable axis keeps only its target.
         val fixed = widgetSizeOptions(2, 2, 1, 1, 4, 4, 4, 5, 0,
             resizeHorizontal = false, resizeVertical = true)
@@ -1623,8 +1623,8 @@ class LogicTest {
         // Pancake shorter than the old 56dp sliver.
         assertTrue(PANCAKE_HEIGHT_DP < 56f)
         assertTrue(PANCAKE_TAP_HEIGHT_DP < 60f)
-        assertTrue(TASKBAR_HANDLE_SIDE_HEIGHT_DP <=
-            PANCAKE_HEIGHT_DP)
+        assertTrue(TASKBAR_HANDLE_SIDE_HEIGHT_DP ==
+            56f)
     }
 
     @Test fun taskbarFollowsDockV95() {
@@ -1836,10 +1836,12 @@ class LogicTest {
             miniBubbleWidthDp(2, 3, false, false) +
             CAPSULE_WIDE_EDGE_INSET_DP)
         // Trigger touch = midpoint of v82/v83 sizes.
-        assertEquals(29, TASKBAR_TRIGGER_SIDE_WIDTH_DP)
-        assertEquals(185, TASKBAR_TRIGGER_SIDE_HEIGHT_DP)
-        assertEquals(165, TASKBAR_TRIGGER_BOTTOM_WIDTH_DP)
-        assertEquals(34, TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP)
+        // v103: touch window = handle strip only
+        // (Messenger message field was blocked).
+        assertEquals(20, TASKBAR_TRIGGER_SIDE_WIDTH_DP)
+        assertEquals(96, TASKBAR_TRIGGER_SIDE_HEIGHT_DP)
+        assertEquals(76, TASKBAR_TRIGGER_BOTTOM_WIDTH_DP)
+        assertEquals(20, TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP)
         // Grid: bottom-dock system honours 8x8,
         // canonical default unchanged.
         assertEquals(8 to 8, fullInnerGrid(
@@ -1866,7 +1868,10 @@ class LogicTest {
             TASKBAR_HANDLE_FILL_ALPHA)
         assertTrue(PANCAKE_DOT_ALPHA ==
             TASKBAR_HANDLE_DOT_ALPHA)
-        assertTrue(PANCAKE_HEIGHT_DP ==
+        // v103: trigger handle visual lengthened
+        // to 56dp inside its 20x96 touch strip;
+        // pancake sliver stays 40dp.
+        assertTrue(PANCAKE_HEIGHT_DP <=
             TASKBAR_HANDLE_SIDE_HEIGHT_DP)
     }
 

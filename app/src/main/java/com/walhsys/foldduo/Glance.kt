@@ -257,8 +257,18 @@ private fun nextAlarmItem(context: Context): GlanceItem? {
                 "com.oneplus.deskclock", "com.coloros.alarmclock",
                 "com.miui.clock", "com.huawei.deskclock")
             val now = System.currentTimeMillis()
-            val genuine = creator in clockApps ||
-                creator.contains("deskclock") || creator.contains("alarmclock")
+            // v103 (Barney: Samsung alarm Mon 05:50 set,
+            // glance still showed only Christmas Eve):
+            // creator check was too strict — Samsung's
+            // show-intent creator can be empty or a
+            // clock package variant. Accept empty or
+            // any clock/alarm creator; still reject a
+            // known non-clock creator (calendar
+            // reminder phantom, v13).
+            val genuine = creator.isEmpty() ||
+                creator in clockApps ||
+                creator.contains("clock") ||
+                creator.contains("alarm")
             // v45: no within-a-week cap — the closest
             // alarm may be a one-off further out.
             if (genuine && alarm.triggerTime > now) {
@@ -318,6 +328,40 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
         val now = System.currentTimeMillis()
         kotlinx.coroutines.delay(60_000L - now % 60_000L + 50L)
         alarmTick++ } }
+    // v103: event-driven refresh — next-alarm-changed
+    // broadcast + home resume, no polling. Setting an
+    // alarm in Samsung Clock updates the glance at
+    // once instead of waiting for a minute tick that
+    // may be suspended off-page.
+    DisposableEffect(context) {
+        val receiver = object :
+            android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?,
+                i: Intent?) { alarmTick++ } }
+        try {
+            context.registerReceiver(receiver,
+                android.content.IntentFilter(
+                    AlarmManager
+                        .ACTION_NEXT_ALARM_CLOCK_CHANGED))
+        } catch (e: Exception) { }
+        onDispose {
+            try { context.unregisterReceiver(receiver) }
+            catch (e: Exception) { } }
+    }
+    DisposableEffect(context) {
+        val observer = androidx.lifecycle
+            .LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle
+                        .Lifecycle.Event.ON_RESUME)
+                    alarmTick++ }
+        (context as? androidx.activity
+            .ComponentActivity)?.lifecycle
+            ?.addObserver(observer)
+        onDispose {
+            (context as? androidx.activity
+                .ComponentActivity)?.lifecycle
+                ?.removeObserver(observer) }
+    }
     val alarm = remember(alarmTick, permissionTick, I18nState.lang) {
         nextAlarmItem(context) }
     if (alarm != null) Row(

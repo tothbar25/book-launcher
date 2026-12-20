@@ -21,6 +21,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -156,6 +157,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private var shownRoot: ComposeView? = null
     private val handler = Handler(Looper.getMainLooper())
     private var shown by mutableStateOf(false)
+    // v103: Library overlay open alongside the bar —
+    // no auto-hide, tap-outside does not hide, the
+    // handle becomes the return handle's pair.
+    private var libraryOpen by mutableStateOf(false)
     // v77: window stays full-size while the bar
     // slides back toward its edge, then shrinks.
     private var windowShown by mutableStateOf(false)
@@ -243,8 +248,20 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // again (v102: 380ms read as a dead gap —
         // 150ms is enough for the fade); updateShown
         // still refuses over keyboard.
-        if (intent?.action == "summon")
-            handler.postDelayed({ updateShown(true) }, 150)
+        when (intent?.action) {
+            // v103: Back / return handle from the
+            // Library — bar is already alongside, just
+            // resume auto-hide (summon if it hid).
+            "summon" -> handler.postDelayed({
+                libraryOpen = false
+                if (shown) restartAutoHide()
+                else updateShown(true) }, 150)
+            // v103: X / app launch from the Library
+            // closes everything, bar included.
+            "hide" -> handler.post {
+                libraryOpen = false
+                if (shown) updateShown(false) }
+        }
         return START_STICKY
     }
 
@@ -432,7 +449,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
      *  bar up forever or vanishing mid-drag. */
     private fun restartAutoHide() {
         handler.removeCallbacks(autoHide)
-        if (shown) handler.postDelayed(autoHide, 5000)
+        if (shown && !libraryOpen)
+            handler.postDelayed(autoHide, 5000)
     }
 
     private fun closeImmediately() {
@@ -463,9 +481,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             windowShown = true
             shown = true
             loadAppsAsync()
-            handler.postDelayed(autoHide, 5000)
+            if (!libraryOpen)
+                handler.postDelayed(autoHide, 5000)
         } else {
             shown = false
+            libraryOpen = false
             // Slide-out first in the still-full-size
             // shown window, remove it after — never
             // resize it down to the trigger strip.
@@ -550,14 +570,19 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val onLauncher = IslandState.launcherForeground.value ||
             !allowedOnThisScreen()
         // v75: never on the launcher beside the dock.
-        // v76: never over the keyboard either — the
-        // trigger hides while the IME is open, and in
-        // any case only occupies the nav/gesture strip.
-        if (onLauncher || imeVisible) {
-            params.width = dp(1); params.height = dp(1)
-            params.flags = params.flags or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        } else {
+        // v76: never over the keyboard either.
+        // v103 (Barney video: handle slides in/out
+        // silly on keyboard open/close and app change):
+        // the trigger window NEVER resizes for
+        // show/hide — resizing 1x1 <-> strip made
+        // Android animate the frame change as a slide
+        // from the edge. It keeps its strip geometry
+        // and only toggles alpha + touchable, so the
+        // handle simply appears/disappears (fade) with
+        // no translation. Zero trigger over the
+        // keyboard: alpha 0 AND non-touchable.
+        val triggerHidden = onLauncher || imeVisible
+        run {
             // v98: trigger window keeps its strip size
             // while the bar is shown (handle hidden,
             // non-touchable under the shown window) —
@@ -565,8 +590,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // bar's own full-screen window (v78: drags
             // and menu need the full surface) is added
             // and removed, never resized.
-            if (windowShown) params.flags = params.flags or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (windowShown || triggerHidden)
+                params.flags = params.flags or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             else params.flags = params.flags and
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             // v100 (Barney: vertical light line through
@@ -578,7 +604,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // it fully invisible while shown (alpha, no
             // resize — the v98 squash stays fixed) so
             // no second window can seam over the bar.
-            params.alpha = if (windowShown) 0f else 1f
+            params.alpha = if (windowShown ||
+                triggerHidden) 0f else 1f
             when {
                 side -> {
                     // Trigger on the dock's side: slim
@@ -671,9 +698,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
      *  tap/swipe landing in the same gesture is a
      *  no-op. */
     private fun openLibraryOverlay() {
-        if (!shown) return
+        if (!shown || libraryOpen) return
         Haptics.folderOpen()
-        updateShown(false)
+        // v103 (Barney): the taskbar STAYS visible
+        // alongside the Library overlay — the Library
+        // window excludes the dock rail, this bar
+        // remains live beside it. No auto-hide while
+        // the Library is open.
+        libraryOpen = true
+        handler.removeCallbacks(autoHide)
+        menuApp = null
         try {
             startActivity(Intent(this,
                 LibraryOverlayActivity::class.java)
@@ -682,6 +716,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     }
 
     private fun openTaskbarSearch(mode: SearchMode) {
+        if (libraryOpen) LibraryOverlayState.requestClose()
         updateShown(false)
         try {
             startActivity(Intent(this, SearchActivity::class.java)
@@ -814,7 +849,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         bottomStart = if (dockPos == "left") 0.dp else 6.dp,
                                         topEnd = if (dockPos == "left") 6.dp else 0.dp,
                                         bottomEnd = if (dockPos == "left") 6.dp else 0.dp))
-                                    .background(theme.dockBg
+                                    .background(handleFillColor(theme,
+                                            isSystemInDarkTheme())
                                         .copy(alpha =
                                             TASKBAR_HANDLE_FILL_ALPHA)),
                                     contentAlignment =
@@ -827,7 +863,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         repeat(3) {
                                             Box(Modifier.size(2.5.dp)
                                                 .clip(CircleShape)
-                                                .background(theme.onSheet
+                                                .background(handleGlyphColor(theme,
+                                                        isSystemInDarkTheme())
                                                     .copy(alpha =
                                                         TASKBAR_HANDLE_DOT_ALPHA)))
                                         }
@@ -840,7 +877,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     .clip(RoundedCornerShape(
                                         topStart = 5.dp,
                                         topEnd = 5.dp))
-                                    .background(theme.dockBg
+                                    .background(handleFillColor(theme,
+                                            isSystemInDarkTheme())
                                         .copy(alpha =
                                             TASKBAR_HANDLE_FILL_ALPHA)),
                                     contentAlignment =
@@ -853,7 +891,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         repeat(3) {
                                             Box(Modifier.size(2.5.dp)
                                                 .clip(CircleShape)
-                                                .background(theme.onSheet
+                                                .background(handleGlyphColor(theme,
+                                                        isSystemInDarkTheme())
                                                     .copy(alpha =
                                                         TASKBAR_HANDLE_DOT_ALPHA)))
                                         }
@@ -1020,6 +1059,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         .combinedClickable(
                                             onClick = {
                                                 menuApp = null
+                                                if (libraryOpen)
+                                                    LibraryOverlayState
+                                                        .requestClose()
                                                 launchApp(this@TaskbarOverlayService, app, iconHost, iconBounds)
                                                 updateShown(false) },
                                             onLongClick = {
@@ -1189,22 +1231,34 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             @Composable
                             fun TaskbarLibraryHandle() {
                                 val bounds = dockBounds ?: return
-                                if (menuApp != null) return
+                                if (menuApp != null ||
+                                    libraryOpen) return
                                 val density = resources
                                     .displayMetrics.density
                                 fun px(dp: Float) = dp * density
+                                // v103 (Barney: handle sat
+                                // ON the dock frame): the
+                                // whole touch strip and
+                                // chip now sit fully
+                                // INWARD of the dock frame
+                                // with a clear gap — a
+                                // floating pill beside the
+                                // bar, in bounds, gesture-
+                                // excluded. Tap or swipe
+                                // inward opens the Library
+                                // alongside the bar.
                                 val touchWDp =
-                                    if (sideDock) 34f else 144f
+                                    if (sideDock) 44f else 144f
                                 val touchHDp =
-                                    if (sideDock) 144f else 34f
+                                    if (sideDock) 144f else 44f
                                 val rawX = when (dockPos) {
-                                    "left" -> bounds.right - px(10f)
-                                    "right" -> bounds.left - px(24f)
+                                    "left" -> bounds.right + px(2f)
+                                    "right" -> bounds.left - px(46f)
                                     else -> bounds.center.x -
                                         px(72f) }
                                 val rawY = if (sideDock)
                                     bounds.center.y - px(72f)
-                                    else bounds.top - px(24f)
+                                    else bounds.top - px(46f)
                                 val x = if (rootSize.width > 0)
                                     rawX.coerceIn(0f,
                                         (rootSize.width -
@@ -1292,22 +1346,19 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     restartAutoHide() })
                                     }) {
                                     Box(Modifier.align(
-                                            when (dockPos) {
-                                                "left" ->
-                                                    AbsoluteAlignment.CenterLeft
-                                                "right" ->
-                                                    AbsoluteAlignment.CenterRight
-                                                else ->
-                                                    Alignment.BottomCenter })
+                                            Alignment.Center)
                                         .size(
-                                            if (sideDock) 20.dp
-                                                else 72.dp,
-                                            if (sideDock) 72.dp
-                                                else 20.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(theme.dockBg)
-                                        .border(1.dp, theme.border,
-                                            RoundedCornerShape(10.dp)),
+                                            if (sideDock) 28.dp
+                                                else 96.dp,
+                                            if (sideDock) 96.dp
+                                                else 28.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(handleFillColor(
+                                            theme,
+                                            isSystemInDarkTheme()))
+                                        .border(1.5.dp, theme.accent
+                                            .copy(alpha = .65f),
+                                            RoundedCornerShape(14.dp)),
                                         contentAlignment =
                                             Alignment.Center) {
                                         if (sideDock) Column(
@@ -1318,11 +1369,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             DuoGlyph(
                                                 if (dockPos == "left")
                                                     "chevron" else "back",
-                                                theme.onSheet, 14.dp)
+                                                handleGlyphColor(theme,
+                                                    isSystemInDarkTheme()),
+                                                14.dp)
                                             repeat(3) {
                                                 Box(Modifier.size(3.dp)
                                                     .clip(CircleShape)
-                                                    .background(theme.onSheet
+                                                    .background(handleGlyphColor(theme, isSystemInDarkTheme())
                                                         .copy(alpha = .55f)))
                                             }
                                         } else Row(
@@ -1331,11 +1384,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             horizontalArrangement =
                                                 Arrangement.spacedBy(4.dp)) {
                                             DuoGlyph("chevronUp",
-                                                theme.onSheet, 14.dp)
+                                                handleGlyphColor(theme,
+                                                    isSystemInDarkTheme()),
+                                                14.dp)
                                             repeat(3) {
                                                 Box(Modifier.size(3.dp)
                                                     .clip(CircleShape)
-                                                    .background(theme.onSheet
+                                                    .background(handleGlyphColor(theme, isSystemInDarkTheme())
                                                         .copy(alpha = .55f)))
                                             }
                                         }
@@ -1434,11 +1489,14 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         translationX = slideX.dp.toPx()
                                         translationY = slideY.dp.toPx()
                                     } else Modifier)
-                                .pointerInput(dockPos) {
-                                    // Tap outside dock hides.
+                                .pointerInput(dockPos, libraryOpen) {
+                                    // Tap outside dock hides
+                                    // (never while the
+                                    // Library is alongside).
                                     detectTapGestures {
                                         menuApp = null
-                                        updateShown(false) }
+                                        if (!libraryOpen)
+                                            updateShown(false) }
                                 }) {
                               Box(Modifier.fillMaxSize()
                                 .padding(top = frameInsets.first.dp,

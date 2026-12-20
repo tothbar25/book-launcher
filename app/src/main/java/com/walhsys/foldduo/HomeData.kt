@@ -768,6 +768,148 @@ fun transposeWidgets(list: List<PlacedWidget>): List<PlacedWidget> =
                     cols = w.rows.coerceIn(1, 8),
                     rows = w.cols.coerceIn(1, 8)) }
 
+/** v103 (Barney): layout inheritance, BOTH ways.
+ *  Switching to a layout system that is not set up yet
+ *  (side<->bottom dock, book<->fullscreen, any grid
+ *  change where the layout key differs) inherits
+ *  icons/folders/widgets from whichever layout IS
+ *  populated — same page, position scaled to the new
+ *  grid then nearest fitting cell/span, order
+ *  preserved, clock cells reserved. Items that do
+ *  not fit spill to a following page (pagesNeeded
+ *  grows, caller adds the page) rather than dropping
+ *  or overlapping; a widget span shrinks only as a
+ *  last resort before spilling unplaced. Existing
+ *  set-up layouts are never touched (caller checks).
+ *  Pure, tested. */
+data class InheritedLayout(
+    val pinned: List<PinnedApp>,
+    val widgets: List<PlacedWidget>,
+    val pagesNeeded: Int)
+
+fun inheritLayout(srcPinned: List<PinnedApp>,
+                  srcWidgets: List<PlacedWidget>,
+                  srcCols: Int, srcRows: Int,
+                  dstCols: Int, dstRows: Int,
+                  clockPage: Int = -1,
+                  clockRow: Int = 0,
+                  maxPages: Int = 8): InheritedLayout {
+    val sc = srcCols.coerceAtLeast(1)
+    val sr = srcRows.coerceAtLeast(1)
+    val dc = dstCols.coerceAtLeast(1)
+    val dr = dstRows.coerceAtLeast(1)
+    val occupied = mutableMapOf<Int,
+        MutableSet<Pair<Int, Int>>>()
+    fun occ(page: Int): MutableSet<Pair<Int, Int>> =
+        occupied.getOrPut(page) {
+            val set = mutableSetOf<Pair<Int, Int>>()
+            if (page == clockPage && dr >= 2) {
+                val r0 = clockRow.coerceIn(0, dr - 2)
+                for (c in 0 until dc)
+                    for (r in r0 until r0 + 2) set += c to r
+            }
+            set
+        }
+    fun scaled(v: Int, from: Int, to: Int): Int =
+        if (v < 0) 0 else kotlin.math.round(
+            v * (to - 1f) / (from - 1f).coerceAtLeast(1f))
+            .toInt().coerceIn(0, to - 1)
+    var pagesNeeded = 1
+    // Widgets first (hardest to fit), in reading
+    // order; output keeps the original list order.
+    val placedWidgets = HashMap<Int, PlacedWidget>()
+    val widgetOrder = srcWidgets.withIndex().sortedWith(
+        compareBy({ it.value.page },
+            { it.value.row }, { it.value.col }))
+    for ((index, w) in widgetOrder) {
+        var cols = kotlin.math.round(
+            w.cols * dc.toFloat() / sc).toInt()
+            .coerceIn(1, dc)
+        var rows = kotlin.math.round(
+            w.rows * dr.toFloat() / sr).toInt()
+            .coerceIn(1, dr)
+        val wantCol = scaled(w.col, sc, dc)
+            .coerceAtMost(dc - cols)
+        val wantRow = scaled(w.row, sr, dr)
+            .coerceAtMost((dr - rows).coerceAtLeast(0))
+        var placed: PlacedWidget? = null
+        // Same page first, then spill forward; shrink
+        // the span only if no page can take it whole.
+        while (placed == null) {
+            for (page in w.page.coerceAtLeast(0) until
+                maxPages.coerceAtLeast(1)) {
+                val cell = nearestFreeCell(occ(page),
+                    dc, dr,
+                    if (page == w.page) wantCol else 0,
+                    if (page == w.page) wantRow else 0,
+                    cols, rows)
+                if (cell != null) {
+                    placed = w.copy(page = page,
+                        cols = cols, rows = rows,
+                        col = cell.first, row = cell.second)
+                    for (c in cell.first until
+                        cell.first + cols)
+                        for (r in cell.second until
+                            cell.second + rows)
+                            occ(page) += c to r
+                    pagesNeeded = maxOf(pagesNeeded,
+                        page + 1)
+                    break
+                }
+            }
+            if (placed == null) {
+                if (cols > 1) cols--
+                else if (rows > 1) rows--
+                else {
+                    // Never drop: unplaced on the last
+                    // page, ensurePlaced homes it.
+                    val page = (maxPages - 1)
+                        .coerceAtLeast(0)
+                    placed = w.copy(page = page,
+                        cols = 1, rows = 1,
+                        col = -1, row = -1)
+                    pagesNeeded = maxOf(pagesNeeded,
+                        page + 1)
+                }
+            }
+        }
+        placedWidgets[index] = placed
+    }
+    val placedPins = HashMap<Int, PinnedApp>()
+    val pinOrder = srcPinned.withIndex().sortedWith(
+        compareBy({ it.value.page },
+            { it.value.row }, { it.value.col }))
+    for ((index, pin) in pinOrder) {
+        val wantCol = scaled(pin.col, sc, dc)
+        val wantRow = scaled(pin.row, sr, dr)
+        var placed: PinnedApp? = null
+        for (page in pin.page.coerceAtLeast(0) until
+            maxPages.coerceAtLeast(1)) {
+            val cell = nearestFreeCell(occ(page), dc, dr,
+                if (page == pin.page) wantCol else 0,
+                if (page == pin.page) wantRow else 0)
+            if (cell != null) {
+                placed = pin.copy(page = page,
+                    col = cell.first, row = cell.second)
+                occ(page) += cell
+                pagesNeeded = maxOf(pagesNeeded, page + 1)
+                break
+            }
+        }
+        if (placed == null) {
+            val page = (maxPages - 1).coerceAtLeast(0)
+            placed = pin.copy(page = page, col = -1, row = -1)
+            pagesNeeded = maxOf(pagesNeeded, page + 1)
+        }
+        placedPins[index] = placed
+    }
+    return InheritedLayout(
+        pinned = srcPinned.indices.map { placedPins[it]!! },
+        widgets = srcWidgets.indices.map {
+            placedWidgets[it]!! },
+        pagesNeeded = pagesNeeded)
+}
+
 /** v34 (Barney): App Library proportions are the OUTER screen's
  *  everywhere — same target tile width on inner/book/portrait,
  *  so category height vs the (fixed-size) dock matches the
@@ -1077,25 +1219,30 @@ fun sideSearchReserveDp(style: String): Int =
 const val TASKBAR_HANDLE_FILL_ALPHA = 0.30f
 const val TASKBAR_HANDLE_DOT_ALPHA = 0.40f
 const val TASKBAR_HANDLE_SIDE_WIDTH_DP = 8f
-const val TASKBAR_HANDLE_SIDE_HEIGHT_DP = 40f
-const val TASKBAR_HANDLE_BOTTOM_WIDTH_DP = 44f
-const val TASKBAR_HANDLE_BOTTOM_HEIGHT_DP = 7f
+const val TASKBAR_HANDLE_SIDE_HEIGHT_DP = 56f
+const val TASKBAR_HANDLE_BOTTOM_WIDTH_DP = 56f
+const val TASKBAR_HANDLE_BOTTOM_HEIGHT_DP = 8f
 
-/** v83 (Barney: trigger touch area interfered with
- *  the chat send button at the screen edge): the
- *  trigger TOUCH window shrinks — side strip
- *  36x220 -> 22x150dp, bottom strip 190x40 ->
- *  140x28dp. v84 (Barney): that was too small to
- *  hit reliably — now the midpoint of the two
- *  tried sizes (side 29x185, bottom 165x34).
- *  Visible handle unchanged; tap and
- *  inward swipe still summon (drag threshold is
- *  18px, well inside 22dp), IME still hides it.
- *  Pure constants, test-guarded. */
-const val TASKBAR_TRIGGER_SIDE_WIDTH_DP = 29
-const val TASKBAR_TRIGGER_SIDE_HEIGHT_DP = 185
-const val TASKBAR_TRIGGER_BOTTOM_WIDTH_DP = 165
-const val TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP = 34
+/** v83/v84 trigger sizes are superseded by v103
+ *  (Barney video, outer screen, button navigation,
+ *  Messenger): the bottom trigger window sat ABOVE
+ *  the nav bar as a 165x34dp invisible slab centred
+ *  exactly over the message field — taps on
+ *  "Message" did nothing. The touch window is now
+ *  only the handle strip itself with a small pad:
+ *  bottom 76x20dp around a 56x8 handle, side 20x96
+ *  around an 8x56 handle (the old 29x185 side strip
+ *  was the same invisible-slab fault rotated).
+ *  Everywhere else passes through to the app.
+ *  Swipe-up/inward summon still works: the drag
+ *  stream is captured by the window once the finger
+ *  lands on the handle, even as it leaves the strip.
+ *  Gesture-nav tap and zero-trigger-over-keyboard
+ *  unchanged. Pure constants, test-guarded. */
+const val TASKBAR_TRIGGER_SIDE_WIDTH_DP = 20
+const val TASKBAR_TRIGGER_SIDE_HEIGHT_DP = 96
+const val TASKBAR_TRIGGER_BOTTOM_WIDTH_DP = 76
+const val TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP = 20
 
 /** v81 (Barney): capsule pancake shorter — visible
  *  sliver height (was 56dp) and its tap strip. */
@@ -1460,6 +1607,40 @@ fun effectiveInnerLandscape(inner: Boolean,
  *  non-resizable axis keeps only its target. Sorted by
  *  closeness to the target size, capped at eight chips.
  *  Pure for tests. */
+/** v103 (Dávid): span scaling with grid density.
+ *  Provider target cells are ~70dp cells; on a
+ *  denser grid (8 cols, ~45dp cells) the same
+ *  physical widget needs proportionally more
+ *  slots. Pure, tested. */
+fun densityScaledSpan(baseCells: Int, cellDp: Float,
+                      baseCellDp: Float = 70f): Int =
+    if (cellDp <= 0f) baseCells.coerceAtLeast(1)
+    else kotlin.math.ceil(
+        baseCells * baseCellDp / cellDp).toInt()
+        .coerceAtLeast(1)
+
+/** v103: Suggested spans scale with density too
+ *  (base list is for a 4x5 grid), up to full page. */
+fun suggestedSizeOptions(gridCols: Int,
+                         gridRows: Int): List<Pair<Int, Int>> {
+    val base = listOf(2 to 1, 2 to 2, 3 to 2, 4 to 2,
+        4 to 3, 4 to 4, 6 to 3)
+    val fc = gridCols / 4f
+    val fr = gridRows / 5f
+    return (base.map { (c, r) ->
+        kotlin.math.round(c * fc).toInt()
+            .coerceIn(1, gridCols) to
+            kotlin.math.round(r * fr).toInt()
+                .coerceIn(1, gridRows) } +
+        listOf(gridCols to
+            kotlin.math.round(2 * fr).toInt()
+                .coerceIn(1, gridRows),
+            gridCols to gridRows))
+        .distinct()
+        .sortedWith(compareBy({ it.first },
+            { it.second }))
+}
+
 fun widgetSizeOptions(targetCols: Int, targetRows: Int,
                       minCols: Int, minRows: Int,
                       maxCols: Int, maxRows: Int,
@@ -1473,7 +1654,13 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
     fun axis(target: Int, lo: Int, hi: Int, cap: Int,
              resizable: Boolean): List<Int> {
         if (!resizable) return listOf(target)
-        val cands = listOf(lo, target - 1, target, target + 1, hi)
+        // v103: proportional steps + full-page cap,
+        // so denser grids reach the same physical
+        // sizes (target±1 stranded large spans).
+        val cands = listOf(lo, target / 2, target - 1,
+            target, target + 1,
+            kotlin.math.round(target * 1.5f).toInt(),
+            target * 2, hi, cap)
         return cands.map { it.coerceIn(1, cap.coerceAtLeast(1)) }
             .distinct().sorted()
     }
@@ -1485,7 +1672,7 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
     return all.sortedWith(compareBy(
         { kotlin.math.abs(it.first - tc) +
           kotlin.math.abs(it.second - tr) },
-        { it.first * it.second })).take(8)
+        { it.first * it.second })).take(12)
         .sortedWith(compareBy({ it.first }, { it.second }))
 }
 
@@ -1674,6 +1861,15 @@ object WidgetDragState {
     /** v59: remove-by-drag-up only in widget-edit drags;
      *  the remove pill must not show otherwise. */
     var removeAware by androidx.compose.runtime.mutableStateOf(false)
+    /** v103: absolute remove-pill strip (physical top
+     *  of screen) in px, set at begin; armed only while
+     *  the ghost centre is inside it. See
+     *  widgetDropDecision — the old relative -260px
+     *  rule deleted widgets on ordinary upward moves. */
+    var removeZoneBottomPx: Float = 0f
+        private set
+    var removeArmed by androidx.compose.runtime.mutableStateOf(false)
+        private set
     var startCenter: Offset = Offset.Zero
         private set
     private var beganAt: Long = 0L
@@ -1691,8 +1887,13 @@ object WidgetDragState {
               center: Offset, topLeft: Offset,
               widthPx: Float, heightPx: Float, label: String,
               onDrop: () -> Unit, onCancel: () -> Unit,
-              removeAware: Boolean = false) {
+              removeAware: Boolean = false,
+              removeZoneBottomPx: Float = 0f) {
         this.removeAware = removeAware
+        this.removeZoneBottomPx = removeZoneBottomPx
+        removeArmed = removeAware &&
+            removeZoneBottomPx > 0f &&
+            center.y < removeZoneBottomPx
         widgetId = id; page = originPage; landingPage = originPage
         this.originPage = originPage
         col = originCol; row = originRow
@@ -1713,6 +1914,12 @@ object WidgetDragState {
     fun move(center: Offset, topLeft: Offset) {
         if (!active) return
         centerPx = center; topLeftPx = topLeft
+        val armed = removeAware && removeZoneBottomPx > 0f &&
+            center.y < removeZoneBottomPx
+        if (armed != removeArmed) {
+            removeArmed = armed
+            if (armed) Haptics.hover()
+        }
         moveHandler?.invoke(center)
     }
     fun updateLanding(page: Int, col: Int, row: Int,
@@ -1743,6 +1950,8 @@ object WidgetDragState {
     fun clear() {
         widgetId = null; page = -1; originPage = -1; landingPage = -1
         valid = false; label = ""; removeAware = false
+        removeArmed = false; removeZoneBottomPx = 0f
+        PushPreviewState.clear()
         dropHandler = null; cancelHandler = null
         beganAt = 0L
         InteractionGuard.setIconDragging(false)

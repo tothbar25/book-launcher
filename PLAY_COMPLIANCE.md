@@ -731,3 +731,12 @@ overlay/notification access. Privacy policy unchanged.
 Direct-update gate: same package, versionCode 108 >
 v101 107, pinned keystore, cert identical to v101
 (verified before delivery).
+
+## v103 (0.103.0, versionCode 109)
+No new permission/endpoint/SDK/data. Media deleteIntent
+send + MEDIA_STOP dispatch use existing notification/
+media-session access; layout inheritance and capsule
+anchor are on-device prefs only. Privacy policy
+unchanged. Direct-update gate: same package,
+versionCode 109 > v102 108, pinned keystore, cert
+identical to v102 (verified before delivery).

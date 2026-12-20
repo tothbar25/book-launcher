@@ -212,7 +212,13 @@ fun HomeEditToolbars(prefs: Prefs,
         (if (sideDock && !dockRight) dockInsetDp else 10f) -
         (if (sideDock && dockRight) dockInsetDp else 10f)
     val compactBar = barWidthDp < 410f
-    val editBtnDp = if (compactBar) 47f else 56f
+    // v103 (Dávid slab): 5 buttons + Settings pill
+    // clipped ("Settin...") at 47dp on narrow slab —
+    // tier down so everything fits one line.
+    val editBtnDp = when {
+        barWidthDp < 380f -> 42f
+        compactBar -> 47f
+        else -> 56f }
     var gridPanelOpen by remember { mutableStateOf(false) }
     // v78 (Barney): Taskbar quick toggle in page edit,
     // synced with Settings (same pref + service),

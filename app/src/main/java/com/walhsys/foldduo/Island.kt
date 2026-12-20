@@ -172,7 +172,13 @@ class MediaControls(
     val controller: MediaController?,
     val prevIntent: PendingIntent?,
     val playPauseIntent: PendingIntent?,
-    val nextIntent: PendingIntent?
+    val nextIntent: PendingIntent?,
+    // v103: the notification's own deleteIntent (the
+    // player's "notification dismissed" route, which
+    // many players wire to stop playback + end PiP)
+    // and a context for the MEDIA_STOP key dispatch.
+    val deleteIntent: PendingIntent? = null,
+    val appContext: Context? = null
 ) {
     private fun send(pi: PendingIntent?): Boolean = try {
         if (pi == null) false else { pi.send(); true }
@@ -192,11 +198,57 @@ class MediaControls(
      *  all (no stop route exists there), and only while
      *  playing so it can never start playback. */
     fun stop(playing: Boolean) {
+        // v103 (Barney: X didn't close the PiP window):
+        // v102 sent transport stop() only, and some
+        // players (YouTube PiP) ignore session stop.
+        // Every legitimate route now fires: session
+        // stop, the notification's deleteIntent, and a
+        // MEDIA_STOP media-button dispatch to the
+        // active session. If playback is STILL running
+        // shortly after, pause() as a floor (the v102
+        // resurrection worry is covered by the media
+        // dismissal suppression recorded before this).
+        // Honest limit: Android has no API to close
+        // another app's PiP window directly — stopping
+        // playback is what ends it, and a player that
+        // ignores all three routes keeps a paused PiP
+        // until its own close button is tapped. No
+        // process kill, no accessibility hack.
         try {
             val tc = controller?.transportControls
             if (tc != null) tc.stop()
             else if (playing) send(playPauseIntent)
         } catch (e: Exception) { if (playing) send(playPauseIntent) }
+        send(deleteIntent)
+        try {
+            val am = appContext?.getSystemService(
+                android.media.AudioManager::class.java)
+            am?.dispatchMediaKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_MEDIA_STOP))
+            am?.dispatchMediaKeyEvent(
+                android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_UP,
+                    android.view.KeyEvent.KEYCODE_MEDIA_STOP))
+        } catch (e: Exception) { }
+        val c = controller
+        if (c != null) try {
+            android.os.Handler(
+                android.os.Looper.getMainLooper())
+                .postDelayed({
+                    try {
+                        val state = c.playbackState?.state
+                        if (state ==
+                            android.media.session.PlaybackState
+                                .STATE_PLAYING ||
+                            state ==
+                            android.media.session.PlaybackState
+                                .STATE_BUFFERING)
+                            c.transportControls.pause()
+                    } catch (e: Exception) { }
+                }, 700L)
+        } catch (e: Exception) { }
     }
     fun playPause(playing: Boolean) {
         try {
@@ -647,6 +699,67 @@ fun capsuleFramesWith(frames: String, top: Float,
             !entry.startsWith("${w}x${h}:") }
     return (kept + "${w}x${h}:$top").joinToString(";") }
 
+/** v103 (Barney: Muse "Download complete" expanded
+ *  over YouTube sat ~110px lower than home, home top
+ *  y~60px — the fifth capsule-placement oscillation,
+ *  so clean rework, no more patching): ONE shared
+ *  anchor source, in PHYSICAL PIXELS, keyed by the
+ *  physical window-metrics bounds in pixels on BOTH
+ *  sides. Root causes of the oscillation, all removed:
+ *  (1) home recorded keyed by activity Configuration
+ *  dp while the overlay looked up by service
+ *  window-metrics dp — different inset basis AND, on
+ *  a foldable, possibly a different display density
+ *  in the service resources, so the exact surface
+ *  missed and a fallback applied; (2) the fallback
+ *  added the status_bar_height RESOURCE on top of
+ *  the home offset, while home's statusBars inset
+ *  reads 0 in his screenshots — one status bar too
+ *  low, every time the record missed; (3) dp
+ *  conversions on both sides rounded differently.
+ *  Now: home records its card top in px against its
+ *  window-metrics bounds px; the overlay reads the
+ *  same bounds px and places window Y / expanded
+ *  padding at that exact px. No density, no status
+ *  term, no dp anywhere in the anchor. Exact bounds
+ *  win; nearest same-shape bounds within tolerance
+ *  (rotation/fold rounding) next; swapped dims (the
+ *  other orientation) and far surfaces NEVER apply.
+ *  Fallback before home is shown once on a surface:
+ *  the home offset formula alone (status inset 0,
+ *  as home reads it), converted once. Pure, tested. */
+const val CAPSULE_ANCHOR_NEAR_PX = 320
+fun capsuleAnchorTopPx(framesPx: String, boundsWPx: Int,
+                       boundsHPx: Int): Int {
+    if (boundsWPx <= 0 || boundsHPx <= 0) return -1
+    val shape = boundsWPx.compareTo(boundsHPx)
+    var bestTop = -1
+    var bestDist = Int.MAX_VALUE
+    framesPx.split(';').forEach { entry ->
+        val parts = entry.split(':')
+        if (parts.size == 2) {
+            val dims = parts[0].split('x')
+            val top = parts[1].toIntOrNull()
+            val w = dims.getOrNull(0)?.toIntOrNull()
+            val h = dims.getOrNull(1)?.toIntOrNull()
+            if (w != null && h != null && w > 0 && h > 0 &&
+                top != null && top in 0..800) {
+                if (w == boundsWPx && h == boundsHPx)
+                    return top
+                if (w.compareTo(h) == shape) {
+                    val dist = kotlin.math.abs(w - boundsWPx) +
+                        kotlin.math.abs(h - boundsHPx)
+                    if (dist <= CAPSULE_ANCHOR_NEAR_PX &&
+                        dist < bestDist) {
+                        bestDist = dist; bestTop = top } } } } }
+    return bestTop }
+fun capsuleAnchorsWith(framesPx: String, topPx: Int,
+                       wPx: Int, hPx: Int): String {
+    val kept = framesPx.split(';').filter { entry ->
+        entry.isNotBlank() &&
+            !entry.startsWith("${wPx}x${hPx}:") }
+    return (kept + "${wPx}x${hPx}:$topPx").joinToString(";") }
+
 /** v102 (Barney: X on the player capsule must close
  *  the WHOLE player): one deliberate media X, by
  *  notification key. postTimeMs is the dismissed
@@ -682,6 +795,40 @@ fun mediaReseedSuppressed(dismissal: MediaDismissal?,
     if (eventPostTimeMs <= dismissal.postTimeMs) return true
     return nowMs <= dismissal.dismissedAtMs +
         MEDIA_DISMISS_RESEED_GRACE_MS
+}
+
+/** v103 (Barney video: Amazon "Dispatched" in the
+ *  shade, badge 2, grouped — capsule showed only
+ *  Samsung Capture): capsule inclusion is defined by
+ *  SHADE VISIBILITY as Android reports it.
+ *  - IMPORTANCE_LOW is silent (no sound) but VISIBLE
+ *    in the shade: include (Amazon dispatch channel).
+ *  - IMPORTANCE_MIN is the minimised/silent section,
+ *    NONE is not shown at all: exclude — truly
+ *    silent/minimised system entries stay out.
+ *  - Legacy priority LOW visible: include; MIN: out.
+ *  - Group summary: children represent the group;
+ *    a summary with NO children in the active list
+ *    IS the visible shade entry: include it.
+ *  - Suspended: out. Live activities: always in.
+ *  Notification dots keep their stricter non-silent
+ *  rule separately. Pure, tested. */
+fun capsuleIncludesNotification(
+        importance: Int, priority: Int,
+        isGroupSummary: Boolean,
+        hasGroupChildren: Boolean,
+        isSuspended: Boolean,
+        isLive: Boolean): Boolean {
+    if (isSuspended) return false
+    if (isGroupSummary && hasGroupChildren) return false
+    if (isLive) return true
+    if (importance <=
+        android.app.NotificationManager.IMPORTANCE_MIN)
+        return false
+    @Suppress("DEPRECATION")
+    if (priority <= android.app.Notification.PRIORITY_MIN)
+        return false
+    return true
 }
 
 /** v99 softened this to .16 thinking the divider
@@ -763,6 +910,21 @@ fun miniBubbleWidthDp(shownCount: Int, total: Int,
  *  plain 92dp rail centred on the dock column. Pure. */
 /** v84: as-wide-or-wider-than-dock bubble (the
  *  edge-anchoring rule's threshold). Pure. */
+/** v103 (Barney inner-landscape screenshot):
+ *  minimised bubble narrower than the dock
+ *  (<78dp: icon-only/single-icon narrow) centres
+ *  ON the dock centre (offset 0). Messenger+timer
+ *  (~88dp) is above the threshold and keeps its
+ *  exact current edge-anchored position. Pure. */
+fun miniBubbleCentreOffsetDp(shownCount: Int,
+        total: Int, hasCall: Boolean,
+        hasMedia: Boolean): Float {
+    val w = miniBubbleWidthDp(shownCount, total,
+        hasCall, hasMedia)
+    return if (w < DOCK_SURFACE_WIDTH_DP) 0f
+        else (w - DOCK_SURFACE_WIDTH_DP) / 2f
+}
+
 fun miniCapsuleIsWide(shownCount: Int, total: Int,
                       hasCall: Boolean,
                       hasMedia: Boolean): Boolean =
@@ -924,6 +1086,9 @@ object IslandState {
      *  thin edge pancake. Cleared by a new notification, a tap
      *  on the pancake, or returning to the launcher. */
     val overlayPancaked = mutableStateOf(false)
+    // v103: swipe-out pancakes (never dismisses) —
+    // home pancake flag for plain notifications too.
+    val userPancaked = mutableStateOf(false)
     /** v39: set when returning to Boo(k) from the pancake,
      *  so the in-launcher spring-out only plays then — if the
      *  capsule was already full over the other app (or on the
@@ -951,6 +1116,7 @@ object IslandState {
         // appearing scale/fade on top (the 2x repeat).
         overlayAppearAnimated.value = false
         overlayPancaked.value = false
+        userPancaked.value = false
         overlayShowUntilMs.value =
             System.currentTimeMillis() + OVERLAY_SHOW_MS
         launcherLiveShowUntilMs.value =
@@ -1329,6 +1495,18 @@ object IslandState {
      *  retracts to minimised (launcher + overlay).
      *  Reply typing exempt; minimise() keeps the
      *  ongoing-call bubble rule (never pancake). */
+    /** v103 (Barney, superseding swipe-dismiss):
+     *  swiping the capsule out — any direction,
+     *  expanded or minimised, home or overlay — just
+     *  pancakes it. Never dismisses from capsule or
+     *  shade. X still dismisses (media X closes the
+     *  player). Ongoing call: bubble, never pancake. */
+    fun swipeOutToPancake() {
+        userPancaked.value =
+            events.value.none { it.isCall }
+        minimise(liveRetract = true)
+    }
+
     fun tapOutsideExpanded() {
         if (capsuleTapOutsideMinimises(
                 mode.value == CapsuleMode.Expanded,
@@ -1605,6 +1783,10 @@ class IslandNotificationService : NotificationListenerService() {
     override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
         if (CrashGuard.safeModeArmed(this)) return
         refreshBadgeCounts()
+        // v103: importance/group changes can make a
+        // shade entry capsule-visible (or not) without
+        // a repost — reconcile from the shade.
+        seedFromShade()
     }
 
     /** Recompute dot counts from ACTIVE notifications only — i.e.
@@ -1701,7 +1883,18 @@ class IslandNotificationService : NotificationListenerService() {
         // calls, navigation); silent ongoing system noise is ignored.
         val liveCats = setOf(Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_CALL,
             Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_PROGRESS)
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val isGroupSummary =
+            n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        // v103: summary alone in the active list IS
+        // the visible entry (Amazon group); with
+        // children present they represent it.
+        val hasGroupChildren = isGroupSummary && try {
+            (activeNotifications ?: emptyArray()).any {
+                it.key != sbn.key &&
+                    it.groupKey == sbn.groupKey &&
+                    it.notification.flags and
+                        Notification.FLAG_GROUP_SUMMARY == 0 }
+        } catch (e: Exception) { false }
         if (!seed) learnFromNotificationTitle(sbn, n)
         // v11: never show SILENT notifications in the island. Silent =
         // ranking/channel importance MIN or LOW, or legacy priority low/min.
@@ -1714,19 +1907,25 @@ class IslandNotificationService : NotificationListenerService() {
         // v76: seeding includes ongoing shade entries;
         // the silent check below still excludes silent.
         if (sbn.isOngoing && !isLive && !seed) return
-        if (!isLive) {
-            var importance = Int.MAX_VALUE
-            try {
-                val ranking = Ranking()
-                if (currentRanking?.getRanking(sbn.key, ranking) == true) {
-                    importance = minOf(importance, ranking.importance)
-                    ranking.channel?.let { importance = minOf(importance, it.importance) }
-                }
-            } catch (e: Exception) { }
-            @Suppress("DEPRECATION")
-            if (n.priority <= Notification.PRIORITY_LOW) return
-            if (importance <= NotificationManager.IMPORTANCE_LOW) return
-        }
+        // v103: shade-visibility inclusion (see
+        // capsuleIncludesNotification) — LOW-importance
+        // visible entries (Amazon) are in, MIN/NONE
+        // minimised/silent stay out.
+        var importance = Int.MAX_VALUE
+        var suspended = false
+        try {
+            val ranking = Ranking()
+            if (currentRanking?.getRanking(sbn.key, ranking) == true) {
+                importance = minOf(importance, ranking.importance)
+                ranking.channel?.let { importance = minOf(importance, it.importance) }
+                suspended = ranking.isSuspended
+            }
+        } catch (e: Exception) { }
+        @Suppress("DEPRECATION")
+        if (!capsuleIncludesNotification(importance,
+                n.priority, isGroupSummary,
+                hasGroupChildren, suspended, isLive))
+            return
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -1810,7 +2009,9 @@ class IslandNotificationService : NotificationListenerService() {
                     }
                 }
             }
-            MediaControls(controller, prev, playPause, next)
+            MediaControls(controller, prev, playPause, next,
+                deleteIntent = n.deleteIntent,
+                appContext = applicationContext)
         }
         if (isMedia && controller != null) {
             val key = sbn.key ?: ""

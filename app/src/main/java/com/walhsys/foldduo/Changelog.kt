@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 108
+const val CURRENT_VERSION_CODE = 109
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,31 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.103.0", 109,
+        "Library beside the taskbar, push preview, capsule anchor rebuilt",
+        "\u2022 The App Library now opens BESIDE the taskbar, which stays visible and usable next to it, sliding in cleanly from the taskbar side (closing mirrors it). The handle is a floating pill fully clear of the dock frame, and the X sits in the Library header right of Edit/Sort instead of covering content. Back or the opposite handle returns to the taskbar; X closes everything.\n" +
+        "\u2022 Fixed the Suggested widget vanishing while dragging: remove was armed by any upward drag of 260px, so an ordinary move to a higher row deleted it. Remove is now only the fixed pill at the top of the screen \u2014 releasing anywhere on the page places the widget, and a blocked drop returns it home. The page also no longer peeks Discover while you drag in edit.\n" +
+        "\u2022 Push dragging shows a live preview: pushed icons, widgets and the clock glide to where they will land before you drop, widgets can push widgets, and a pushed object can take the space you just vacated.\n" +
+        "\u2022 Capsule placement rebuilt on one shared anchor: home records the capsule top in physical pixels and the overlay uses that exact pixel for every capsule type, so it sits in the home position over other apps.\n" +
+        "\u2022 The player X now also sends the player's own dismiss route and a media-stop key, so picture-in-picture should end with playback. Android gives no way to close another app's PiP window directly, so a player that ignores every stop route can still leave a paused PiP.\n" +
+        "\u2022 The taskbar handle no longer blocks app buttons: its touch area is only the handle strip itself (the bottom handle was covering Messenger's message field), and it simply appears/disappears with the keyboard instead of sliding. Handles and the capsule pancake follow the system light/dark scheme.\n" +
+        "\u2022 Switching to a layout that is not set up yet (side/bottom dock, book/fullscreen) now inherits your icons, folders, widgets and clock from the populated layout, as close to their original positions as possible, adding a page if needed \u2014 both ways, nothing lost.\n" +
+        "\u2022 Category tiles with only one or two apps no longer show a black empty preview slot \u2014 empty slots are invisible.\n" +
+        "\u2022 The capsule now contains every notification visible in the shade, including low-importance ones like Amazon dispatch updates and group summaries with no children; only minimised/silent system entries stay out. Swiping the capsule out now just pancakes it \u2014 it never dismisses; the X still dismisses.\n" +
+        "\u2022 Widgets with their own settings now have a Configure button in the widget edit panel. The clock glance refreshes the next alarm as soon as it changes, so a newly set alarm shows straight away.\n" +
+        "\u2022 Widget size options now scale with grid density, so the same physical widget sizes stay reachable on denser grids. Changing the grid now rescales widgets to keep their physical size instead of leaving broken narrow tiles, the widget edit panel and page-edit toolbar no longer clip on narrow screens, and a narrow minimised capsule centres on the dock.",
+        "Alkalmazástár a Tálca mellett, eltolási előnézet, új kapszula-horgony",
+        "\u2022 Az Alkalmazástár most a Tálca MELLETT nyílik meg, a Tálca látható és használható marad mellette, az Alkalmazástár tisztán csúszik be a Tálca oldaláról (a zárás ennek tükre). A fogantyú lebegő pirula, teljesen elválva a dokk keretétől, az X pedig az Alkalmazástár fejlécében ül, a Szerkesztés/Rendezés jobb oldalán, nem takar tartalmat. A Vissza vagy a szemközti fogantyú visszavisz a Tálcára; az X mindent bezár.\n" +
+        "\u2022 Javítva az Ajánlott widget eltűnése húzás közben: az eltávolítás bármilyen 260px-os felfelé húzásra élesedett, így egy sima mozgatás magasabb sorba törölte. Az eltávolítás most csak a képernyő tetején lévő rögzített pirula \u2014 az oldalon bárhol elengedve a widget lekerül, blokkolt ejtésnél pedig hazatér. Az oldal szerkesztésben húzás közben sem kukkant már a Felfedezésre.\n" +
+        "\u2022 Az eltolásos húzás élő előnézetet mutat: az eltolt ikonok, widgetek és az óra odacsúsznak, ahova landolni fognak, még elengedés előtt; widget widgetet is tolhat, és az eltolt elem elfoglalhatja a felszabadított helyedet.\n" +
+        "\u2022 A kapszula elhelyezése egyetlen közös horgonyra épül újra: az otthoni képernyő fizikai pixelben rögzíti a kapszula tetejét, és a réteg minden kapszula-típusnál pontosan azt a pixelt használja, így más alkalmazások felett is az otthoni pozícióban ül.\n" +
+        "\u2022 A lejátszó X gombja most a lejátszó saját bezárási útvonalát és egy média-stop billentyűt is elküld, így a kép-a-képben ablaknak a lejátszással együtt kell véget érnie. Az Android nem ad módot másik alkalmazás PiP ablakának közvetlen bezárására, így amelyik lejátszó minden stop útvonalat figyelmen kívül hagy, szüneteltetett PiP-t hagyhat hátra.\n" +
+        "\u2022 A Tálca fogantyúja nem blokkolja többé az alkalmazások gombjait: az érintési területe csak maga a fogantyúcsík (az alsó fogantyú a Messenger üzenetmezőjét takarta), és a billentyűzettel egyszerűen megjelenik/eltűnik csúszás helyett. A fogantyúk és a kapszula-palacsinta követik a rendszer világos/sötét sémáját.\n" +
+        "\u2022 A még be nem állított elrendezésre váltás (oldalsó/alsó dokk, könyv/teljes képernyő) most örökli az ikonjaidat, mappáidat, widgetjeidet és az órát a feltöltött elrendezésből, a lehető legközelebb az eredeti pozíciójukhoz, szükség esetén új oldallal \u2014 mindkét irányban, semmi nem vész el.\n" +
+        "\u2022 Az egy-két alkalmazásos kategória-csempék nem mutatnak többé fekete üres előnézeti helyet \u2014 az üres helyek láthatatlanok.\n" +
+        "\u2022 A kapszula most minden, az értesítési sávban látható értesítést tartalmaz, az alacsony fontosságúakat is, például az Amazon kiszállítási frissítéseit és a gyermek nélküli csoport-összefoglalókat; csak a minimalizált/néma rendszerbejegyzések maradnak ki. A kapszula kihúzása most csak palacsintává lapítja \u2014 sosem utasít el; az X továbbra is elutasít.\n" +
+        "\u2022 A saját beállításokkal rendelkező widgetek mostantól Beállítás gombot kapnak a widget-szerkesztő panelen. Az óra gyorsinfója azonnal frissíti a következő ébresztőt, amint megváltozik, így az újonnan beállított ébresztő rögtön megjelenik.\n" +
+        "\u2022 A widget-méretopciók mostantól a rács sűrűségével skálázódnak, így ugyanazok a fizikai widgetméretek sűrűbb rácsokon is elérhetők maradnak. A rács módosítása most átméretezi a widgeteket a fizikai méret megőrzéséhez ahelyett, hogy törött keskeny csempéket hagyna, a widget-szerkesztő panel és az oldalszerkesztő eszköztár nem vágódik le keskeny képernyőkön, és a keskeny minimalizált kapszula a dokk közepére igazodik."),
     ChangelogEntry("0.102.0", 108,
         "Push-to-make-room dragging, taskbar Library handle, squircle widgets",
         "\u2022 Dragging a widget or the clock onto icons in page edit now pushes each blocking icon to the nearest free cell on the same page, instead of refusing the drop. Dropping an icon onto a widget pushes that widget to the nearest free space that fits it. Only the objects you actually push move — nothing else reflows — and if there is nowhere for a pushed object to go, the drop still cancels home as before.\n" +

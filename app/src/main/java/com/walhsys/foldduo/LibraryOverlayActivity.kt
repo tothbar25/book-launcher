@@ -47,9 +47,23 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** v103: taskbar -> Library close request (icon
+ *  launch / search from the bar while the Library is
+ *  alongside it). */
+object LibraryOverlayState {
+    var closeTick by mutableStateOf(0)
+        private set
+    fun requestClose() { closeTick++ }
+}
 
 /** v101 (Barney): the exact App Library opens as
  *  an overlay above the current app, any
@@ -66,27 +80,76 @@ import kotlinx.coroutines.withContext
  *  and its search pill. Launching an app finishes
  *  this overlay (see launchApp). */
 class LibraryOverlayActivity : ComponentActivity() {
+    // v103: how the bar is left when this overlay
+    // goes away without an explicit leave() — app
+    // launch finishes us directly, so hide the bar.
+    @Volatile var leaveAction: String = "hide"
+    override fun onDestroy() {
+        // v103: rotation/fold recreation is not a
+        // leave — don't hide the taskbar mid-recreate.
+        if (isChangingConfigurations) {
+            super.onDestroy(); return }
+        try { startService(Intent(this,
+            TaskbarOverlayService::class.java)
+            .setAction(leaveAction)) }
+        catch (e: Exception) { }
+        super.onDestroy()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v103: no activity fade — the Library slides
+        // in from the taskbar side in Compose (clean
+        // translation, no squash), closing mirrors it.
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             overrideActivityTransition(
                 android.app.Activity.OVERRIDE_TRANSITION_OPEN,
-                android.R.anim.fade_in, android.R.anim.fade_out)
+                0, 0)
             overrideActivityTransition(
                 android.app.Activity.OVERRIDE_TRANSITION_CLOSE,
-                android.R.anim.fade_in, android.R.anim.fade_out)
+                0, 0)
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawableResource(
             android.R.color.transparent)
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.attributes = window.attributes.apply {
-            dimAmount = 0.35f }
         if (CrashGuard.safeModeArmed(this)) { finish(); return }
         RecentApps.init(this)
         val prefs = PrefsStore.get(this)
         if (prefs.setupWizardPending) { finish(); return }
+        // v103 (Barney): taskbar STAYS visible alongside
+        // the Library. This window excludes the dock
+        // rail (92dp side / 118dp bottom band), so the
+        // taskbar window beneath shows through and
+        // stays touchable in the rail; the Library
+        // sheet slides in beside it.
+        val dockPos0 = effectiveDockPosition(
+            this, prefs.dockPosition)
+        try {
+            val bounds = windowManager
+                .currentWindowMetrics.bounds
+            val density0 = resources.displayMetrics.density
+            window.attributes = window.attributes.apply {
+                when (dockPos0) {
+                    "right" -> {
+                        width = bounds.width() -
+                            (92f * density0).toInt()
+                        height = bounds.height()
+                        gravity = android.view.Gravity.START or
+                            android.view.Gravity.TOP }
+                    "left" -> {
+                        width = bounds.width() -
+                            (92f * density0).toInt()
+                        height = bounds.height()
+                        gravity = android.view.Gravity.END or
+                            android.view.Gravity.TOP }
+                    else -> {
+                        width = bounds.width()
+                        height = bounds.height() -
+                            (118f * density0).toInt()
+                        gravity = android.view.Gravity.TOP or
+                            android.view.Gravity.START }
+                }
+            }
+        } catch (e: Exception) { }
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val dynamicScheme = resolveMaterialYouScheme(
@@ -156,20 +219,38 @@ class LibraryOverlayActivity : ComponentActivity() {
                     // landing together act exactly once.
                     var leaving by remember {
                         mutableStateOf(false) }
-                    fun backToTaskbar() {
+                    // v103: slide in from the taskbar
+                    // side; closing mirrors it. One
+                    // translation, no squash.
+                    val slide = remember { Animatable(1f) }
+                    val scope = rememberCoroutineScope()
+                    LaunchedEffect(Unit) {
+                        slide.animateTo(0f, tween(280)) }
+                    fun leave(action: String) {
                         if (leaving) return
                         leaving = true
+                        leaveAction = action
                         Haptics.pageSnap()
-                        try { startService(Intent(
-                            this@LibraryOverlayActivity,
-                            TaskbarOverlayService::class.java)
-                            .setAction("summon")) }
-                        catch (e: Exception) { }
-                        finish() }
-                    fun closeCompletely() {
-                        if (leaving) return
-                        leaving = true
-                        finish() }
+                        scope.launch {
+                            slide.animateTo(1f, tween(240))
+                            try { startService(Intent(
+                                this@LibraryOverlayActivity,
+                                TaskbarOverlayService::class.java)
+                                .setAction(action)) }
+                            catch (e: Exception) { }
+                            finish() } }
+                    fun backToTaskbar() = leave("summon")
+                    fun closeCompletely() = leave("hide")
+                    // Taskbar icon/search while alongside:
+                    // close instantly (app is launching).
+                    val closeTick = LibraryOverlayState.closeTick
+                    var seenCloseTick by remember {
+                        mutableStateOf(closeTick) }
+                    LaunchedEffect(closeTick) {
+                        if (closeTick != seenCloseTick) {
+                            seenCloseTick = closeTick
+                            if (!leaving) {
+                                leaving = true; finish() } } }
                     // v102: back with nothing open
                     // collapses to the taskbar (the way
                     // in), it does not strand the user
@@ -190,7 +271,17 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     emptyList() }
                             catch (e: Exception) { } } }
                     Box(Modifier.fillMaxSize()
-                        .background(theme.sheet.copy(alpha = .92f))) {
+                        .graphicsLayer {
+                            val f = slide.value
+                            when (dockPos) {
+                                "right" -> translationX =
+                                    f * size.width
+                                "left" -> translationX =
+                                    -f * size.width
+                                else -> translationY =
+                                    f * size.height
+                            } }
+                        .background(theme.sheet.copy(alpha = .96f))) {
                       // v102: same inset box home uses —
                       // Library frame, pill, X and handle
                       // all resolve inside it.
@@ -212,12 +303,9 @@ class LibraryOverlayActivity : ComponentActivity() {
                             else visibleApps,
                             prefs,
                             onLongPress = { menuApp = it },
-                            bottomInsetDp = if (sideDock) 34
-                                else 118,
-                            startInsetDp = if (sideDock &&
-                                !dockRight) 92 else 0,
-                            endInsetDp = if (sideDock &&
-                                dockRight) 92 else 0,
+                            bottomInsetDp = 34,
+                            startInsetDp = 0,
+                            endInsetDp = 0,
                             topPadDp = (outerDockTopDp - 60f)
                                 .coerceAtLeast(16f),
                             searchExpanded = searchExpanded,
@@ -230,7 +318,8 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 showHidden = !showHidden },
                             hiddenCount = if (prefs
                                 .showHiddenCategory)
-                                hiddenApps.size else 0)
+                                hiddenApps.size else 0,
+                            onClose = { closeCompletely() })
                         // Library search pill, exact home
                         // anchor (v74: vertical pill
                         // everywhere, bottom pad 14 side
@@ -361,21 +450,28 @@ class LibraryOverlayActivity : ComponentActivity() {
                                         AbsoluteAlignment.CenterRight
                                     else ->
                                         Alignment.TopCenter })
+                                // v103: floating pill
+                                // inset from the edge,
+                                // matching the taskbar
+                                // handle — not on any
+                                // frame, fully in bounds.
                                 .padding(
                                     start = if (dockPos == "right")
-                                        8.dp else 0.dp,
+                                        10.dp else 0.dp,
                                     end = if (dockPos == "left")
-                                        8.dp else 0.dp,
+                                        10.dp else 0.dp,
                                     top = if (sideDock) 0.dp
-                                        else 8.dp)
-                                .size(if (sideDock) 24.dp
-                                        else 84.dp,
-                                    if (sideDock) 84.dp
-                                        else 24.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(theme.dockBg)
-                                .border(1.dp, theme.border,
-                                    RoundedCornerShape(12.dp)),
+                                        else 10.dp)
+                                .size(if (sideDock) 28.dp
+                                        else 96.dp,
+                                    if (sideDock) 96.dp
+                                        else 28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(handleFillColor(theme,
+                                    isSystemInDarkTheme()))
+                                .border(1.5.dp, theme.accent
+                                    .copy(alpha = .65f),
+                                    RoundedCornerShape(14.dp)),
                                 contentAlignment =
                                     Alignment.Center) {
                                 if (sideDock) Column(
@@ -386,11 +482,13 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     DuoGlyph(
                                         if (dockPos == "right")
                                             "chevron" else "back",
-                                        theme.onSheet, 14.dp)
+                                        handleGlyphColor(theme,
+                                            isSystemInDarkTheme()),
+                                        14.dp)
                                     repeat(3) {
                                         Box(Modifier.size(3.dp)
                                             .clip(CircleShape)
-                                            .background(theme.onSheet
+                                            .background(handleGlyphColor(theme, isSystemInDarkTheme())
                                                 .copy(alpha = .55f)))
                                     }
                                 } else Row(
@@ -399,39 +497,18 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     horizontalArrangement =
                                         Arrangement.spacedBy(4.dp)) {
                                     DuoGlyph("chevronDown",
-                                        theme.onSheet, 14.dp)
+                                        handleGlyphColor(theme,
+                                            isSystemInDarkTheme()),
+                                        14.dp)
                                     repeat(3) {
                                         Box(Modifier.size(3.dp)
                                             .clip(CircleShape)
-                                            .background(theme.onSheet
+                                            .background(handleGlyphColor(theme, isSystemInDarkTheme())
                                                 .copy(alpha = .55f)))
                                     }
                                 }
                             }
                         }
-                        // X closes completely. 48dp touch,
-                        // 36dp visual, inside the inset
-                        // box (was 36dp under the status
-                        // bar). Absolute corner opposite
-                        // the dock, RTL-safe.
-                        Box(Modifier.align(
-                                if (dockRight)
-                                    AbsoluteAlignment.TopLeft
-                                else AbsoluteAlignment.TopRight)
-                            .padding(8.dp).size(48.dp)
-                            .semantics {
-                                contentDescription = tr("Close")
-                                role = Role.Button }
-                            .clickable { closeCompletely() },
-                            contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(36.dp)
-                                .clip(CircleShape)
-                                .background(theme.onSheet
-                                    .copy(alpha = .14f)),
-                                contentAlignment =
-                                    Alignment.Center) {
-                                DuoGlyph("close", theme.onSheet,
-                                    16.dp) } }
                       }
                     }
                     menuApp?.let { app ->

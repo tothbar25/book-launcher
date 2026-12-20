@@ -154,6 +154,7 @@ private val I18N_CHUNK_0: Map<String, List<String>> by lazy { mapOf(
 "Change" to listOf("Módosítás","Ändern","Modifier","Cambiar","Modifica","Alterar","Wijzigen","Zmień","Schimbă","Změnit","Zmeniť","Змінити","Изменить","Değiştir","تغيير","बदलें","変更","변경","更改"),
 "On" to listOf("Be","Ein","Activé","Activado","Attivo","Ligado","Aan","Wł.","Pornit","Zapnuto","Zapnuté","Увімкнено","Вкл.","Açık","تشغيل","चालू","オン","켬","开"),
 "Off" to listOf("Ki","Aus","Désactivé","Desactivado","Disattivo","Desligado","Uit","Wył.","Oprit","Vypnuto","Vypnuté","Вимкнено","Выкл.","Kapalı","إيقاف","बंद","オフ","끔","关"),
+"Configure" to listOf("Beállítás","Konfigurieren","Configurer","Configurar","Configura","Configurar","Configureren","Konfiguruj","Configurează","Konfigurovat","Konfigurovať","Налаштувати","Настроить","Yapılandır","تكوين","कॉन्फ़िगर करें","設定","구성","配置"),
 "Remove" to listOf("Eltávolítás","Entfernen","Supprimer","Eliminar","Rimuovi","Remover","Verwijderen","Usuń","Elimină","Odebrat","Odstrániť","Видалити","Удалить","Kaldır","إزالة","हटाएँ","削除","제거","移除"),
 "Add" to listOf("Hozzáadás","Hinzufügen","Ajouter","Añadir","Aggiungi","Adicionar","Toevoegen","Dodaj","Adaugă","Přidat","Pridať","Додати","Добавить","Ekle","إضافة","जोड़ें","追加","추가","添加"),
 "Save" to listOf("Mentés","Speichern","Enregistrer","Guardar","Salva","Guardar","Opslaan","Zapisz","Salvează","Uložit","Uložiť","Зберегти","Сохранить","Kaydet","حفظ","सहेजें","保存","저장","保存"),

@@ -90,13 +90,17 @@ class V105CapsuleTest {
             listOf(call, media, mail, chat)
         IslandState.selectedKey.value = "mail"
         IslandState.mode.value = CapsuleMode.Expanded
-        // Normal bubble: mail -> chat, then end = no-op
-        // (never crosses into the live bubble).
+        // Normal bubble: mail -> chat, then v116
+        // loop wraps bottom -> top (mail), never
+        // crossing into the live bubble.
         IslandState.swipeCardInGroup(1, liveGroup = false)
         assertEquals("chat", IslandState.selectedKey.value)
         assertEquals("chat",
             IslandState.lastNormalKey.value)
         IslandState.swipeCardInGroup(1, liveGroup = false)
+        assertEquals("mail", IslandState.selectedKey.value)
+        // Previous past the top wraps to bottom.
+        IslandState.swipeCardInGroup(-1, liveGroup = false)
         assertEquals("chat", IslandState.selectedKey.value)
         // Live bubble from its displayed card (first
         // live, selection is normal): call -> media.

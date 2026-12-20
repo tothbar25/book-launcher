@@ -1455,16 +1455,21 @@ fun taskbarAllowedOnScreen(screens: String,
 
 /** v87 (Barney): swipe up/down on the extended
  *  capsule only scrolls between notification
- *  cards; at either end (or with a single card)
- *  it does nothing — no minimise on swipe down
- *  past the first, no dismiss on swipe up past
- *  the last (both removed). Returns target index
- *  or null for no-op. Pure. */
+ *  cards — no minimise on swipe down, no
+ *  dismiss on swipe up. v116 (Barney): the
+ *  scroll LOOPS — next past the bottom card
+ *  wraps to the top, previous past the top
+ *  wraps to the bottom, in both expanded
+ *  bubbles (live top / normal bottom, each
+ *  wrapping within its own group via
+ *  swipeCardInGroup). Single card / empty:
+ *  no-op. Returns target index or null. Pure. */
 fun capsuleSwipeTarget(index: Int, count: Int,
                        dir: Int): Int? {
-    if (count <= 0 || dir == 0) return null
-    val next = index.coerceIn(0, count - 1) + dir
-    return next.takeIf { it in 0 until count }
+    if (count <= 1 || dir == 0) return null
+    val step = if (dir > 0) 1 else -1
+    return Math.floorMod(
+        index.coerceIn(0, count - 1) + step, count)
 }
 
 // v98: one slide duration for open and close;

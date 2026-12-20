@@ -5,6 +5,32 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.116.0 (122)
+- Capsule above the taskbar (Barney video:
+  capsule peeked through the taskbar; it should
+  be above it as a layer): capsule, taskbar and
+  Library rail are all TYPE_APPLICATION_OVERLAY,
+  so z-order is add order and later taskbar
+  windows sat above the capsule. After every
+  taskbar window add (trigger, shown bar, rail)
+  the capsule service now recreates its window
+  with a FRESH ComposeView above it, then
+  disposes + removes the old view — never the
+  v112 same-view re-add whose disposed
+  composition left the pancake touch-dead.
+  State lives in IslandState; setPhase re-syncs
+  size/flags/Y, so v114 alignment is untouched.
+  Capsule tappable over taskbar/Library;
+  Library/search activities already below
+  overlay windows. Raise logged to overlay
+  diagnostics. No new strings.
+- Expanded capsule scroll loops (Barney):
+  next past the bottom card wraps to the top,
+  previous past the top wraps to the bottom,
+  in both bubbles (live/normal each wrap
+  within their own group). Single card no-op;
+  swipe still never minimises/dismisses.
+
 ## 0.115.0 (121)
 - Icon masking unified (Barney: Work square in
   dock/Library, correct squircle in search): the

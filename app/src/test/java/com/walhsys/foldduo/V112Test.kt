@@ -56,14 +56,14 @@ class V112Test {
   // above the screen by the target itself).
   assertEquals(0, capsuleWindowTargetTopPx(false, 2, 10, 33))
  }
- // Bug 1: window ownership — no raise/re-add;
- // summon available exactly when no shown
- // taskbar/Library window sits above capsule.
+ // Bug 1: window ownership — superseded v116:
+ // capsule raised fresh above taskbar windows,
+ // summon available in every state.
  @Test fun capsuleOwnershipRule() {
   assertTrue(capsuleSummonAvailable(false, false))
-  assertFalse(capsuleSummonAvailable(true, false))
-  assertFalse(capsuleSummonAvailable(false, true))
-  assertFalse(capsuleSummonAvailable(true, true))
+  assertTrue(capsuleSummonAvailable(true, false))
+  assertTrue(capsuleSummonAvailable(false, true))
+  assertTrue(capsuleSummonAvailable(true, true))
  }
  @Test fun sideTriggerClearsPancakeZone() {
   // Outer landscape ~412dp tall, anchor ~17dp:

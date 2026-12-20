@@ -1951,10 +1951,10 @@ class LogicTest {
     @Test fun capsuleSwipeV87() {
         assertTrue(capsuleSwipeTarget(0, 3, 1) == 1)
         assertTrue(capsuleSwipeTarget(2, 3, -1) == 1)
-        // Ends and single card: no-op, never
-        // minimise/dismiss.
-        assertTrue(capsuleSwipeTarget(2, 3, 1) == null)
-        assertTrue(capsuleSwipeTarget(0, 3, -1) == null)
+        // v116: ends wrap (loop), never
+        // minimise/dismiss. Single card: no-op.
+        assertTrue(capsuleSwipeTarget(2, 3, 1) == 0)
+        assertTrue(capsuleSwipeTarget(0, 3, -1) == 2)
         assertTrue(capsuleSwipeTarget(0, 1, 1) == null)
         assertTrue(capsuleSwipeTarget(0, 1, -1) == null)
         assertTrue(capsuleSwipeTarget(0, 0, 1) == null)

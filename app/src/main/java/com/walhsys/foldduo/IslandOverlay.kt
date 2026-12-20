@@ -127,10 +127,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // v112 closed-loop self-calibration (see
     // capsuleCalibrationCorrectionPx): measured
     // correction per phase+surface, applied to
-    // every window Y for that phase. The capsule
-    // window itself is added once at service
-    // start and never remove/re-added (v112
-    // ownership rule — raiseWindow deleted).
+    // every window Y for that phase. v116: the
+    // capsule window is recreated with a FRESH
+    // ComposeView to raise it above taskbar
+    // windows (see raiseAboveTaskbar); the same
+    // view is never remove/re-added (v112 dead
+    // raise).
     private val calibrationCorrections =
         mutableMapOf<String, Int>()
     private var calibrationSessionKey: String? = null
@@ -172,7 +174,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
-        buildWindow()
+        if (!buildWindow()) { stopSelf(); return }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         IslandState.onChanged = { handler.post { refresh() } }
@@ -200,6 +202,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // immediate refresh so the capsule crosses between
         // launcher and app with no 400ms-tick gap/flash.
         if (intent?.action == ACTION_REFRESH) refresh()
+        // v116: a taskbar window was just added
+        // above us (same overlay layer, add order
+        // is z-order) — recreate above it.
+        if (intent?.action == ACTION_RAISE)
+            raiseAboveTaskbar()
         return START_STICKY
     }
 
@@ -592,14 +599,45 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return false
     }
 
-    private fun buildWindow() {
+    /** v116 (Barney: capsule peeked through the
+     *  taskbar, should be above it as a layer):
+     *  raise above the just-added taskbar window
+     *  by adding a FRESH ComposeView window, then
+     *  disposing + removing the old one. Never
+     *  re-add the same view: its composition is
+     *  disposed on detach, which was the v112
+     *  visible-but-touch-dead pancake. State all
+     *  lives in IslandState + service fields, and
+     *  setPhase re-syncs size/flags/Y (v114
+     *  explicit full-display expanded geometry
+     *  unchanged), so alignment cannot move.
+     *  New-before-old means no frame without a
+     *  capsule window. */
+    private fun raiseAboveTaskbar() {
+        val old = root ?: return
+        // No appear replay on the fresh composition.
+        suppressAppear = true
+        if (!buildWindow()) {
+            // Add failed: keep the old window as-is.
+            root = old
+            return
+        }
+        setPhase(overlayPhase)
+        try { old.disposeComposition() }
+        catch (e: Exception) { }
+        try { wm.removeView(old) } catch (e: Exception) { }
+        OverlayDiagnostics.log(this, "capsule",
+            "raise-above-taskbar phase=$overlayPhase")
+    }
+
+    private fun buildWindow(): Boolean {
         val prefs = PrefsStore.get(this)
         val view = ComposeView(this).apply {
-            // Lifecycle-destroyed, not detach: this
-            // view is added once and never
-            // remove/re-added (v112 ownership rule);
-            // detach-dispose would recompose/flicker/
-            // lose state on any transient detach.
+            // Lifecycle-destroyed, not detach: a
+            // transient detach must not dispose the
+            // composition. v116 raise disposes the
+            // OLD view explicitly after its fresh
+            // replacement is added above.
             setViewCompositionStrategy(
                 ViewCompositionStrategy
                     .DisposeOnLifecycleDestroyed(
@@ -962,7 +1000,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // (between status bar bottom and dock top).
             x = 0; y = capsuleWindowYPx(prefs)
         }
-        try { wm.addView(view, params) } catch (e: Exception) { stopSelf() }
+        return try { wm.addView(view, params); true }
+        catch (e: Exception) { false }
     }
 
     /** v46 phase change: the window NEVER resizes during
@@ -1249,11 +1288,28 @@ class IslandOverlayService : Service(), LifecycleOwner,
     }
 
     companion object {
-        // v112: no ACTION_RAISE — the capsule window
-        // is never remove/re-added above taskbar
-        // windows (see capsuleSummonAvailable).
         const val ACTION_REFRESH =
             "com.walhsys.foldduo.action.CAPSULE_REFRESH"
+        // v116: taskbar window added above the
+        // capsule — recreate the capsule window
+        // fresh above it (see raiseAboveTaskbar).
+        const val ACTION_RAISE =
+            "com.walhsys.foldduo.action.CAPSULE_RAISE"
+        /** Raise the capsule above a just-added
+         *  taskbar window. No-op unless the capsule
+         *  overlay is enabled and permitted. */
+        fun raiseNow(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            val prefs = PrefsStore.get(context)
+            if (!capsuleRaiseNeeded(true,
+                    prefs.islandOverlay, prefs.islandOn))
+                return
+            try {
+                context.startService(
+                    Intent(context, IslandOverlayService::class.java)
+                        .setAction(ACTION_RAISE))
+            } catch (e: Exception) { }
+        }
         /** Immediate phase refresh on launcher start/stop.
          *  No-op (and no service start) unless the overlay
          *  is enabled and permitted. */

@@ -2619,19 +2619,22 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             railWindow -> railRoot = view
             shownWindow -> fullRoot = view
             else -> triggerRoot = view }
-        try { wm.addView(view, params) } catch (e: Exception) { }
-        // v112 ownership rule (Barney: capsule
-        // cannot open from pancake after the
-        // taskbar triggered once): NEVER raise the
-        // capsule by remove/re-adding its
-        // ComposeView above this window — that
-        // left it visible but touch-dead. This
-        // shown/rail window sits above the capsule
-        // while up (summon not required then);
-        // removeShownWindows() on hide removes it
-        // entirely and the untouched capsule is
-        // topmost/tappable again. See
-        // capsuleSummonAvailable.
+        var added = false
+        try { wm.addView(view, params); added = true }
+        catch (e: Exception) { }
+        // v116 layer order (Barney: capsule peeked
+        // through the taskbar, should be above it
+        // as a layer): same overlay layer, so this
+        // just-added window (trigger, shown bar or
+        // Library rail) sits above the capsule.
+        // Raise the capsule above it — fresh
+        // ComposeView recreation in its service,
+        // never the v112 same-view re-add that
+        // left the pancake touch-dead. Capsule
+        // stays tappable over the bar/Library;
+        // Library/search activities are already
+        // below overlay windows.
+        if (added) IslandOverlayService.raiseNow(this)
         if (!shownWindow) layoutWindow()
     }
 

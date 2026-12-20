@@ -800,3 +800,5 @@ to v107 (verified before delivery).
 - v114 (0.114.0/120): no new permission/endpoint/SDK/data; explicit full-display overlay/Library window sizing + local-only overlay diagnostics in Settings (window geometry, bounded, never leaves device). New strings translated (Overlay diagnostics, all 19; empty-state HU + English fallback). Direct update over v113, cert identical (verified before delivery).
 
 - v115 (0.115.0/121): no new permission/endpoint/SDK/data; icon-shape clipping and widget frame border only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v114, cert identical (verified before delivery).
+
+- v116 (0.116.0/122): no new permission/endpoint/SDK/data; capsule/taskbar overlay window layer order only (fresh-view recreation above taskbar windows). No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v115, cert identical (verified before delivery).

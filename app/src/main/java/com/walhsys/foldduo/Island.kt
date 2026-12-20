@@ -839,21 +839,36 @@ fun libraryOverlayWindowSizePx(dockPos: String,
     else -> maxWPx to
         (maxHPx - bottomBandPx).coerceAtLeast(1) }
 
-/** v112 window ownership (Barney: capsule cannot
- *  open from pancake after the taskbar triggered
- *  once): the capsule ComposeView is NEVER
- *  remove/re-added to raise it above taskbar
- *  windows — that left a visible-but-dead
- *  composition/touch target. Ownership rule: the
- *  shown taskbar / Library rail window sits above
- *  the capsule while it is up (pancake summon is
- *  not required then); the moment it hides, its
- *  window is removed and the capsule — untouched
- *  since service start — is topmost and tappable
- *  again. Pure, tested. */
+/** v116 layer order (Barney video: capsule
+ *  peeked through the taskbar; it should be
+ *  above it as a layer): capsule, taskbar and
+ *  Library rail are all TYPE_APPLICATION_OVERLAY,
+ *  so z-order is add order — taskbar windows
+ *  added later sat above the capsule. The
+ *  capsule is now raised above every taskbar
+ *  window add by recreating its window with a
+ *  FRESH ComposeView (add new, dispose+remove
+ *  old). The v112 dead raise re-added the SAME
+ *  view, whose composition had been disposed
+ *  on detach — visible but touch-dead. A fresh
+ *  view composes alive; all capsule state lives
+ *  in IslandState, so nothing resets. Library /
+ *  search are activities, already below overlay
+ *  windows. Pure, tested. */
 fun capsuleSummonAvailable(taskbarShown: Boolean,
                            libraryOpen: Boolean): Boolean =
-    !taskbarShown && !libraryOpen
+    true
+
+/** v116: raise the capsule only when a taskbar
+ *  window was actually added (that is the only
+ *  event that can put a same-layer window above
+ *  it) and the capsule overlay is enabled —
+ *  never start the capsule service for a user
+ *  who turned it off. Pure, tested. */
+fun capsuleRaiseNeeded(taskbarWindowAdded: Boolean,
+                       islandOverlay: Boolean,
+                       islandOn: Boolean): Boolean =
+    taskbarWindowAdded && islandOverlay && islandOn
 
 /** v112: capsule zone bottom (dp from screen
  *  top) the side taskbar trigger must clear:
@@ -2495,9 +2510,10 @@ object IslandState {
     }
 
     /** dir: +1 = swipe up (next card), -1 = swipe
-     *  down. v87 (Barney): scrolling only — at
-     *  either end, or with one card, swipe does
-     *  nothing (no minimise/dismiss). */
+     *  down (previous). v87: scrolling only, never
+     *  minimise/dismiss. v116 (Barney): loops —
+     *  bottom next wraps to top, top previous
+     *  wraps to bottom; one card does nothing. */
     fun swipeCard(dir: Int) {
         if (mode.value != CapsuleMode.Expanded) return
         val list = events.value
@@ -2516,9 +2532,10 @@ object IslandState {
 
     /** v105: vertical swipe inside ONE expanded
      *  bubble cycles only that bubble's group (live
-     *  top / normal bottom); at either end of the
-     *  group it does nothing, as v87 settled for the
-     *  single card list. Selection, user-held
+     *  top / normal bottom). v116 (Barney): each
+     *  bubble loops within its own group — bottom
+     *  next wraps to its top, top previous wraps
+     *  to its bottom. Selection, user-held
      *  expansion and live-interaction timing follow
      *  swipeCard exactly. */
     fun swipeCardInGroup(dir: Int, liveGroup: Boolean) {

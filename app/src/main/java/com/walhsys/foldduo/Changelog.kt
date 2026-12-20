@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 121
+const val CURRENT_VERSION_CODE = 122
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.116.0", 122,
+        "Capsule above the taskbar",
+        "\u2022 The Live Capsule is now the top layer over other apps: it sits above the taskbar and the taskbar App Library instead of peeking through them, and stays tappable there \u2014 tap or swipe the pancake to summon it without closing the taskbar first. Its position is unchanged.\n\u2022 Scrolling the expanded capsule now loops: next past the bottom card wraps to the top and previous past the top wraps to the bottom, in both bubbles.",
+        "Kapszula a tálca felett",
+        "\u2022 A Live Capsule most a legfelső réteg más alkalmazások felett: a tálca és a tálca Alkalmazáskönyvtára felett ül, ahelyett hogy átkukucskálna rajtuk, és ott is koppintható marad \u2014 koppints vagy húzd a palacsintát az előhíváshoz anélkül, hogy előbb bezárnád a tálcát. A pozíciója változatlan.\n\u2022 A kibontott kapszula görgetése most körbeér: a legalsó kártya után a következő a legfelsőre, a legfelső előtt az előző a legalsóra ugrik, mindkét buborékban."),
     ChangelogEntry("0.115.0", 121,
         "One icon mask everywhere, one widget frame",
         "\u2022 App icons are now clipped to the chosen icon shape on every surface \u2014 dock, taskbar, home pages, folders, App Library tiles, pickers and the capsule \u2014 exactly as search already did. Legacy square artwork (like Work) no longer shows square corners inside the squircle tile.\n\u2022 Every widget now shares one frame: the same corner radius and the same hairline border for native widgets, the built-in Suggested widget and the loading card, instead of Suggested carrying a border other widgets lacked.",

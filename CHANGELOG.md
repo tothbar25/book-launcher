@@ -5,6 +5,25 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.124.0 (130)
+- Performance/battery pass, no feature/default/visual
+  change. Ships release build type: non-debuggable,
+  R8 minify+optimise (dontobfuscate), shrinkResources,
+  signed pinned key (installs over v123). Was debuggable
+  debug build.
+- Capsule: shade seed coalesced 250ms, postSeeded
+  unchanged dedupe (call PI silent refresh kept),
+  brand colour cached per package, inbox prefs only
+  if changed, diagnostics consecutive-duplicate collapse.
+- Recents incremental usage-events merge (since last
+  query, 5s overlap) instead of 7-day rescan per
+  resume/summon; taskbar refreshAppsIfStale +
+  single-flight load; IME poll 400ms shown/keyboard,
+  1.2s hidden; fingerprint throttle 5min when clean
+  (callbacks instant); Discover/weather failure
+  backoff 5min (pull-refresh forces); RecentApps one
+  prefs edit; accessibility IME package cached 60s.
+
 ## 0.123.0 (129)
 - Trigger handle always vertically middle of dock
   (Barney; David: dock down, trigger way too far

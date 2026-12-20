@@ -849,7 +849,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     if (it != usageForegroundPackage)
                         usageForegroundPackage = it }
             }
-            handler.postDelayed(this, 400)
+            // v124 battery: 400ms only while the bar
+            // is shown or the keyboard is open (handle
+            // must vanish/return promptly); hidden
+            // with no keyboard, 1.2s is plenty — summon
+            // re-samples synchronously before showing.
+            handler.postDelayed(this,
+                if (shown || imeVisible) 400L else 1200L)
         }
     }
 
@@ -1007,11 +1013,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         layoutWindow()
     }
 
+    @Volatile private var loadingApps = false
     private fun loadAppsAsync() {
+        // v124: single-flight — rapid summons stacked
+        // full app-list loads on unbounded threads.
+        if (loadingApps) return
+        loadingApps = true
         thread {
             try {
                 val prefs = PrefsStore.get(this)
-                val apps = loadApps(this)
+                // v124: cached inventory (dirty-checked)
+                // instead of a full reload per summon.
+                val apps = refreshAppsIfStale(this)
                     .filter { appKey(it) !in prefs.hiddenApps }
                 // v76: mirror the launcher dock exactly —
                 // pinned (incl. folders) to dockSize,
@@ -1056,6 +1069,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     suggestedKeys = deduped.suggested.map {
                         appKey(it) }.toSet() }
             } catch (e: Exception) { }
+            finally { loadingApps = false }
         }
     }
 

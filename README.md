@@ -38,7 +38,7 @@ Boo(k) as your default home app when prompted.
 Kotlin + Jetpack Compose, minSdk 31, targetSdk 36.
 
 ```
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 ## Privacy

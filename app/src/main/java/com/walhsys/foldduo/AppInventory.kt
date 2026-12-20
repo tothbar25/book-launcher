@@ -89,9 +89,22 @@ private val inventoryLock = Any()
  * so launcher + search refreshing together coalesce into one
  * load. Call on IO.
  */
+private var lastFingerprintAtMs: Long = 0L
+
 fun refreshAppsIfStale(context: Context): List<AppEntry> {
     synchronized(inventoryLock) {
+        // v124 battery: live package callbacks mark
+        // the cache dirty instantly, so the full
+        // fingerprint (getPackageInfo per app) only
+        // needs to heal a missed callback — at most
+        // once per 5 minutes when nothing is dirty.
+        val cachedNow = AppCache.apps
+        if (cachedNow != null && !AppCache.dirty &&
+            System.currentTimeMillis() -
+                lastFingerprintAtMs < 5 * 60_000L)
+            return cachedNow
         val fp = inventoryFingerprint(context)
+        lastFingerprintAtMs = System.currentTimeMillis()
         val cached = AppCache.apps
         if (!inventoryNeedsReload(cached != null, AppCache.dirty,
                 AppCache.fingerprint, fp))

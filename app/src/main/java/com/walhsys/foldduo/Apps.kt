@@ -329,19 +329,22 @@ object RecentApps {
         // v12 habit counts for smart dock fill: total launches from Fold
         // Duo + launches by hour of day (same-time-of-day boost). Local only.
         val sp = context.getSharedPreferences("foldduo", Context.MODE_PRIVATE)
-        fun bump(key: String, mapKey: String) {
+        fun bumped(key: String, mapKey: String): String {
             val map = (sp.getString(key, "") ?: "").split(";").mapNotNull { part ->
                 val i = part.lastIndexOf('=')
                 if (i <= 0) null else part.substring(0, i) to (part.substring(i + 1).toIntOrNull() ?: 0)
             }.toMap().toMutableMap()
             map[mapKey] = (map[mapKey] ?: 0) + 1
-            sp.edit().putString(key, map.entries.sortedByDescending { it.value }.take(80)
-                .joinToString(";") { "${it.key}=${it.value}" }).apply()
+            return map.entries.sortedByDescending { it.value }.take(80)
+                .joinToString(";") { "${it.key}=${it.value}" }
         }
-        bump("launchCounts", pkg)
-        bump("launchHours", pkg + "@" + java.util.Calendar.getInstance()
-            .get(java.util.Calendar.HOUR_OF_DAY))
-        sp.edit().putString("recentPackages", updated.joinToString(","))
+        // v124: one prefs edit per launch, not three.
+        sp.edit()
+            .putString("launchCounts", bumped("launchCounts", pkg))
+            .putString("launchHours", bumped("launchHours",
+                pkg + "@" + java.util.Calendar.getInstance()
+                    .get(java.util.Calendar.HOUR_OF_DAY)))
+            .putString("recentPackages", updated.joinToString(","))
             .putString("recentPackageTimes",
                 localTimes.entries.joinToString(";") {
                     "${it.key}=${it.value}" }).apply()
@@ -399,8 +402,20 @@ fun usageStatsRecentTimed(context: Context,
         val usm = context.getSystemService(UsageStatsManager::class.java)
             ?: return emptyList()
         val end = System.currentTimeMillis()
-        val begin = end - 7L * 24 * 60 * 60 * 1000
-        val seen = mutableMapOf<String, Long>()
+        // v124 battery: with a cache present, only
+        // scan events since the last query (5s
+        // overlap) and merge — a forced refresh on
+        // every resume/summon no longer re-scans
+        // 7 days of events + daily stats. The stats
+        // fill is already in the cached result.
+        val incremental = UsageCache.recents.isNotEmpty() &&
+            UsageCache.recentsAt > 0L
+        val begin = if (incremental)
+            UsageCache.recentsAt - 5_000L
+            else end - 7L * 24 * 60 * 60 * 1000
+        val seen = if (incremental)
+            UsageCache.recents.toMap().toMutableMap()
+            else mutableMapOf<String, Long>()
         fun note(pkg: String?, at: Long) {
             if (pkg == null || pkg == context.packageName || at <= 0) return
             if (at > (seen[pkg] ?: 0L)) seen[pkg] = at
@@ -414,8 +429,9 @@ fun usageStatsRecentTimed(context: Context,
                 note(event.packageName, event.timeStamp)
         }
         // Stats fill only: an event timestamp always
-        // wins for packages that have one.
-        try {
+        // wins for packages that have one. Skipped on
+        // incremental refresh (already merged in).
+        if (!incremental) try {
             for (st in usm.queryUsageStats(
                 UsageStatsManager.INTERVAL_DAILY, begin, end)) {
                 if (st.packageName !in seen)

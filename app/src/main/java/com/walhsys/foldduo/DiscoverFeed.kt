@@ -431,6 +431,9 @@ private object FeedCache {
     var key: String = ""
     var items: List<NewsItem> = emptyList()
     var fetchedAt: Long = 0L
+    // v124 battery: failed/empty fetch backoff.
+    var failedAt: Long = 0L
+    var failedKey: String = ""
 }
 
 private fun parseDateMs(raw: String): Long {
@@ -890,6 +893,15 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
         if (refreshKey > 0) refreshing = true
         val fresh = FeedCache.key == cacheKey &&
             System.currentTimeMillis() - FeedCache.fetchedAt < 30 * 60_000 // v61 battery: was 10 min; pull-to-refresh still forces
+        // v124: don't refetch a failing feed on every
+        // page revisit; pull-to-refresh still forces.
+        if (refreshKey == 0 && FeedCache.failedKey == cacheKey &&
+            System.currentTimeMillis() - FeedCache.failedAt < 5 * 60_000 &&
+            items.isEmpty()) {
+            loading = false; refreshing = false
+            error = tr("No stories returned — check your connection or chosen sources in settings.")
+            return@LaunchedEffect
+        }
         if (refreshKey == 0 && fresh && FeedCache.items.isNotEmpty()) {
             items = FeedCache.items; loading = false; refreshing = false
             return@LaunchedEffect
@@ -909,8 +921,12 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
             if (fetched.isNotEmpty()) {
                 items = fetched; FeedCache.key = cacheKey; FeedCache.items = fetched
                 FeedCache.fetchedAt = System.currentTimeMillis(); error = null
-            } else if (items.isEmpty()) error =
+            } else if (items.isEmpty()) {
+                FeedCache.failedAt = System.currentTimeMillis()
+                FeedCache.failedKey = cacheKey
+                error =
                 tr("No stories returned — check your connection or chosen sources in settings.")
+            }
         } catch (e: Exception) {
             if (items.isEmpty()) error =
                 tr("Couldn't load the feed") +

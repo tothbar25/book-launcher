@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 129; versionName = "0.123.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 130; versionName = "0.124.0" }
     // v54: debug signing key persisted in the project. The
     // environment-generated ~/.android/debug.keystore rotated
     // between build sessions (v49->v50 and v53->v54 certs differ),
@@ -26,7 +26,21 @@ android {
             }
         }
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    // v124 performance: ship the release build type
+    // (non-debuggable, R8 shrink/optimise, resource
+    // shrink) signed with the same pinned key, so it
+    // still installs over v123. Fresh clones without
+    // the pinned keystore get an unsigned release
+    // (assembleDebug still works as before).
+    buildTypes { release {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile(
+            "proguard-android-optimize.txt"),
+            "proguard-rules.pro")
+        if (file("../signing/debug.keystore").exists())
+            signingConfig = signingConfigs.getByName("debug")
+    } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }

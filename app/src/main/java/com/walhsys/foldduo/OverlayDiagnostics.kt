@@ -29,6 +29,15 @@ object OverlayDiagnostics {
         synchronized(lock) {
             if (lines.isEmpty()) lines.addAll(
                 readPersisted(context))
+            // v124 battery: calibration retries logged
+            // the same line every 40ms, each persisting
+            // the whole ring. Collapse consecutive
+            // duplicates (ignoring the timestamp).
+            val last = lines.lastOrNull()
+            if (last != null &&
+                last.substringAfter(' ') ==
+                    line.substringAfter(' '))
+                return
             lines.addLast(line)
             while (lines.size > MAX) lines.removeFirst()
             try {

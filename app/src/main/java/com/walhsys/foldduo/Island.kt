@@ -2118,6 +2118,29 @@ object IslandState {
         if (event.key in dismissedKeys) return
         val existing = events.value.indexOfFirst {
             it.key == event.key }
+        // v124 battery: shade re-seeds replace + notify
+        // per item even when nothing displayable
+        // changed (media/progress repost = N overlay
+        // refreshes). Same dedupe as post(), incl. the
+        // silent call PendingIntent refresh.
+        if (existing >= 0) {
+            val old = events.value[existing]
+            if (old.title == event.title &&
+                old.text == event.text &&
+                old.isPlaying == event.isPlaying &&
+                old.callRinging == event.callRinging &&
+                old.durationMs == event.durationMs &&
+                old.ongoing == event.ongoing &&
+                old.actions == event.actions) {
+                if (event.isCall) {
+                    events.value = events.value
+                        .toMutableList()
+                        .also { it[existing] = event }
+                    syncCurrent()
+                }
+                return
+            }
+        }
         events.value = if (existing >= 0)
             events.value.toMutableList()
                 .also { it[existing] = event }
@@ -2770,6 +2793,8 @@ class IslandNotificationService : NotificationListenerService() {
         mutableMapOf<String, Pair<String, ImageBitmap?>>()
     // v76: live MediaSession callbacks by notification
     // key, so play/pause state updates without a repost.
+    private val brandColourCache =
+        mutableMapOf<String, Int>()
     private val mediaCallbacks = mutableMapOf<String,
         Pair<MediaController, MediaController.Callback>>()
     override fun onListenerConnected() {
@@ -2789,6 +2814,17 @@ class IslandNotificationService : NotificationListenerService() {
     /** v76 (Barney): capsule contains ALL current
      *  shade notifications except silent ones. Seed on
      *  connect and reconcile after post/remove. */
+    // v124 battery: post/remove/ranking/media events
+    // each re-parsed the WHOLE shade. Coalesce to one
+    // seed per 250ms (latest state wins, removal
+    // itself stays immediate in removeByKey).
+    private val seedHandler =
+        Handler(Looper.getMainLooper())
+    private val seedRunnable = Runnable { seedFromShade() }
+    private fun scheduleSeedFromShade() {
+        seedHandler.removeCallbacks(seedRunnable)
+        seedHandler.postDelayed(seedRunnable, 250L)
+    }
     private fun seedFromShade() {
         try {
             (activeNotifications ?: emptyArray()).forEach {
@@ -2808,7 +2844,7 @@ class IslandNotificationService : NotificationListenerService() {
         // v103: importance/group changes can make a
         // shade entry capsule-visible (or not) without
         // a repost — reconcile from the shade.
-        seedFromShade()
+        scheduleSeedFromShade()
     }
 
     /** Recompute dot counts from ACTIVE notifications only — i.e.
@@ -2890,7 +2926,7 @@ class IslandNotificationService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         // v32: one malformed notification must never crash-loop
         // the home app on every listener rebind.
-        try { onNotificationPostedInner(sbn); seedFromShade() }
+        try { onNotificationPostedInner(sbn); scheduleSeedFromShade() }
         catch (e: Throwable) { Log.w("Boo(k)", "notification parse failed", e) }
     }
     private fun onNotificationPostedInner(
@@ -3079,7 +3115,7 @@ class IslandNotificationService : NotificationListenerService() {
                                 PlaybackState.STATE_BUFFERING,
                             state.position,
                             state.playbackSpeed))
-                            seedFromShade()
+                            scheduleSeedFromShade()
                     }
                     override fun onSessionDestroyed() {
                         mediaCallbacks.remove(key)
@@ -3092,9 +3128,11 @@ class IslandNotificationService : NotificationListenerService() {
             }
         }
         // v76: coloured media button mimics app colour.
+        // v124: icon-render + pixel scan cached per
+        // package (was per seed parse).
         val brandColour = if (!isMedia) 0
             else if (isBrandColour(n.color)) n.color
-            else try {
+            else brandColourCache[sbn.packageName] ?: try {
                 val bmp = shapedIconBitmap(
                     packageManager.getApplicationIcon(
                         sbn.packageName), 48, shape)
@@ -3105,6 +3143,7 @@ class IslandNotificationService : NotificationListenerService() {
                     brandColourFromPixels(px)
                 }
             } catch (e: Exception) { 0 }
+                .also { brandColourCache[sbn.packageName] = it }
         val islandEvent = IslandEvent(
             sbn.id, label, mediaTitle, mediaText, sbn.packageName,
             n.contentIntent, sbn.isOngoing, icon, sbn.key ?: "",
@@ -3170,7 +3209,7 @@ class IslandNotificationService : NotificationListenerService() {
                 catch (e: Exception) { } }
             IslandState.removeByKey(sbn.key, sbn.id, sbn.packageName)
             refreshBadgeCounts(excludeKey = sbn.key)
-            seedFromShade()
+            scheduleSeedFromShade()
         }
     }
 
@@ -3212,8 +3251,11 @@ class IslandNotificationService : NotificationListenerService() {
             if (topics.isEmpty()) return
             val inbox = (sp.getStringSet("outsideInterestInbox", emptySet())
                 ?: emptySet()).toMutableSet()
+            val before = inbox.size
             topics.forEach { inbox += "$it|Notifications · $label" }
-            sp.edit().putStringSet("outsideInterestInbox", inbox).apply()
+            // v124: no prefs write when nothing learned.
+            if (inbox.size != before)
+                sp.edit().putStringSet("outsideInterestInbox", inbox).apply()
         } catch (e: Exception) { }
     }
 }

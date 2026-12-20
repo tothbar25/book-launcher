@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 class GestureAccessibilityService : AccessibilityService() {
+    private var imePackage: String? = null
+    private var imeCheckedAtMs: Long = 0L
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // v123: foreground package only (window-state
         // events were already subscribed for gestures;
@@ -23,11 +25,18 @@ class GestureAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "android" ||
             pkg == "com.android.systemui") return
-        val ime = try {
-            Settings.Secure.getString(contentResolver,
-                Settings.Secure.DEFAULT_INPUT_METHOD)
-                ?.substringBefore('/') } catch (e: Exception) {
-            null }
+        // v124: DEFAULT_INPUT_METHOD was read from
+        // Settings on every window-state event.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - imeCheckedAtMs > 60_000L) {
+            imeCheckedAtMs = nowMs
+            imePackage = try {
+                Settings.Secure.getString(contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD)
+                    ?.substringBefore('/') }
+            catch (e: Exception) { null }
+        }
+        val ime = imePackage
         if (pkg == ime) return
         if (foregroundPackage != pkg)
             foregroundPackage = pkg

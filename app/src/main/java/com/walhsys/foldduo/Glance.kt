@@ -71,6 +71,7 @@ data class WeatherInfo(val glyph: String, val tempC: Long,
 private object WeatherCache {
     var info: WeatherInfo? = null
     var fetchedAt: Long = 0L
+    var failedAt: Long = 0L
     // v61 battery: one fetch at a time — several
     // ClockExtras (book pages) could fetch concurrently.
     @Volatile var fetching: Boolean = false
@@ -84,6 +85,9 @@ private suspend fun fetchWeather(context: Context): WeatherInfo? {
         System.currentTimeMillis() - WeatherCache.fetchedAt < 30 * 60_000)
         return WeatherCache.info
     if (WeatherCache.fetching) return WeatherCache.info
+    // v124: failure backoff (was retry on every compose).
+    if (System.currentTimeMillis() - WeatherCache.failedAt < 5 * 60_000)
+        return WeatherCache.info
     WeatherCache.fetching = true
     try {
     return withContext(Dispatchers.IO) {
@@ -112,7 +116,9 @@ private suspend fun fetchWeather(context: Context): WeatherInfo? {
             val info = WeatherInfo(glyph, Math.round(temp), label)
             WeatherCache.info = info; WeatherCache.fetchedAt = System.currentTimeMillis()
             info
-        } catch (e: Exception) { null }
+        } catch (e: Exception) {
+            WeatherCache.failedAt = System.currentTimeMillis()
+            null }
     }
     } finally { WeatherCache.fetching = false }
 }

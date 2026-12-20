@@ -5,6 +5,21 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.110.0 (116)
+- Expanded capsule anchor locked: overlay window
+  FLAG_LAYOUT_NO_LIMITS so negative-Y compensation
+  lands (was clamped one status bar / 110px lower
+  over apps than home); guarded frame-offset
+  measurement (no clamped runaway), minimised/
+  pancake same measured anchor, minimise shrink
+  now compensates too.
+- Pancake summon rework: one gesture owner
+  (tap/inward swipe/long-press), root window
+  touch fallback, exclusion rect on layout.
+- Bottom taskbar Library: sheet excludes band +
+  8dp home frame gap, search pill frame no longer
+  touches Library frame.
+
 ## 0.109.0 (115)
 - Capsule numbers: inner row vertical padding
   removed so timer/count share +N height

@@ -27,8 +27,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -514,9 +517,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     val py = (root?.layoutParams
                                         as? WindowManager
                                             .LayoutParams)?.y ?: 0
-                                    val off = loc[1] - py
-                                    if (off != frameOffsetPx &&
-                                            off in -200..600)
+                                    val off =
+                                        capsuleFrameOffsetAccepted(
+                                            loc[1], py,
+                                            frameOffsetPx)
+                                    if (off != frameOffsetPx)
                                         frameOffsetPx = off },
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
@@ -625,7 +630,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                             // window-Y
                                                             // anchor.
                                                             params.y =
-                                                                capsuleWindowYPx(prefs)
+                                                                capsuleOverlayWindowYPx(
+                                                                    false,
+                                                                    capsuleWindowYPx(prefs),
+                                                                    frameOffsetPx)
                                                             windowFullScreen =
                                                                 false
                                                             if (prefs.colourScheme.startsWith("glass") &&
@@ -650,6 +658,66 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 }
             }
         }
+        // v110: root touch fallback while pancaked —
+        // if Compose hit-testing misses the sliver
+        // (graphicsLayer/clip), the window itself
+        // still summons on tap/inward swipe.
+        var pancakeDownX = 0f; var pancakeDownY = 0f
+        var pancakeDownAt = 0L; var pancakeFired = false
+        view.setOnTouchListener { _, ev ->
+            if (overlayPhase != 2) false else {
+                val d = resources.displayMetrics.density
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        pancakeDownX = ev.rawX
+                        pancakeDownY = ev.rawY
+                        pancakeDownAt = ev.eventTime
+                        pancakeFired = false; true }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val act = pancakeGestureAction(
+                            (ev.rawX - pancakeDownX) / d,
+                            (ev.rawY - pancakeDownY) / d,
+                            ev.eventTime - pancakeDownAt,
+                            islandLeft(PrefsStore.get(this)),
+                            released = false)
+                        if (!pancakeFired &&
+                            act == PancakeGesture.Summon) {
+                            pancakeFired = true
+                            leaveLauncherAtMs = 0L
+                            setPhase(1)
+                            IslandState.summonOverlay() }
+                        true }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val act = pancakeGestureAction(
+                            (ev.rawX - pancakeDownX) / d,
+                            (ev.rawY - pancakeDownY) / d,
+                            ev.eventTime - pancakeDownAt,
+                            islandLeft(PrefsStore.get(this)),
+                            released = true)
+                        if (!pancakeFired) when (act) {
+                            PancakeGesture.Summon -> {
+                                leaveLauncherAtMs = 0L
+                                setPhase(1)
+                                IslandState.summonOverlay() }
+                            PancakeGesture.Dismiss ->
+                                IslandState.selectedEvent()
+                                    ?.let { IslandState.dismiss(it) }
+                            PancakeGesture.None -> { } }
+                        true }
+                    else -> true } } }
+        // v110: exclusion rect on every layout with
+        // real size (post could run at 0/old size and
+        // leave an empty rect — system back gesture
+        // then pilfered every pancake tap/swipe).
+        view.addOnLayoutChangeListener { v, _, _, _, _,
+                _, _, _, _ ->
+            if (v.width > 0 && v.height > 0) try {
+                v.systemGestureExclusionRects =
+                    if (overlayPhase != 0) listOf(
+                        android.graphics.Rect(0, 0,
+                            v.width, v.height))
+                    else emptyList()
+            } catch (e: Exception) { } }
         root = view
         // v61: minimised window 132dp wide (was 92) so a
         // wider-than-rail multi-capsule shifted inward
@@ -671,6 +739,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 // exactly over the page-edit Done button,
                 // eating its taps.
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                // v110: without NO_LIMITS Android clamps
+                // the frame to the status-bar inset and
+                // the negative-Y anchor compensation
+                // (capsuleOverlayWindowYPx) never lands
+                // — expanded bubbles sat exactly one
+                // status bar lower over apps than home.
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
             // v55 Frosted Glass: blur behind the capsule window.
@@ -788,7 +863,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v109 root cause: pancake flush in back-gesture
         // inset with no exclusion — system pilfered
         // tap/swipe. Mirror taskbar trigger.
-        view.post { try { view.systemGestureExclusionRects =
+        view.post {
+            // v110: measure frame offset even while
+            // hidden/minimised (composition may not
+            // run), guarded against clamped negative Y.
+            try {
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                val off = capsuleFrameOffsetAccepted(
+                    loc[1], params.y, frameOffsetPx)
+                if (off != frameOffsetPx) {
+                    frameOffsetPx = off; refresh() }
+            } catch (e: Exception) { }
+            try { view.systemGestureExclusionRects =
             if (phase != 0) listOf(android.graphics.Rect(
                 0, 0, view.width, view.height))
             else emptyList() } catch (e: Exception) { } }
@@ -1091,32 +1178,52 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
     val theme = LocalDuoTheme.current
     val event = IslandState.selectedEvent()
+    val density = androidx.compose.ui.platform
+        .LocalDensity.current.density
     Box(Modifier.width(36.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
             .semantics { contentDescription =
                 tr("Live Capsule minimised on the screen edge. Tap to show it.") }
-            .combinedClickable(onClick = onSummon,
-                onLongClick = {
-                    event?.let { IslandState.dismiss(it) } })
-            // v108 (Barney): swipe inward from the
-            // pancake also extends it, not tap only.
+            // v110: ONE gesture owner (tap + inward
+            // swipe + long-press). combinedClickable
+            // plus a separate drag detector competed
+            // and the pancake would not summon in
+            // overlay at all (Barney video v109).
             .pointerInput(islandLeft) {
-                var inward = 0f
-                var fired = false
-                detectHorizontalDragGestures(
-                    onDragStart = { inward = 0f; fired = false },
-                    onHorizontalDrag = { change, drag ->
-                        inward += if (islandLeft) drag
-                            else -drag
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    var dx = 0f; var dy = 0f
+                    var fired = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val change = ev.changes
+                            .firstOrNull { it.id == down.id }
+                            ?: break
+                        val delta = change.positionChange()
+                        dx += delta.x; dy += delta.y
+                        val act = pancakeGestureAction(
+                            dx / density, dy / density,
+                            change.uptimeMillis -
+                                down.uptimeMillis,
+                            islandLeft,
+                            released = change.changedToUp())
                         if (!fired &&
-                            inward > 12.dp.toPx()) {
-                            fired = true
-                            change.consume()
-                            onSummon() } })
+                            act == PancakeGesture.Summon) {
+                            fired = true; onSummon() }
+                        if (change.changedToUp()) {
+                            if (!fired &&
+                                act == PancakeGesture.Dismiss)
+                                event?.let {
+                                    IslandState.dismiss(it) }
+                            break }
+                        if (!change.pressed) break
+                        change.consume()
+                    }
+                }
             },
         contentAlignment = if (islandLeft) Alignment.CenterStart
                            else Alignment.CenterEnd) {

@@ -898,9 +898,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             shownRailOnly = railOnly
         val bandDp = taskbarBottomBandDp(
             bottomFramePadDp(prefs))
-        // Library window excludes exactly this.
-        if (LibraryOverlayState.bottomBandDp != bandDp)
-            LibraryOverlayState.bottomBandDp = bandDp
+        // Library window excludes band + 8dp frame
+        // gap (v110: pill frame touched sheet frame).
+        val exclusionDp = libraryBottomExclusionDp(bandDp)
+        if (LibraryOverlayState.bottomBandDp != exclusionDp)
+            LibraryOverlayState.bottomBandDp = exclusionDp
         if (railOnly) {
             val key = "$dockPos/$bandDp"
             if (railRoot == null ||

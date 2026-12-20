@@ -96,7 +96,21 @@ object LibraryOverlayState {
  *  band + bottom frame pad — see
  *  taskbarBottomBandDp; the fixed 118dp value
  *  squashed the bottom taskbar). */
-const val LIBRARY_BOTTOM_BAND_DP = 118
+const val LIBRARY_BOTTOM_BAND_DP = 126
+
+/** v110 (Barney outer bottom-dock screenshot:
+ *  search pill frame touching the Library sheet
+ *  frame): the Library window excluded exactly
+ *  the 110dp band + pad, and the 104dp pill at
+ *  bottom 6dp tops out exactly at the band top —
+ *  zero gap to the sheet hairline. Home Library
+ *  reserves 118dp (110 band + 8 gap). Exclude
+ *  band + the same 8dp gap; dock/pill pixels
+ *  unchanged (rail window geometry untouched).
+ *  Pure, tested. */
+const val LIBRARY_FRAME_GAP_DP = 8
+fun libraryBottomExclusionDp(bandDp: Int): Int =
+    bandDp + LIBRARY_FRAME_GAP_DP
 
 /** v105 (Barney video over My Files: Library
  *  ghosted over the app, barely visible): backdrop

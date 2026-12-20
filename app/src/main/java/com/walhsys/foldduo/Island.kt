@@ -699,6 +699,49 @@ fun capsuleOverlayWindowYPx(expanded: Boolean,
     if (expanded) -frameOffsetPx
     else anchorPx - frameOffsetPx
 
+/** v110 (Barney outer screenshots 15:19, expanded
+ *  bubbles over Downloads exactly 110px — one
+ *  status bar at density ~3 — lower than home,
+ *  again): v106 compensated with a NEGATIVE
+ *  window Y, but the overlay window lacked
+ *  FLAG_LAYOUT_NO_LIMITS, so Android clamped the
+ *  frame to the status-bar inset and the
+ *  compensation never landed. The flag is now set
+ *  (IslandOverlay), so negative Y is honoured and
+ *  the one measured anchor lands on the home
+ *  pixels in every state. Measurement guard:
+ *  only accept a frame-offset reading taken at a
+ *  non-negative params Y — at negative Y a clamped
+ *  frame would read locY-paramsY inflated by the
+ *  clamp and run away on every refresh. Pure. */
+/** v110 pancake gesture, ONE owner: tap or inward
+ *  swipe summons, long-press dismisses. Pure. */
+enum class PancakeGesture { None, Summon, Dismiss }
+fun pancakeGestureAction(dxDp: Float, dyDp: Float,
+                         durationMs: Long,
+                         islandLeft: Boolean,
+                         released: Boolean): PancakeGesture {
+    val inward = if (islandLeft) dxDp else -dxDp
+    if (inward > 12f) return PancakeGesture.Summon
+    if (!released) return PancakeGesture.None
+    if (durationMs >= 500L &&
+        kotlin.math.abs(dxDp) < 12f &&
+        kotlin.math.abs(dyDp) < 12f)
+        return PancakeGesture.Dismiss
+    if (kotlin.math.abs(dxDp) < 16f &&
+        kotlin.math.abs(dyDp) < 16f)
+        return PancakeGesture.Summon
+    return PancakeGesture.None
+}
+
+fun capsuleFrameOffsetAccepted(locYPx: Int,
+                               paramsYPx: Int,
+                               currentPx: Int): Int {
+    if (paramsYPx < 0) return currentPx
+    val off = locYPx - paramsYPx
+    return if (off in -200..600) off else currentPx
+}
+
 /** v106: is this media notification action the
  *  player's own close/stop route (the shade
  *  media-controls X, which ends PiP)? Pure. */

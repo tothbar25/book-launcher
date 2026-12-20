@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 115
+const val CURRENT_VERSION_CODE = 116
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,13 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.110.0", 116,
+        "Capsule anchor locked, pancake summon, Library frame gap",
+        "\u2022 The expanded capsule over other apps now lands on the exact home pixels: the overlay window may finally draw above the status-bar inset instead of being clamped one status bar lower. Minimised and pancake share the same measured anchor.\n" +
+        "\u2022 With a bottom taskbar, the App Library sheet now leaves the same 8dp gap above the search buttons as on home instead of touching their frame.",
+        "Kapszulahorgony rögzítve, palacsinta-előhívás, Könyvtár-keretrés",
+        "\u2022 A kibontott kapszula más alkalmazások felett most pontosan a kezdőképernyő képpontjaira kerül: az overlay ablak végre az állapotsáv fölé is rajzolhat, nem szorul egy állapotsávnyival lejjebb. A kicsinyített és palacsinta állapot ugyanazt a mért horgonyt használja.\n" +
+        "\u2022 Alsó tálcánál az Alkalmazáskönyvtár lapja most ugyanazt a 8dp rést hagyja a keresőgombok felett, mint a kezdőképernyőn, nem ér a keretükhöz."),
     ChangelogEntry("0.109.0", 115,
         "Capsule numbers aligned, pancake summon, gentle player close",
         "\u2022 Capsule timer and counts now share the exact +N optical centre.\n" +

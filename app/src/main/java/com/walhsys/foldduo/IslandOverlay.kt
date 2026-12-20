@@ -785,6 +785,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 WindowManager.LayoutParams.MATCH_PARENT)
             windowFullScreen = false
         view.visibility = View.VISIBLE
+        // v109 root cause: pancake flush in back-gesture
+        // inset with no exclusion — system pilfered
+        // tap/swipe. Mirror taskbar trigger.
+        view.post { try { view.systemGestureExclusionRects =
+            if (phase != 0) listOf(android.graphics.Rect(
+                0, 0, view.width, view.height))
+            else emptyList() } catch (e: Exception) { } }
         scheduleRetract()
     }
 
@@ -959,6 +966,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
         try {
             wm.removeView(view)
             wm.addView(view, params)
+            view.post { try {
+                view.systemGestureExclusionRects =
+                    if (overlayPhase != 0) listOf(
+                        android.graphics.Rect(0, 0,
+                            view.width, view.height))
+                    else emptyList()
+            } catch (e: Exception) { } }
         } catch (e: Exception) { }
     }
 
@@ -1092,12 +1106,15 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
             // pancake also extends it, not tap only.
             .pointerInput(islandLeft) {
                 var inward = 0f
+                var fired = false
                 detectHorizontalDragGestures(
-                    onDragStart = { inward = 0f },
+                    onDragStart = { inward = 0f; fired = false },
                     onHorizontalDrag = { change, drag ->
                         inward += if (islandLeft) drag
                             else -drag
-                        if (inward > 12.dp.toPx()) {
+                        if (!fired &&
+                            inward > 12.dp.toPx()) {
+                            fired = true
                             change.consume()
                             onSummon() } })
             },

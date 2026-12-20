@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -202,9 +203,16 @@ class MediaControls(
     // the route that actually ends YouTube PiP.
     val closeIntent: PendingIntent? = null
 ) {
-    private fun send(pi: PendingIntent?): Boolean = try {
-        if (pi == null) false else { pi.send(); true }
-    } catch (e: Exception) { false }
+    private fun send(pi: PendingIntent?): Boolean =
+        // v107: BAL opt-in send (plain pi.send() is
+        // silently swallowed by One UI for some
+        // routes, as Hang up was in v68).
+        if (appContext != null)
+            sendCapsulePendingIntent(appContext, pi)
+        else try {
+            if (pi == null) false
+            else { pi.send(); true }
+        } catch (e: Exception) { false }
     fun previous() { try { controller?.transportControls?.skipToPrevious()
         ?: send(prevIntent) } catch (e: Exception) { send(prevIntent) } }
     fun next() { try { controller?.transportControls?.skipToNext()
@@ -219,28 +227,36 @@ class MediaControls(
      *  kept solely for sessions with no controller at
      *  all (no stop route exists there), and only while
      *  playing so it can never start playback. */
-    fun stop(playing: Boolean) {
-        // v103/v106 (Barney: X still left a paused
-        // YouTube PiP): session stop alone just
-        // pauses PiP. Every legitimate close route
-        // fires, then repeats while the session
-        // lives: transport stop, the player's own
-        // close/stop notification action, its
-        // deleteIntent, a MEDIA_STOP dispatch
-        // targeted at the session AND via
-        // AudioManager, and any close/stop custom
-        // session action. Pause floor only if
-        // still playing. Honest limit: Android
-        // has no API to close another app's PiP
-        // directly; if the player ignores its own
-        // close routes too, a paused PiP remains
-        // until its own X. No process kill, no
-        // accessibility hack.
+    fun stop(playing: Boolean,
+             cancelShade: () -> Unit = {}) {
+        // v107 (Barney: YouTube PiP still not
+        // closed): v106's routes had three holes.
+        // (1) YouTube likely posts NO close/stop
+        // notification action (shade media X is
+        // SystemUI's own dismiss of a clearable
+        // notification), so closeIntent is null.
+        // (2) cancelNotification fired once,
+        // synchronously, while still playing/
+        // ongoing — refused or reposted; never
+        // repeated once paused/clearable.
+        // (3) Repeat gate skipped STATE_STOPPED,
+        // the exact state it waited for.
+        // Now each round: close/delete intents,
+        // shade cancel (listener; NMS sends
+        // deleteIntent itself on success — the
+        // shade-X equivalent), MEDIA_STOP routes,
+        // custom actions, transport stop LAST,
+        // pause floor if still playing. Rounds at
+        // 0/700/1800/3500ms, no state gate.
+        // Honest limit: no Android API closes
+        // another app's PiP window directly; if
+        // the player keeps a paused PiP after
+        // this, only its own X closes it.
+        var destroyed = false
         fun fireCloseRoutes() {
-            try { controller?.transportControls?.stop() }
-            catch (e: Exception) { }
             send(closeIntent)
             send(deleteIntent)
+            try { cancelShade() } catch (e: Exception) { }
             try {
                 controller?.dispatchMediaButtonEvent(
                     android.view.KeyEvent(
@@ -269,47 +285,37 @@ class MediaControls(
             } catch (e: Exception) { }
             try {
                 controller?.playbackState?.customActions
-                    ?.filter { mediaCloseActionTitle(
-                        it.name?.toString() ?: "") }
+                    ?.filter { mediaCloseCustomAction(
+                        it.action, it.name?.toString()) }
                     ?.forEach {
                         try { controller
                             ?.transportControls
                             ?.sendCustomAction(it, null) }
                         catch (e: Exception) { } }
             } catch (e: Exception) { }
+            try { controller?.transportControls?.stop() }
+            catch (e: Exception) { }
+            try {
+                val state = controller?.playbackState?.state
+                if (state ==
+                        android.media.session
+                            .PlaybackState.STATE_PLAYING ||
+                    state ==
+                        android.media.session
+                            .PlaybackState.STATE_BUFFERING)
+                    controller?.transportControls?.pause()
+            } catch (e: Exception) { }
         }
         if (controller == null && playing)
             send(playPauseIntent)
         fireCloseRoutes()
-        val c = controller ?: return
         val handler = android.os.Handler(
             android.os.Looper.getMainLooper())
-        // Repeat close routes: YouTube PiP often
-        // only honours the close action once the
-        // session has settled into paused/stopped.
-        for (delay in listOf(700L, 1800L))
+        for (delay in listOf(700L, 1800L, 3500L))
             handler.postDelayed({
-                try {
-                    val state = c.playbackState?.state
-                    if (state !=
-                            android.media.session
-                                .PlaybackState.STATE_NONE &&
-                        state !=
-                            android.media.session
-                                .PlaybackState
-                                .STATE_STOPPED) {
-                        fireCloseRoutes()
-                        if (state ==
-                                android.media.session
-                                    .PlaybackState
-                                    .STATE_PLAYING ||
-                            state ==
-                                android.media.session
-                                    .PlaybackState
-                                    .STATE_BUFFERING)
-                            c.transportControls.pause()
-                    }
-                } catch (e: Exception) { }
+                if (mediaCloseRepeatFires(destroyed))
+                    try { fireCloseRoutes() }
+                    catch (e: Exception) { }
             }, delay)
     }
     fun playPause(playing: Boolean) {
@@ -699,6 +705,28 @@ fun mediaCloseActionTitle(title: String): Boolean {
         "exit", "bezár", "leállít", "kilép")
         .any { it in t }
 }
+
+/** v107: semantic action first (SEMANTIC_ACTION_STOP
+ *  = 15; blank/icon-only/localised titles), title
+ *  fallback. Pure. */
+fun mediaCloseAction(title: String,
+                     semanticAction: Int): Boolean =
+    semanticAction == 15 ||
+        mediaCloseActionTitle(title)
+
+/** v107: custom session action match on stable ID
+ *  as well as display name. Pure. */
+fun mediaCloseCustomAction(id: String?,
+                           name: String?): Boolean =
+    mediaCloseActionTitle(id ?: "") ||
+        mediaCloseActionTitle(name ?: "")
+
+/** v107: repeat close rounds always fire (the
+ *  paused/stopped state is exactly when the shade
+ *  cancel becomes honourable); only a destroyed
+ *  session stops them. Pure. */
+fun mediaCloseRepeatFires(sessionDestroyed: Boolean):
+        Boolean = !sessionDestroyed
 
 /** v97 (Barney screenshots 20 Dec 00:49, outer
  *  screen: expanded capsule over My Files still sat
@@ -1342,12 +1370,20 @@ fun capsuleExpandedGeometry(dockPosition: String,
         CapsuleExpandedGeometry =
     if (dockPosition == "left" ||
             dockPosition == "right") {
+        // v107 (Barney: expanded capsule sat in the
+        // middle horizontally): v105 held the card a
+        // full 92dp rail off the edge; at ~470dp
+        // effective width that spans most of the
+        // screen. Right edge now aligns with the
+        // minimised capsule's edge inset (19dp);
+        // dock taps are already blocked by the
+        // tap-outside catcher while expanded.
         val maxW = minOf(340f, screenWidthDp -
-            CAPSULE_RAIL_WIDTH_DP -
-            CAPSULE_EXPANDED_EDGE_INSET_DP)
+            2 * CAPSULE_EXPANDED_EDGE_INSET_DP)
             .coerceAtLeast(160f)
         CapsuleExpandedGeometry(
-            dockSideMarginDp = CAPSULE_RAIL_WIDTH_DP,
+            dockSideMarginDp =
+                CAPSULE_EXPANDED_EDGE_INSET_DP,
             minWidthDp = minOf(220f, maxW),
             maxWidthDp = maxW,
             bottomReserveDp = 8f)
@@ -1367,7 +1403,7 @@ fun capsuleExpandedGeometry(dockPosition: String,
  *  The old 380dp cap would squeeze the dock-clear
  *  card; LauncherCapsule's expanded widthIn and
  *  CapsulePancakeTransition both use this. */
-const val CAPSULE_EXPANDED_CONTAINER_WIDTH_DP = 452f
+const val CAPSULE_EXPANDED_CONTAINER_WIDTH_DP = 380f
 
 fun capsuleExpandedMaxHeightDp(dockPosition: String,
                                screenHeightDp: Int,
@@ -1499,7 +1535,8 @@ fun CapsuleExpandedBubbles(
             CAPSULE_BUBBLE_GAP_DP.dp),
         horizontalAlignment = if (islandLeft)
             Alignment.Start else Alignment.End,
-        modifier = Modifier.heightIn(max =
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(max =
             capsuleExpandedMaxHeightDp(dockPosition,
                 screenHeightDp, topDp).dp)) {
         listOf(liveContent to liveModifier,
@@ -2008,9 +2045,13 @@ object IslandState {
                 while (dismissedMedia.size > 24)
                     dismissedMedia.remove(
                         dismissedMedia.keys.first()) }
-            event.mediaControls?.stop(event.isPlaying) }
+            event.mediaControls?.stop(event.isPlaying,
+                cancelShade = {
+                    if (event.key.isNotEmpty())
+                        IslandNotificationService
+                            .cancelShade(event.key) }) }
         if (cancelShade && !event.isCall &&
-            event.key.isNotEmpty())
+            !event.isMedia && event.key.isNotEmpty())
             IslandNotificationService.cancelShade(event.key)
         dismissedKeys += event.key
         events.value = events.value.filter { it.key != event.key }
@@ -2651,8 +2692,10 @@ class IslandNotificationService : NotificationListenerService() {
             n.actions?.forEach { action ->
                 val t = action.title?.toString()?.lowercase() ?: ""
                 when {
-                    mediaCloseActionTitle(t) ->
-                        close = action.actionIntent
+                    mediaCloseAction(t,
+                        action.semanticAction) -> {
+                        if (close == null)
+                            close = action.actionIntent }
                     "previous" in t || "prev" in t || "rewind" in t ->
                         prev = action.actionIntent
                     "next" in t || "forward" in t -> next = action.actionIntent

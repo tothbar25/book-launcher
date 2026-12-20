@@ -768,3 +768,12 @@ policy unchanged.
 Direct-update gate: same package, versionCode 112 >
 v105 111, pinned keystore, cert identical to v105
 (verified before delivery).
+
+## v107 (0.107.0, versionCode 113)
+No new permission/endpoint/SDK/data. Capsule
+geometry, Library/taskbar overlay window
+z-order/animation, media-close routing are
+on-device behaviour only. Privacy unchanged.
+Direct-update gate: same package, versionCode
+113 > v106 112, pinned keystore, cert identical
+to v106 (verified before delivery).

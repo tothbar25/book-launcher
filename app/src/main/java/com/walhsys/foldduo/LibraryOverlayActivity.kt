@@ -105,23 +105,26 @@ fun libraryBackdropAlphaStops(
     when (dockPosition) {
         // Horizontal brush, start = far (left) edge,
         // end = dock (right) edge.
-        "right" -> listOf(0f to .90f, .18f to .96f,
-            .82f to .96f, 1f to .78f)
+        "right" -> listOf(0f to .92f, .18f to .97f,
+            .82f to .97f, 1f to .92f)
         // Start = dock (left) edge, end = far edge.
-        "left" -> listOf(0f to .78f, .18f to .96f,
-            .82f to .96f, 1f to .90f)
+        "left" -> listOf(0f to .92f, .18f to .97f,
+            .82f to .97f, 1f to .92f)
         // Vertical brush, start = top, end = dock
         // (bottom) edge.
-        else -> listOf(0f to .90f, .18f to .96f,
-            .82f to .96f, 1f to .78f)
+        else -> listOf(0f to .92f, .18f to .97f,
+            .82f to .97f, 1f to .92f)
     }
 
-/** v105: backdrop alpha at a slide fraction —
- *  gradual in with the slide, out on close. Pure. */
+/** v107 (Barney video: Recent files text read
+ *  through the sheet mid-slide, lone retract pill
+ *  floating over the app): backdrop is opaque
+ *  sheet at every slide fraction — translation
+ *  alone reveals it, content and backdrop move
+ *  as one layer. Pure. */
 fun libraryBackdropAlpha(stopAlpha: Float,
                          openFraction: Float): Float =
-    (stopAlpha * openFraction.coerceIn(0f, 1f))
-        .coerceIn(0f, 1f)
+    stopAlpha.coerceIn(0f, 1f)
 
 /** v105 (Barney video: capsule crowds the Library
  *  header Edit/Sort/X): extra logical-end inset
@@ -380,6 +383,15 @@ class LibraryOverlayActivity : ComponentActivity() {
                     // side; closing mirrors it. One
                     // translation, no squash.
                     val slide = remember { Animatable(1f) }
+                    // v107: capsule header inset
+                    // latched at session start.
+                    val capsuleInsetLatched = remember {
+                        prefs.islandOn &&
+                            prefs.islandOverlay &&
+                            IslandState.events.value
+                                .isNotEmpty() &&
+                            !IslandState.overlayPancaked
+                                .value }
                     val scope = rememberCoroutineScope()
                     LaunchedEffect(Unit) {
                         slide.animateTo(0f, tween(280)) }
@@ -403,13 +415,21 @@ class LibraryOverlayActivity : ComponentActivity() {
                         leaveAction = action
                         Haptics.pageSnap()
                         scope.launch {
-                            slide.animateTo(1f, tween(240))
-                            try { startService(Intent(
-                                this@LibraryOverlayActivity,
-                                TaskbarOverlayService::class.java)
-                                .setAction(action)) }
-                            catch (e: Exception) { }
-                            finish() } }
+                            // v107: finish+intent in
+                            // finally — a cancelled
+                            // slide must not strand
+                            // the Library open with
+                            // leaving latched.
+                            try {
+                                slide.animateTo(1f,
+                                    tween(240)) }
+                            finally {
+                                try { startService(Intent(
+                                    this@LibraryOverlayActivity,
+                                    TaskbarOverlayService::class.java)
+                                    .setAction(action)) }
+                                catch (e: Exception) { }
+                                finish() } } }
                     fun backToTaskbar() = leave("summon")
                     fun closeCompletely() = leave("hide")
                     // Taskbar icon/search while alongside:
@@ -551,15 +571,13 @@ class LibraryOverlayActivity : ComponentActivity() {
                             endInsetDp = retractInsets.second +
                                 libraryHeaderEndInsetDp(
                                     dockPos,
+                                    // v107: latched for
+                                    // the session — live
+                                    // capsule state flipping
+                                    // mid-slide jumped the
+                                    // content width +52dp.
                                     capsulePresent =
-                                        prefs.islandOn &&
-                                        prefs.islandOverlay &&
-                                        IslandState.events
-                                            .value
-                                            .isNotEmpty() &&
-                                        !IslandState
-                                            .overlayPancaked
-                                            .value,
+                                        capsuleInsetLatched,
                                     rtl = I18nState.isRtl),
                             topPadDp = (outerDockTopDp - 60f)
                                 .coerceAtLeast(16f),

@@ -239,12 +239,11 @@ class V105CapsuleTest {
     }
 
     @Test fun expandedGeometryClearsDockRail() {
-        // Inner landscape, side dock either side:
-        // card edge clears the 92dp rail, width cap
-        // unchanged at 340.
+        // v107: card edge aligns with minimised
+        // capsule inset (19dp), not mid-screen.
         for (dock in listOf("left", "right")) {
             val g = capsuleExpandedGeometry(dock, 900)
-            assertEquals(CAPSULE_RAIL_WIDTH_DP,
+            assertEquals(CAPSULE_EXPANDED_EDGE_INSET_DP,
                 g.dockSideMarginDp, 0.01f)
             assertEquals(340f, g.maxWidthDp, 0.01f)
             assertEquals(220f, g.minWidthDp, 0.01f)
@@ -252,7 +251,7 @@ class V105CapsuleTest {
         // Narrow side-dock screen: width shrinks
         // instead of covering the dock.
         val narrow = capsuleExpandedGeometry("right", 360)
-        assertEquals(360f - 92f - 19f,
+        assertEquals(360f - 38f,
             narrow.maxWidthDp, 0.01f)
         assertTrue(narrow.minWidthDp <= narrow.maxWidthDp)
         // Bottom dock: settled 19dp inset + width,

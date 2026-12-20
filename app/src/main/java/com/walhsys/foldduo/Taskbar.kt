@@ -175,6 +175,18 @@ fun taskbarShownRailOnly(shown: Boolean,
         !shown && windowShown -> wasRailOnly
         else -> false }
 
+/** v107 (Barney video: dock re-slid on Library
+ *  open/return, ghost handle): swap windows are
+ *  fresh compositions; only a fresh summon
+ *  (shown still false at build) starts off-edge.
+ *  Library open/return/submenu swaps start at
+ *  rest. Pure. */
+fun taskbarSlideInitial(shown: Boolean,
+                        libraryOpen: Boolean,
+                        railWindow: Boolean): Float =
+    if (shown || libraryOpen || railWindow) 0f
+    else 1f
+
 /** v105: trigger strip touchable only when it can
  *  summon. While the bar alone is shown it stays
  *  touchable (alpha 0) so the summon swipe can
@@ -983,7 +995,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     params.height = dp(TASKBAR_TRIGGER_SIDE_HEIGHT_DP)
                     params.gravity = Gravity.CENTER_VERTICAL or
                         if (dockPos == "left")
-                            Gravity.START else Gravity.END
+                            Gravity.LEFT else Gravity.RIGHT
                     params.x = 0; params.y = 0
                 }
                 else -> {
@@ -1414,7 +1426,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // the dock's own side/bottom.
                             val slideAnim = remember {
                                 androidx.compose.animation
-                                    .core.Animatable(1f) }
+                                    .core.Animatable(
+                                        taskbarSlideInitial(
+                                            shown, libraryOpen,
+                                            railWindow)) }
                             LaunchedEffect(shown) {
                                 slideAnim.animateTo(
                                     if (shown) 0f else 1f,
@@ -1724,7 +1739,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             fun TaskbarLibraryHandle() {
                                 val bounds = dockBounds ?: return
                                 if (menuApp != null ||
-                                    libraryOpen) return
+                                    libraryOpen ||
+                                    railWindow) return
                                 val density = resources
                                     .displayMetrics.density
                                 fun px(dp: Float) = dp * density
@@ -2394,6 +2410,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             shownWindow -> fullRoot = view
             else -> triggerRoot = view }
         try { wm.addView(view, params) } catch (e: Exception) { }
+        // v107 (Barney video: capsule pill clipped/
+        // gone under taskbar+Library): a newly added
+        // shown window lands ABOVE the capsule
+        // overlay (same type, later add wins) and
+        // the rail backdrop paints over it. Raise
+        // the capsule back on top.
+        if (shownWindow) IslandOverlayService.raise(this)
         if (!shownWindow) layoutWindow()
     }
 

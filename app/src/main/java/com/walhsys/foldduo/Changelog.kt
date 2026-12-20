@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 112
+const val CURRENT_VERSION_CODE = 113
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,17 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.107.0", 113,
+        "Capsule back on its side, clean Library slide, player X repeated cancel",
+        "\u2022 The expanded capsule hugs its dock side again instead of floating in the middle of the screen: its edge aligns with the minimised capsule.\n" +
+        "\u2022 App Library slide cleaned up: the sheet is opaque while it slides (no app text showing through, no lone handle pill), the header no longer squeezes then jumps wider, returning slides out properly, and the dock no longer re-slides when the Library opens or closes.\n" +
+        "\u2022 The capsule stays visible and tappable above the taskbar and Library instead of being clipped underneath them.\n" +
+        "\u2022 The player X now repeats the shade dismissal after playback pauses/stops, when Android actually honours it, plus semantic stop actions. Android still gives no way to close another app\u2019s PiP window directly: if YouTube keeps a paused PiP after that, only its own X closes it.",
+        "Kapszula vissza az oldalára, tiszta Alkalmazástár-csúszás, ismételt lejátszó-X",
+        "\u2022 A kibontott kapszula újra a dokk oldalához simul, ahelyett hogy a képernyő közepén lebegne: a széle a minimalizált kapszulához igazodik.\n" +
+        "\u2022 Az Alkalmazástár csúszása kitisztítva: a lap átlátszatlan csúszás közben (nem látszik át az alkalmazás szövege, nincs magányos fogantyú), a fejléc nem szorul össze, majd ugrik szélesebbre, a visszatérés rendesen kicsúszik, és a dokk nem csúszik újra, amikor az Alkalmazástár nyílik vagy zárul.\n" +
+        "\u2022 A kapszula látható és érinthető marad a Tálca és az Alkalmazástár felett, ahelyett hogy alájuk vágódna.\n" +
+        "\u2022 A lejátszó X-e most megismétli az értesítés elvetését a lejátszás szünetelése/leállása után, amikor az Android valóban elfogadja, plusz szemantikus stop műveletek. Az Android továbbra sem ad módot egy másik alkalmazás PiP-ablakának közvetlen bezárására: ha a YouTube ezután is megtart egy szüneteltetett PiP-et, csak a saját X-e zárja be."),
     ChangelogEntry("0.106.0", 112,
         "Taskbar and capsule placement fixed, stronger player close",
         "\u2022 Fixed the squashed bottom taskbar (oval icons, clipped search pill) in the App Library and after returning from it: the taskbar band now includes the navigation inset, so the dock and search pill keep their exact home height and position in every orientation and navigation mode. The Library handle also sits clear of the dock.\n" +

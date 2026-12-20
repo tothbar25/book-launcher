@@ -73,7 +73,7 @@ class V105LibraryTest {
             assertEquals(stops.map { it.first },
                 stops.map { it.first }.sorted())
             assertTrue(stops.maxOf { it.second } >= .95f)
-            assertTrue(stops.minOf { it.second } >= .75f)
+            assertTrue(stops.minOf { it.second } >= .90f)
             // Rail-adjacent edge is the faintest stop.
             val railEdge = when (dock) {
                 "left" -> stops.first().second
@@ -81,11 +81,11 @@ class V105LibraryTest {
             assertEquals(stops.minOf { it.second },
                 railEdge, 0.001f)
         }
-        // Gradual with the slide: nothing at 0, full
-        // stop alpha at 1, clamped outside.
-        assertEquals(0f, libraryBackdropAlpha(.96f, 0f),
+        // v107: opaque sheet at every slide
+        // fraction (translation reveals it).
+        assertEquals(.96f, libraryBackdropAlpha(.96f, 0f),
             0.001f)
-        assertEquals(.48f, libraryBackdropAlpha(.96f, .5f),
+        assertEquals(.96f, libraryBackdropAlpha(.96f, .5f),
             0.001f)
         assertEquals(.96f, libraryBackdropAlpha(.96f, 1f),
             0.001f)
@@ -107,7 +107,9 @@ class V105LibraryTest {
         // Alpha is the Library open fraction (layer
         // alpha in Taskbar.kt): taskbar alone = 0,
         // exact dock copy with no extra background.
-        assertEquals(0f, libraryBackdropAlpha(.88f, 0f),
+        // v107: rail layer alpha is openFraction
+        // itself in Taskbar.kt, not this function.
+        assertEquals(.88f, libraryBackdropAlpha(.88f, 0f),
             0.001f)
     }
 

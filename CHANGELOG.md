@@ -5,6 +5,28 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.107.0 (113)
+- Expanded capsule hugs dock side again (19dp
+  edge inset aligning minimised capsule; v105
+  92dp rail margin floated it mid-screen).
+- Library slide: opaque sheet at every slide
+  fraction (no Recent-files show-through, no
+  lone retract pill), header capsule inset
+  latched per session (no squeeze/jump),
+  leave() try/finally, taskbar swap windows
+  start at rest (no dock re-slide on Library
+  open/return), Library handle never renders
+  in rail window, physical LEFT/RIGHT gravity.
+- Capsule raised above taskbar shown windows
+  (remove/re-add, lifecycle composition) so
+  pill is not clipped/eaten under rail backdrop.
+- Player X: shade cancel repeated at
+  0/700/1800/3500ms after pause/stop (when
+  clearable), no STATE_STOPPED gate, semantic
+  STOP + custom-action ID matching, BAL-opt-in
+  sends, transport stop last. Honest limit:
+  no API closes another app's PiP directly.
+
 ## 0.106.0 (112)
 - Bottom taskbar squash fixed (oval icons,
   clipped search pill in Library / on return):

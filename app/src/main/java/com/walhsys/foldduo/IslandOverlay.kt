@@ -182,6 +182,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // immediate refresh so the capsule crosses between
         // launcher and app with no 400ms-tick gap/flash.
         if (intent?.action == ACTION_REFRESH) refresh()
+        if (intent?.action == ACTION_RAISE) raiseWindow()
         return START_STICKY
     }
 
@@ -403,8 +404,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private fun buildWindow() {
         val prefs = PrefsStore.get(this)
         val view = ComposeView(this).apply {
+            // v107: lifecycle-destroyed, not detach —
+            // raiseWindow() remove/re-adds this view
+            // above taskbar windows; detach-dispose
+            // would recompose/flicker/lose state.
             setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                ViewCompositionStrategy
+                    .DisposeOnLifecycleDestroyed(
+                        this@IslandOverlayService.lifecycle))
             setViewTreeLifecycleOwner(this@IslandOverlayService)
             setViewTreeViewModelStoreOwner(this@IslandOverlayService)
             setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
@@ -660,7 +667,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                 blurBehindRadius = 60
             }
-            gravity = Gravity.TOP or Gravity.END
+            gravity = Gravity.TOP or Gravity.RIGHT
             // v97: physical-screen window coordinates —
             // without this Android insets the overlay
             // frame below the status bar and the
@@ -815,7 +822,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         root?.let { view ->
             val params = view.layoutParams as WindowManager.LayoutParams
             val gravity = Gravity.TOP or
-                if (dockRight) Gravity.END else Gravity.START
+                if (dockRight) Gravity.RIGHT
+                else Gravity.LEFT
             // v96: never re-anchor Y while expanded —
             // full-screen window stays Y=0, offset is
             // internal padding matching home.
@@ -927,7 +935,31 @@ class IslandOverlayService : Service(), LifecycleOwner,
         scheduleDeadlineTick()
     }
 
+    /** v107: re-add capsule window on top of
+     *  taskbar shown windows added after it. */
+    private fun raiseWindow() {
+        val view = root ?: return
+        val params = view.layoutParams
+            as? WindowManager.LayoutParams ?: return
+        try {
+            wm.removeView(view)
+            wm.addView(view, params)
+        } catch (e: Exception) { }
+    }
+
     companion object {
+        const val ACTION_RAISE =
+            "com.walhsys.foldduo.action.CAPSULE_RAISE"
+        fun raise(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            val prefs = PrefsStore.get(context)
+            if (!prefs.islandOverlay || !prefs.islandOn) return
+            try {
+                context.startService(
+                    Intent(context, IslandOverlayService::class.java)
+                        .setAction(ACTION_RAISE))
+            } catch (e: Exception) { }
+        }
         const val ACTION_REFRESH =
             "com.walhsys.foldduo.action.CAPSULE_REFRESH"
         /** Immediate phase refresh on launcher start/stop.

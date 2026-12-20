@@ -20,7 +20,11 @@ class V117Test {
       .contains(3 to 1))
  }
  @Test fun resizeOptionsNeverBelowProviderMinimum() {
-  // target 4, provider min 3: no 1/2-wide chips.
+  // v119 superseded: explicit resize floors at
+  // 60% of target (David weather min = full grid
+  // width, only 10-wide chips). Brave target 4
+  // still floors at 3. Placement floor unchanged
+  // (test above).
   val opts = widgetSizeOptions(4, 1, 3, 1, 8, 1,
       8, 5, 0, true, true)
   assertTrue(opts.isNotEmpty())

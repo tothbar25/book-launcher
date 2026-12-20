@@ -238,9 +238,11 @@ fun taskbarBottomBandDp(bottomPadDp: Float): Int =
  *  top corner — no overlap, unchanged. Pure. */
 fun taskbarSideTriggerTopDp(surfaceHeightDp: Int,
                             triggerHeightDp: Int,
-                            capsuleZoneBottomDp: Int): Int {
-    val centred = (surfaceHeightDp -
-        triggerHeightDp) / 2
+                            capsuleZoneBottomDp: Int,
+                            dockCentreDp: Float = -1f): Int {
+    val centred = if (dockCentreDp >= 0f)
+        (dockCentreDp - triggerHeightDp / 2f).toInt()
+        else (surfaceHeightDp - triggerHeightDp) / 2
     val clearTop = capsuleZoneBottomDp + 8
     val maxTop = (surfaceHeightDp -
         triggerHeightDp - 8).coerceAtLeast(0)
@@ -799,12 +801,24 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         if (v && (imeVisible || sampleImeOpen())) {
             onImeVisibleChanged(true); return }
         handler.removeCallbacks(autoHide)
+        // v119 (Dávid: open menu, flick taskbar
+        // back, menu stayed orphaned over the
+        // Library): submenu state must never
+        // outlive a hide/show cycle. It was only
+        // cleared when the shown window was
+        // removed after slide-out; a flick-back
+        // plus re-summon (or Library alongside)
+        // resurrected it. Clear on hide AND on
+        // fresh show.
+        menuApp = null; dragHint = null
         if (v) {
             handler.removeCallbacks(removeShownWindow)
             if (fullRoot == null && railRoot == null)
                 buildShownWindow()
             windowShown = true
             shown = true
+            OverlayDiagnostics.log(this, "taskbar",
+                "shown libraryOpen=$libraryOpen")
             loadAppsAsync()
             if (!libraryOpen)
                 handler.postDelayed(autoHide, 5000)
@@ -1102,10 +1116,19 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             density > 0f)
                         (recordedAnchorPx / density).toInt()
                         else 108
+                    // v119: trigger centres on the
+                    // side dock's chosen height, still
+                    // clear of the capsule zone.
+                    val dockCentreDp = sideDockCentreDp(
+                        surfaceHDp, prefs.sideDockBias,
+                        bottomReserveDp =
+                            sideSearchReserveDp(
+                                prefs.searchButtonStyle))
                     val desiredTopDp =
                         taskbarSideTriggerTopDp(surfaceHDp,
                             TASKBAR_TRIGGER_SIDE_HEIGHT_DP,
-                            capsuleZoneBottomDp(anchorDp))
+                            capsuleZoneBottomDp(anchorDp),
+                            dockCentreDp)
                     val centredTopDp = (surfaceHDp -
                         TASKBAR_TRIGGER_SIDE_HEIGHT_DP) / 2
                     params.y = dp(desiredTopDp -
@@ -2310,7 +2333,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     prefs.searchButtonStyle).dp),
                                             contentAlignment =
                                                 androidx.compose.ui
-                                                    .BiasAlignment(0f, -0.35f)) {
+                                                    .BiasAlignment(0f,
+                                                        prefs.sideDockBias)) {
                                             TaskbarDock()
                                         }
                                         if (prefs.searchButtonStyle == "separate")

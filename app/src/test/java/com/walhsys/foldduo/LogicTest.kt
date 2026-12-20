@@ -375,7 +375,7 @@ class LogicTest {
             resizeHorizontal = true, resizeVertical = true)
         assertTrue(opts.contains(4 to 2))
         assertTrue(opts.all { it.first in 1..4 && it.second in 1..3 })
-        assertTrue(opts.size <= 12) // v103 density steps
+        assertTrue(opts.size <= 15) // v119 granular + extremes
         // Non-resizable axis keeps only its target.
         val fixed = widgetSizeOptions(2, 2, 1, 1, 4, 4, 4, 5, 0,
             resizeHorizontal = false, resizeVertical = true)
@@ -664,8 +664,11 @@ class LogicTest {
         assertEquals(3, widgetScaledSpan(2, 150))
         assertEquals(5, widgetScaledSpan(4, 125))
         assertEquals(4, widgetScaledSpan(4, 100))
-        // Native span recovered from footprint at each step.
-        for (pct in WIDGET_SCALE_OPTIONS)
+        // Native span recovered from footprint at
+        // scale-up steps; scale-down rounding is not
+        // invertible, so v119 stores the native span
+        // (V119Test covers exact restore).
+        for (pct in WIDGET_SCALE_OPTIONS.filter { it >= 100 })
             for (native in 1..4)
                 assertEquals(native, widgetNativeSpan(
                     widgetScaledSpan(native, pct), pct))

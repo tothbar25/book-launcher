@@ -807,3 +807,5 @@ to v107 (verified before delivery).
 - v117 (0.117.0/123): no new permission/endpoint/SDK/data; widget placement/resize sizing, widget frame radius, taskbar handle gesture/trigger offset only. No new user-visible strings (changelog EN+HU only, Settings history). Direct update over v116, cert identical (verified before delivery).
 
 - v118 (0.118.0/124): no new permission/endpoint/SDK/data; widget border/grid metrics, bottom taskbar handle tap+swipe summon only. Three new user-visible strings, translated in all 19 languages; changelog EN+HU, Settings history. Direct update over v117, cert identical (verified before delivery).
+
+- v119 (0.119.0/125): no new permission/endpoint/SDK/data; widget resize/scale UI only. Play blockers unchanged (privacy URL, release signing/AAB, declarations, listing/rating, coffee merchant).

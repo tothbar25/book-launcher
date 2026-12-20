@@ -54,7 +54,7 @@ private val tutorialSteps = listOf(
     TutorialStep("Organising", "arrange", "edit", "Page edit",
         "Long-press empty space to edit a page: drag apps, folders, widgets and the clock, add pages and change the grid. A widget's Edit pill resizes and scales it up."),
     TutorialStep("Organising", "arrange", "widget", "Widgets",
-        "In page edit, tap a widget to open its editing panel:\n\n1. Pick a size chip, for example 2×1 or 4×2.\n2. Scale up makes the same widget bigger — 125%, 150% or 200% — without changing its layout.\n3. Drag the widget to move it, even onto the other book page.\n\nWidgets keep their own look — a frameless widget stays frameless — and keep their physical size on dense grids."),
+        "In page edit, tap a widget to open its editing panel:\n\n1. Pick Width and Height chips, one cell at a time — a widget can shrink as well as grow.\n2. Scale makes the same widget smaller or bigger — 50%, 75%, 125%, 150% or 200% — without changing its layout.\n3. Drag the widget to move it, even onto the other book page.\n\nWidgets keep their own look — a frameless widget stays frameless — and keep their physical size on dense grids."),
     TutorialStep("Organising", "apps", "category", "Move apps between categories",
         "Apps are grouped into categories automatically — and you can change any of them:\n\n1. In the App Library, long-press the app.\n2. Choose Move to category.\n3. Pick the category it belongs in.\n\nChoose Automatic in the same list to undo and let Boo(k) file it again."),
     TutorialStep("Organising", "apps", "custom", "Your own categories",

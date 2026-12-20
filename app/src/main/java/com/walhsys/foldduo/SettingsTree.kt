@@ -184,7 +184,11 @@ val settingsTree: List<SettingsTop> = listOf(
                 "coffee support donate tip buy dev google play payment"),
             SettingsLeaf("version", "about", "Version",
                 "About Boo(k) Launcher",
-                "version about launcher"))))
+                "version about launcher"),
+            SettingsLeaf("diagnostics", "about",
+                "Diagnostics",
+                "Overlay, capsule, taskbar, widgets, split, permissions",
+                "diagnostics overlay capsule taskbar widget split screen permissions debug log"))))
 
 fun settingsTop(id: String?): SettingsTop? =
     settingsTree.firstOrNull { it.id == id }

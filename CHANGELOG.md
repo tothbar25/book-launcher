@@ -5,6 +5,34 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.119.0 (125)
+- Granular widget resize (David weather sides waste
+  space, only 10x5/10x9; partner contents too big
+  cannot shrink): editor Width/Height rows every
+  cell, explicit resize floor 60% target not
+  provider minimum (placement floor unchanged).
+- Drag handles right/bottom/corner, snap cells,
+  live preview, commit on release; chips fallback.
+- Scale down 50/75% alongside 125/150/200; native
+  span stored (10-field persistence) so 100%
+  restores exact span; parse clamp 8->12 cols.
+- Split collapse: hand-back fallback Boo(k) home
+  in pane, finish only onStop covered, never
+  finish sole pane occupant, split log lines.
+- Diagnostics About submenu: permissions/capsule/
+  taskbar/widgets/split/overlay cards, live state
+  + persisted log; widget/taskbar log producers.
+- Menu orphan: clear submenu on taskbar hide/show.
+- Library title fits narrow slab (padding/font).
+- Widget panel bottom FlowRow, no mid-word breaks.
+- Side dock height bias (default -0.35 settled):
+  drag rail in page edit + Dock settings slider
+  preview; taskbar copy/trigger/Library handle
+  follow; search/capsule/indicator/edit panels
+  keep anchors (reserves prevent overlap).
+- Strings: Width/Height/Scale/Diagnostics/
+  Permissions + tutorial x19.
+
 ## 0.118.0 (124)
 - Frameless widgets stay frameless (David circled
   v115 hairline on weather widget): native/

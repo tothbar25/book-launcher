@@ -198,6 +198,7 @@ object PrefsStore {
 
 @Stable
 class Prefs(context: Context) {
+    private val appContext = context.applicationContext
     private val sp = context.getSharedPreferences("foldduo", Context.MODE_PRIVATE)
     // v16 setup wizard: a genuinely fresh install (no stored prefs at
     // all) gets the wizard automatically on first start. Existing
@@ -1992,6 +1993,14 @@ class Prefs(context: Context) {
     // v78 (Barney): frameless dock + search — no
     // background/frame at all, icons float on the
     // wallpaper. Default off; taskbar copy follows.
+    var sideDockBias by mutableStateOf(
+        sideDockBiasClamped(sp.getFloat(
+            "sideDockBias", SIDE_DOCK_BIAS_DEFAULT)))
+        private set
+    fun updateSideDockBias(v: Float) {
+        sideDockBias = sideDockBiasClamped(v)
+        sp.edit().putFloat("sideDockBias",
+            sideDockBias).apply() }
     var dockFrameless by mutableStateOf(
         sp.getBoolean("dockFrameless", false)); private set
     fun updateDockFrameless(v: Boolean) {
@@ -2135,7 +2144,9 @@ class Prefs(context: Context) {
      *  is kept rather than overlapping anything. */
     fun resizeWidget(widgetId: Int, cols: Int, rows: Int,
                      gridCols: Int = 8, gridRows: Int = 8,
-                     scalePct: Int? = null): Boolean {
+                     scalePct: Int? = null,
+                     nativeCols: Int? = null,
+                     nativeRows: Int? = null): Boolean {
         val w = placedWidgets.firstOrNull {
             it.widgetId == widgetId } ?: return false
         val nc = cols.coerceIn(1, gridCols.coerceAtLeast(1))
@@ -2182,8 +2193,17 @@ class Prefs(context: Context) {
                 page = spot.first, cols = nc, rows = nr,
                 col = spot.second, row = spot.third,
                 scalePct = (scalePct ?: it.scalePct)
-                    .coerceIn(100, 200)) else it }
+                    .coerceIn(50, 200),
+                nativeCols = nativeCols ?: it.nativeCols,
+                nativeRows = nativeRows ?: it.nativeRows)
+            else it }
         saveWidgets()
+        OverlayDiagnostics.log(appContext, "widget",
+            "resize id=$widgetId foot=${nc}x$nr " +
+            "native=${nativeCols ?: w.nativeCols}x" +
+            "${nativeRows ?: w.nativeRows} " +
+            "scale=${scalePct ?: w.scalePct}% " +
+            "page=${spot.first} at=${spot.second},${spot.third}")
         return true
     }
     /** v57 (Barney): custom widget scale-up. The native span
@@ -2195,14 +2215,16 @@ class Prefs(context: Context) {
                     gridCols: Int = 8, gridRows: Int = 8): Boolean {
         val w = placedWidgets.firstOrNull {
             it.widgetId == widgetId } ?: return false
-        val pct = scalePct.coerceIn(100, 200)
+        val pct = scalePct.coerceIn(50, 200)
         if (pct == w.scalePct) return true
-        val nativeCols = widgetNativeSpan(w.cols, w.scalePct)
-        val nativeRows = widgetNativeSpan(w.rows, w.scalePct)
+        val nativeCols = placedNativeCols(w)
+        val nativeRows = placedNativeRows(w)
         return resizeWidget(widgetId,
             widgetScaledSpan(nativeCols, pct),
             widgetScaledSpan(nativeRows, pct),
-            gridCols, gridRows, scalePct = pct)
+            gridCols, gridRows, scalePct = pct,
+            nativeCols = nativeCols,
+            nativeRows = nativeRows)
     }
     /** v13 widget drag: reorder within its page by [steps] places. */
     fun moveWidget(widgetId: Int, steps: Int) {
@@ -8436,9 +8458,13 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // is laid out at native size and scaled up centred in
     // the footprint, so content is visually bigger without
     // the provider re-laying-out at the bigger size.
-    val scaleFactor = placed.scalePct.coerceIn(100, 200) / 100f
-    val nativeCols = widgetNativeSpan(effCols, placed.scalePct)
-    val nativeRows = widgetNativeSpan(effRows, placed.scalePct)
+    val scaleFactor = placed.scalePct.coerceIn(50, 200) / 100f
+    val nativeCols = if (placed.nativeCols > 0 &&
+        effCols == placed.cols) placed.nativeCols
+        else widgetNativeSpan(effCols, placed.scalePct)
+    val nativeRows = if (placed.nativeRows > 0 &&
+        effRows == placed.rows) placed.nativeRows
+        else widgetNativeSpan(effRows, placed.scalePct)
     // v60: native view sized footprint/scaleFactor so the
     // scaled rendering fills the footprint exactly and
     // centres; whole-cell native sizes overflowed odd
@@ -8889,9 +8915,166 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         }
                     }
                 })
+                // v119 (Barney): flexible drag handles
+                // return, done properly: right/bottom
+                // edge pills + corner, snap to whole
+                // cells, live preview (provider told the
+                // exact preview dp by the size-options
+                // effect), commit on release. Root
+                // coordinates via each handle's own
+                // onGloballyPositioned, so preview
+                // growth cannot feed back into the drag
+                // (the v55 local-delta trap). Width/
+                // Height chips below stay as the precise
+                // fallback. Non-resizable axes get no
+                // handle.
+                val handleResH = isSuggestedWidget(
+                    placed.widgetId) || info == null ||
+                    (info!!.resizeMode and
+                        AppWidgetProviderInfo
+                            .RESIZE_HORIZONTAL != 0)
+                val handleResV = isSuggestedWidget(
+                    placed.widgetId) || info == null ||
+                    (info!!.resizeMode and
+                        AppWidgetProviderInfo
+                            .RESIZE_VERTICAL != 0)
+                val cellWPx = with(density) {
+                    cellWidthDp.dp.toPx() }
+                val cellHPx = with(density) {
+                    cellHeightDp.dp.toPx() }
+                val minFootCols = widgetScaledSpan(
+                    widgetAxisOptions(nativeCols,
+                        nativeCols, nativeCols,
+                        gridCols, true).first(),
+                    placed.scalePct)
+                val minFootRows = widgetScaledSpan(
+                    widgetAxisOptions(nativeRows,
+                        nativeRows, nativeRows,
+                        gridRows, true).first(),
+                    placed.scalePct)
+                fun handleModifier(horizontal: Boolean,
+                                   vertical: Boolean,
+                                   rootState: MutableState<Offset>): Modifier =
+                    Modifier.onGloballyPositioned {
+                        rootState.value =
+                            it.positionInRoot() }
+                    .pointerInput(placed.widgetId,
+                        horizontal, vertical) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent(
+                                PointerEventPass.Initial)
+                                .changes.firstOrNull {
+                                    it.changedToDown() }
+                                ?: continue
+                            down.consume()
+                            InteractionGuard
+                                .claimEditDrag(true)
+                            val downRoot = rootState.value +
+                                down.position
+                            val startCols = previewCols
+                            val startRows = previewRows
+                            while (true) {
+                                val ev = awaitPointerEvent(
+                                    PointerEventPass.Initial)
+                                val ch = ev.changes
+                                    .firstOrNull {
+                                        it.id == down.id }
+                                    ?: break
+                                ch.consume()
+                                val accum = rootState.value +
+                                    ch.position - downRoot
+                                if (horizontal) {
+                                    val nc = widgetDragSnapSpan(
+                                        startCols, accum.x,
+                                        cellWPx, minFootCols,
+                                        gridCols)
+                                    if (nc != previewCols) {
+                                        previewCols = nc
+                                        Haptics.pageSnap() } }
+                                if (vertical) {
+                                    val nr = widgetDragSnapSpan(
+                                        startRows, accum.y,
+                                        cellHPx, minFootRows,
+                                        gridRows)
+                                    if (nr != previewRows) {
+                                        previewRows = nr
+                                        Haptics.pageSnap() } }
+                                if (ch.changedToUp() ||
+                                    !ch.pressed) {
+                                    InteractionGuard
+                                        .claimEditDrag(false)
+                                    prefs.resizeWidget(
+                                        placed.widgetId,
+                                        previewCols,
+                                        previewRows,
+                                        gridCols, gridRows,
+                                        nativeCols =
+                                            widgetNativeSpan(
+                                                previewCols,
+                                                placed.scalePct),
+                                        nativeRows =
+                                            widgetNativeSpan(
+                                                previewRows,
+                                                placed.scalePct))
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                val handleRootR = remember(placed.widgetId) {
+                    mutableStateOf(Offset.Zero) }
+                val handleRootB = remember(placed.widgetId) {
+                    mutableStateOf(Offset.Zero) }
+                val handleRootC = remember(placed.widgetId) {
+                    mutableStateOf(Offset.Zero) }
+                if (handleResH) Box(Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(36.dp).fillMaxHeight()
+                    .then(handleModifier(true, false,
+                        handleRootR)),
+                    contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.padding(end = 2.dp)
+                        .width(10.dp).height(48.dp)
+                        .background(theme.accent,
+                            RoundedCornerShape(50))
+                        .border(1.5.dp, theme.onAccent,
+                            RoundedCornerShape(50))) }
+                if (handleResV) Box(Modifier
+                    .align(Alignment.BottomCenter)
+                    .height(36.dp).fillMaxWidth()
+                    .then(handleModifier(false, true,
+                        handleRootB)),
+                    contentAlignment =
+                        Alignment.BottomCenter) {
+                    Box(Modifier.padding(bottom = 2.dp)
+                        .height(10.dp).width(48.dp)
+                        .background(theme.accent,
+                            RoundedCornerShape(50))
+                        .border(1.5.dp, theme.onAccent,
+                            RoundedCornerShape(50))) }
+                if (handleResH && handleResV) Box(Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(40.dp)
+                    .then(handleModifier(true, true,
+                        handleRootC)),
+                    contentAlignment =
+                        Alignment.BottomEnd) {
+                    Box(Modifier.padding(end = 2.dp,
+                            bottom = 2.dp)
+                        .size(24.dp)
+                        .background(theme.accent,
+                            RoundedCornerShape(50))
+                        .border(1.5.dp, theme.onAccent,
+                            RoundedCornerShape(50)),
+                        contentAlignment =
+                            Alignment.Center) {
+                        DuoGlyph("widget",
+                            theme.onAccent, 12.dp) } }
                 // v51 (Barney): drag handles (edge lines +
                 // corner dot) and the snap-grid lines are
-                // GONE — widget size is set from the preset
+                // were gone in v51; v119 handles above are live — widget size is set from the preset
                 // size chips in the edit bar below, so dead
                 // drag affordances only confused. Dragging
                 // the widget body still moves it.
@@ -8907,15 +9090,22 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 // also sits higher (-176dp) so it clears the
                 // bottom dock and search pill (Pixel videos
                 // showed it overlapping both).
+                // v119: native widgets get granular
+                // Width / Height rows (every cell), so a
+                // widget can shrink one axis at a time;
+                // Suggested keeps combined size chips.
                 val sizeOptions = remember(info, gridCols, gridRows,
                     placed.page) {
                     val wi = info
                     if (isSuggestedWidget(placed.widgetId))
-                        suggestedSizeOptions(gridCols,
+                        Triple(suggestedSizeOptions(gridCols,
                             gridRows)
                             .ifEmpty { listOf(
-                                placed.cols to placed.rows) }
-                    else if (wi == null) listOf(placed.cols to placed.rows)
+                                placed.cols to placed.rows) },
+                            emptyList<Int>(), emptyList<Int>())
+                    else if (wi == null) Triple(
+                        listOf(placed.cols to placed.rows),
+                        emptyList<Int>(), emptyList<Int>())
                     else {
                         val (rawTc, rawTr) = widgetCells(wi)
                         // v103: target span scaled by
@@ -8933,7 +9123,21 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         fun cells(dp: Int, cellDp: Float, fallback: Int) =
                             if (dp > 0) widgetCellsForDp(dp, cellDp)
                             else fallback
-                        widgetSizeOptions(
+                        val minC = cells(maxOf(
+                                wi.minResizeWidth, wi.minWidth),
+                                cellWidthDp, 1)
+                        val minR = cells(maxOf(
+                                wi.minResizeHeight, wi.minHeight),
+                                cellHeightDp, 1)
+                        val maxC = cells(wi.maxResizeWidth,
+                                cellWidthDp, gridCols)
+                        val maxR = cells(wi.maxResizeHeight,
+                                cellHeightDp, gridRows)
+                        val resH = wi.resizeMode and
+                                AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
+                        val resV = wi.resizeMode and
+                                AppWidgetProviderInfo.RESIZE_VERTICAL != 0
+                        Triple(widgetSizeOptions(
                             targetCols = tc, targetRows = tr,
                             // v72: provider's declared minimum
                             // size counts too, not only its
@@ -8941,23 +9145,19 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             // whose footprint is narrower than
                             // minWidth is how widget text ends
                             // up truncated ("64.5 GB / 1...").
-                            minCols = cells(maxOf(
-                                wi.minResizeWidth, wi.minWidth),
-                                cellWidthDp, 1),
-                            minRows = cells(maxOf(
-                                wi.minResizeHeight, wi.minHeight),
-                                cellHeightDp, 1),
-                            maxCols = cells(wi.maxResizeWidth,
-                                cellWidthDp, gridCols),
-                            maxRows = cells(wi.maxResizeHeight,
-                                cellHeightDp, gridRows),
+                            minCols = minC, minRows = minR,
+                            maxCols = maxC, maxRows = maxR,
                             gridCols = gridCols, gridRows = gridRows,
                             reservedTopRows =
                                 prefs.clockReservedRows(placed.page),
-                            resizeHorizontal = wi.resizeMode and
-                                AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0,
-                            resizeVertical = wi.resizeMode and
-                                AppWidgetProviderInfo.RESIZE_VERTICAL != 0)
+                            resizeHorizontal = resH,
+                            resizeVertical = resV),
+                            widgetAxisOptions(tc, minC, maxC,
+                                gridCols, resH),
+                            widgetAxisOptions(tr, minR, maxR,
+                                (gridRows - prefs
+                                    .clockReservedRows(placed.page))
+                                    .coerceAtLeast(1), resV))
                     }
                 }
                 // v58 (Barney): window-anchored, not widget-
@@ -9028,15 +9228,78 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
                   Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                       horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (sizeOptions.second.isNotEmpty()) {
+                    // v119 Width / Height rows.
+                    Row(verticalAlignment =
+                        Alignment.CenterVertically) {
+                        Text(tr("Width"),
+                            color = theme.onSheet,
+                            fontSize = 13.sp, maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(
+                                start = 10.dp, end = 4.dp))
+                    Row(Modifier.horizontalScrollWithEdgeFade()
+                        .padding(end = 10.dp),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(6.dp)) {
+                        sizeOptions.second.forEach { oc ->
+                            DuoChip("$oc", oc == nativeCols) {
+                                val fc = widgetScaledSpan(oc,
+                                    placed.scalePct)
+                                val fr = widgetScaledSpan(
+                                    nativeRows, placed.scalePct)
+                                previewCols = fc
+                                previewRows = fr
+                                prefs.resizeWidget(
+                                    placed.widgetId, fc, fr,
+                                    gridCols, gridRows,
+                                    nativeCols = oc,
+                                    nativeRows = nativeRows)
+                                Haptics.pageSnap()
+                            }
+                        }
+                    }
+                    }
+                    Row(verticalAlignment =
+                        Alignment.CenterVertically) {
+                        Text(tr("Height"),
+                            color = theme.onSheet,
+                            fontSize = 13.sp, maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(
+                                start = 10.dp, end = 4.dp))
+                    Row(Modifier.horizontalScrollWithEdgeFade()
+                        .padding(end = 10.dp),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(6.dp)) {
+                        sizeOptions.third.forEach { orr ->
+                            DuoChip("$orr", orr == nativeRows) {
+                                val fc = widgetScaledSpan(
+                                    nativeCols, placed.scalePct)
+                                val fr = widgetScaledSpan(orr,
+                                    placed.scalePct)
+                                previewCols = fc
+                                previewRows = fr
+                                prefs.resizeWidget(
+                                    placed.widgetId, fc, fr,
+                                    gridCols, gridRows,
+                                    nativeCols = nativeCols,
+                                    nativeRows = orr)
+                                Haptics.pageSnap()
+                            }
+                        }
+                    }
+                    }
+                    } else {
                     Row(Modifier.horizontalScrollWithEdgeFade()
                         .padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        sizeOptions.forEach { (oc, orr) ->
-                            // Chips are the provider's native
-                            // size; footprint follows the scale.
+                        sizeOptions.first.forEach { (oc, orr) ->
                             val selected = oc == nativeCols &&
                                 orr == nativeRows
-                            DuoChip("$oc×$orr", selected) {
+                            DuoChip("$oc\u00d7$orr", selected) {
                                 val fc = widgetScaledSpan(oc,
                                     placed.scalePct)
                                 val fr = widgetScaledSpan(orr,
@@ -9045,10 +9308,13 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                                 previewRows = fr
                                 prefs.resizeWidget(
                                     placed.widgetId, fc, fr,
-                                    gridCols, gridRows)
+                                    gridCols, gridRows,
+                                    nativeCols = oc,
+                                    nativeRows = orr)
                                 Haptics.pageSnap()
                             }
                         }
+                    }
                     }
                     // v57 (Barney): custom scale-up — a widget
                     // that only supports e.g. 1x2 can fill 2x4
@@ -9059,7 +9325,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     // scrolled); chips inset + fade.
                     Row(verticalAlignment =
                         Alignment.CenterVertically) {
-                        Text(tr("Scale up"),
+                        Text(tr("Scale"),
                             color = theme.onSheet,
                             fontSize = 13.sp, maxLines = 1,
                             softWrap = false,
@@ -9079,10 +9345,8 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                                     placed.widgetId, pct,
                                     gridCols, gridRows)
                                 if (ok) {
-                                    val nc = widgetNativeSpan(
-                                        effCols, placed.scalePct)
-                                    val nr = widgetNativeSpan(
-                                        effRows, placed.scalePct)
+                                    val nc = nativeCols
+                                    val nr = nativeRows
                                     previewCols = widgetScaledSpan(nc, pct)
                                     previewRows = widgetScaledSpan(nr, pct)
                                     Haptics.pageSnap()
@@ -9091,8 +9355,18 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         }
                     }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    // v119 (Dávid side dock): Done did
+                    // not fit and Remove broke
+                    // mid-word in the panel clamped
+                    // clear of the dock. FlowRow wraps
+                    // whole buttons to a second line;
+                    // labels never break.
+                    FlowRow(verticalArrangement =
+                            Arrangement.Center,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(
+                            horizontal = 6.dp, vertical = 2.dp)) {
                         Text(if (placed.scalePct > 100)
                                 "${nativeCols}×$nativeRows · ${placed.scalePct}%"
                             else "${effCols}×$effRows",
@@ -9130,13 +9404,20 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                                 Log.w("Boo(k)",
                                     "widget configure " +
                                     "launch failed", e) }
-                        }) { Text(tr("Configure"),
-                            color = theme.onSheet) }
+                        }, contentPadding = PaddingValues(
+                            horizontal = 8.dp)) {
+                            Text(tr("Configure"),
+                            color = theme.onSheet,
+                            maxLines = 1, softWrap = false) }
                         TextButton(onClick = {
                             prefs.removeWidget(placed.widgetId)
                             try { widgetHost.deleteAppWidgetId(placed.widgetId) } catch (e: Exception) { }
                             resizeMode = false; InteractionGuard.updateWidgetEditing(false, placed.widgetId)
-                        }) { Text(tr("Remove"), color = Color(0xFFFF9D97)) }
+                        }, contentPadding = PaddingValues(
+                            horizontal = 8.dp)) {
+                            Text(tr("Remove"),
+                            color = Color(0xFFFF9D97),
+                            maxLines = 1, softWrap = false) }
                         Surface(shape = RoundedCornerShape(50), color = theme.accent,
                             modifier = Modifier.clickable {
                                 prefs.resizeWidget(placed.widgetId, effCols, effRows,
@@ -9146,7 +9427,8 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             }) {
                             Text(tr("Done"), color = theme.onAccent,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                maxLines = 1, softWrap = false,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                         }
                     }
                   }
@@ -10725,8 +11007,16 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
             .coerceAtLeast(0f).dp
         Column(Modifier.fillMaxSize()
             // v34: outer-screen side padding (26dp) everywhere.
-            .padding(start = 26.dp + startInsetDp.dp,
-                end = 26.dp + endInsetDp.dp, top = topPadDp.dp,
+            // v119 (Dávid narrow slab): title
+            // truncated to "App ..." — side padding
+            // and title size shrink on narrow
+            // content so the full title fits beside
+            // Edit/Sort/close.
+            .padding(start = (if (contentWidth.value < 360f)
+                    16.dp else 26.dp) + startInsetDp.dp,
+                end = (if (contentWidth.value < 360f)
+                    16.dp else 26.dp) + endInsetDp.dp,
+                top = topPadDp.dp,
                 // v10 genuine overlay: NO reserved cutout band — tiles run
                 // under the floating fused bar (grid has bottom content
                 // padding so the last row can scroll clear).
@@ -10754,7 +11044,11 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     .height(38.dp)) {
                 Text(tr(openCategory ?: "App Library"),
                     color = LocalDuoTheme.current.libraryLabelColor,
-                    fontSize = if (onClose != null) 18.sp else 20.sp,
+                    fontSize = when {
+                        contentWidth.value < 320f -> 15.sp
+                        contentWidth.value < 380f -> 17.sp
+                        onClose != null -> 18.sp
+                        else -> 20.sp },
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -12828,6 +13122,41 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 columns = 3,
                 preview = { DockPreview(it, prefs.dockSize) }) {
                 prefs.updateDockPosition(it) }
+            if (prefs.dockPosition != "bottom") {
+            // v119: side dock height for tall phones;
+            // taskbar + trigger follow. Slider with
+            // live mini-rail preview; also draggable
+            // on the rail in page edit.
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment =
+                    Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Side dock height"),
+                        color = theme.onSheet,
+                        fontSize = 16.sp)
+                    Slider(value = prefs.sideDockBias,
+                        onValueChange = {
+                            prefs.updateSideDockBias(it) },
+                        valueRange = -0.85f..0.85f,
+                        steps = 33)
+                }
+                Box(Modifier.width(28.dp).height(72.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.nestedCardBg)
+                    .border(1.dp,
+                        theme.onSheet.copy(alpha = .22f),
+                        RoundedCornerShape(14.dp)),
+                    contentAlignment = BiasAlignment(0f,
+                        prefs.sideDockBias)) {
+                    Box(Modifier.width(14.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(theme.accent))
+                }
+            }
+            }
             Spacer(Modifier.height(12.dp))
             // v91 (Barney): Automatic dock is just a
             // reset button, not an always-on mode.
@@ -13637,6 +13966,99 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         fontFamily = androidx.compose.ui.text
                             .font.FontFamily.Monospace,
                         modifier = Modifier.padding(vertical = 2.dp)) }
+            }
+        }
+        if (section == "about" && sub == "diagnostics") {
+            // v119 (Barney): every diagnostic in one
+            // About submenu, category cards, live
+            // state + persisted log. Local only,
+            // geometry/state only, no notification
+            // content. Screenshot after reproducing.
+            val diagSections = remember {
+                val lines = OverlayDiagnostics
+                    .snapshot(context)
+                fun tagged(vararg tags: String) =
+                    lines.filter { line ->
+                        tags.any { line.contains(" $it ") } }
+                        .ifEmpty { listOf("(no log lines yet)") }
+                val rm = context.getSystemService(
+                    RoleManager::class.java)
+                val notifListeners = try {
+                    Settings.Secure.getString(
+                        context.contentResolver,
+                        "enabled_notification_listeners")
+                        ?: "" } catch (e: Exception) { "" }
+                val a11y = try {
+                    Settings.Secure.getString(
+                        context.contentResolver,
+                        Settings.Secure
+                            .ENABLED_ACCESSIBILITY_SERVICES)
+                        ?: "" } catch (e: Exception) { "" }
+                listOf(
+                "Permissions" to listOf(
+                    "overlay(canDrawOverlays)=" +
+                        Settings.canDrawOverlays(context),
+                    "notificationListener=" +
+                        notifListeners.contains(
+                            context.packageName),
+                    "usageAccess=" + hasUsageAccess(context),
+                    "accessibility=" +
+                        a11y.contains(context.packageName),
+                    "homeRoleHeld=" + (rm?.isRoleHeld(
+                        RoleManager.ROLE_HOME)),
+                    "postNotifications=" + (context
+                        .checkSelfPermission(
+                            Manifest.permission
+                                .POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED),
+                    "sdk=" + Build.VERSION.SDK_INT +
+                        " device=" + Build.MANUFACTURER +
+                        " " + Build.MODEL),
+                "Live Capsule" to (listOf(
+                    "connected=" +
+                        IslandState.connected.value,
+                    "mode=" + IslandState.mode.value,
+                    "events=" +
+                        IslandState.events.value.size,
+                    "launcherFg=" +
+                        IslandState.launcherForeground.value,
+                    "libraryFg=" +
+                        IslandState.libraryForeground.value,
+                    "searchFg=" +
+                        IslandState.searchForeground.value) +
+                    tagged("capsule", "island")),
+                "Taskbar" to (listOf(
+                    "enabled=" + prefs.taskbarEnabled,
+                    "screens=" + prefs.taskbarScreens,
+                    "dockPosition=" + prefs.dockPosition) +
+                    tagged("taskbar", "library")),
+                "Widgets" to (listOf(
+                    "placed=" + prefs.placedWidgets.size,
+                    "gridSize=" + prefs.gridSize) +
+                    prefs.placedWidgets.map { w ->
+                        "id=${w.widgetId} page=${w.page} " +
+                        "foot=${w.cols}x${w.rows} " +
+                        "native=${placedNativeCols(w)}x" +
+                        "${placedNativeRows(w)} " +
+                        "scale=${w.scalePct}% " +
+                        "at=${w.col},${w.row}" } +
+                    tagged("widget")),
+                "Split screen" to tagged("split"),
+                "Overlay diagnostics" to lines.ifEmpty {
+                    listOf("(no log lines yet)") })
+            }
+            diagSections.forEach { (title, lines) ->
+                SettingsCard("about", title) {
+                    lines.forEach { line ->
+                        Text(line,
+                            color = theme.onSheet
+                                .copy(alpha = .8f),
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .padding(vertical = 2.dp)) }
+                }
             }
         }
         Spacer(Modifier.height(24.dp))

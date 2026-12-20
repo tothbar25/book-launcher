@@ -46,6 +46,7 @@ class SplitTrampolineActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var launched = false
     private var handedBack = false
+    private var handBackLaunched = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +64,11 @@ class SplitTrampolineActivity : Activity() {
         if (pkg == null || cls == null) { finish(); return }
         // Post so this window is fully the foreground
         // full-screen activity before adjacent launch.
+        OverlayDiagnostics.log(this, "split",
+            "trampoline resume target=$pkg/$cls " +
+            "foreground=" +
+            intent.getStringExtra(EXTRA_FOREGROUND) +
+            " multiWindow=$isInMultiWindowMode")
         window.decorView.post {
             val target = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -71,16 +77,24 @@ class SplitTrampolineActivity : Activity() {
                     Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
                     Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
             try { startActivity(target) }
-            catch (e: Exception) { finish(); return@post }
+            catch (e: Exception) {
+                OverlayDiagnostics.log(this, "split",
+                    "target launch failed: $e")
+                finish(); return@post }
+            OverlayDiagnostics.log(this, "split",
+                "adjacent launch sent")
             handler.postDelayed({ handBack() }, 600)
             handler.postDelayed({ handBack() }, 1300)
-            handler.postDelayed({ giveUp() }, 2000)
+            handler.postDelayed({ handBack() }, 2200)
+            handler.postDelayed({ giveUp() }, 3500)
         }
     }
 
     override fun onMultiWindowModeChanged(
             isInMultiWindowMode: Boolean) {
         super.onMultiWindowModeChanged(isInMultiWindowMode)
+        OverlayDiagnostics.log(this, "split",
+            "multiWindowModeChanged=$isInMultiWindowMode")
         if (isInMultiWindowMode)
             handler.postDelayed({ handBack() }, 250)
     }
@@ -91,26 +105,67 @@ class SplitTrampolineActivity : Activity() {
         handedBack = true
         val foregroundPkg =
             intent.getStringExtra(EXTRA_FOREGROUND)
-        if (foregroundPkg != null &&
-            foregroundPkg != packageName) {
-            val back = packageManager
+        // v119 (Barney: split collapses / never
+        // triggers visually): two collapse causes.
+        // (1) Without usage access the foreground
+        // package is unknown, hand-back launched
+        // nothing and finish() removed the only
+        // occupant of this pane, collapsing split.
+        // Fall back to Boo(k) home in this pane so
+        // split is visible and an app can be picked.
+        // (2) finish() 250ms after launching the
+        // hand-back app raced its resume; finishing
+        // the task root before it covered us also
+        // collapsed the pane. Now finish only from
+        // onStop, once the hand-back app actually
+        // covers this activity.
+        val back = if (foregroundPkg != null &&
+            foregroundPkg != packageName)
+            packageManager
                 .getLaunchIntentForPackage(foregroundPkg)
-            if (back != null) {
-                // Into THIS task/pane: strip NEW_TASK /
-                // RESET_TASK_IF_NEEDED so the previous
-                // app replaces us in the split pane
-                // instead of its task collapsing split.
-                back.flags = Intent.FLAG_ACTIVITY_NO_ANIMATION
-                try { startActivity(back) }
-                catch (e: Exception) { }
-            }
+            else Intent(this, MainActivity::class.java)
+        OverlayDiagnostics.log(this, "split",
+            "handBack foreground=$foregroundPkg " +
+            "launch=${back?.component}")
+        if (back != null) {
+            back.flags = Intent.FLAG_ACTIVITY_NO_ANIMATION
+            try { startActivity(back)
+                handBackLaunched = true }
+            catch (e: Exception) {
+                OverlayDiagnostics.log(this, "split",
+                    "handBack launch failed: $e") }
         }
-        handler.postDelayed({ if (!isFinishing) finish() }, 250)
+        // Safety: if onStop never comes (hand-back
+        // app already resumed in pane), finish late
+        // rather than holding the pane forever.
+        handler.postDelayed({
+            if (!isFinishing && handBackLaunched) {
+                OverlayDiagnostics.log(this, "split",
+                    "finish (late safety)")
+                finish() } }, 4000)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (handBackLaunched && !isFinishing) {
+            OverlayDiagnostics.log(this, "split",
+                "covered by hand-back app, finishing")
+            finish()
+        }
     }
 
     private fun giveUp() {
         if (isFinishing) return
-        if (!isInMultiWindowMode && !handedBack) {
+        OverlayDiagnostics.log(this, "split",
+            "giveUp check multiWindow=" +
+            "$isInMultiWindowMode handedBack=$handedBack")
+        if (isInMultiWindowMode) {
+            // In split: never finish as sole pane
+            // occupant. Hand back (or stay visible).
+            if (!handedBack) handBack()
+            return
+        }
+        if (!handedBack) {
             // OEM refused the split (target is full
             // screen). Say so plainly; Pop-up window
             // is the route that works on this device.

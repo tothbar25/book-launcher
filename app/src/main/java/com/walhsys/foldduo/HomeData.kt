@@ -31,7 +31,15 @@ data class PlacedWidget(val page: Int, val widgetId: Int, val cols: Int = 4, val
                         // v101 (Barney): opt-in force the
                         // widget into the squircle outline
                         // shown in page edit (clip corners).
-                        val squircle: Boolean = false)
+                        val squircle: Boolean = false,
+                        // v119: native span stored explicitly
+                        // (0 = derive from footprint). Scale
+                        // down (75/50%) footprint rounding is
+                        // not invertible from footprint alone;
+                        // deriving grew widgets by a cell when
+                        // returning to 100%.
+                        val nativeCols: Int = 0,
+                        val nativeRows: Int = 0)
 
 fun appKey(app: AppEntry) = app.packageName + "/" + app.className
 
@@ -73,29 +81,50 @@ fun encodePinned(list: List<PinnedApp>) =
 
 fun parseWidgets(raw: String?): List<PlacedWidget> = (raw ?: "").split(";").mapNotNull { e ->
     val p = e.split("|")
-    if (p.size == 4 || p.size == 6 || p.size == 7 || p.size == 8) {
+    if (p.size == 4 || p.size == 6 || p.size == 7 || p.size == 8 || p.size == 10) {
         val page = p[0].toIntOrNull(); val id = p[1].toIntOrNull()
         val cols = p[2].toIntOrNull(); val rows = p[3].toIntOrNull()
         val col = if (p.size >= 6) p[4].toIntOrNull() ?: -1 else -1
         val row = if (p.size >= 6) p[5].toIntOrNull() ?: -1 else -1
         val scalePct = if (p.size >= 7)
-            (p[6].toIntOrNull() ?: 100).coerceIn(100, 200) else 100
-        val squircle = p.size == 8 && p[7] == "1"
+            (p[6].toIntOrNull() ?: 100).coerceIn(50, 200) else 100
+        val squircle = p.size >= 8 && p[7] == "1"
+        val nativeCols = if (p.size == 10) (p[8].toIntOrNull() ?: 0).coerceIn(0, 12) else 0
+        val nativeRows = if (p.size == 10) (p[9].toIntOrNull() ?: 0).coerceIn(0, 12) else 0
         if (page != null && id != null && cols != null && rows != null)
-            PlacedWidget(page, id, cols.coerceIn(1, 8), rows.coerceIn(1, 8),
-                col, row, scalePct, squircle) else null
+            // v119: dense grids reach 10 cols; the old
+            // 1..8 clamp shrank David's 10-wide widget
+            // on every reload.
+            PlacedWidget(page, id, cols.coerceIn(1, 12), rows.coerceIn(1, 12),
+                col, row, scalePct, squircle, nativeCols, nativeRows) else null
     } else null
 }
 fun encodeWidgets(list: List<PlacedWidget>) =
-    list.joinToString(";") { "${it.page}|${it.widgetId}|${it.cols}|${it.rows}|${it.col}|${it.row}|${it.scalePct}|${if (it.squircle) 1 else 0}" }
+    list.joinToString(";") { "${it.page}|${it.widgetId}|${it.cols}|${it.rows}|${it.col}|${it.row}|${it.scalePct}|${if (it.squircle) 1 else 0}|${it.nativeCols}|${it.nativeRows}" }
 
 /** v57 widget scale-up maths (pure, tested). Footprint cells for a
  *  native span at [scalePct]: rounds UP so the scaled content always
  *  fits inside its footprint (1x2 at 200% = 2x4 exactly; 1x2 at
  *  150% = 2x3 footprint with the 1.5x content centred). */
-fun widgetScaledSpan(native: Int, scalePct: Int): Int =
-    kotlin.math.ceil(native.coerceAtLeast(1) *
-        scalePct.coerceIn(100, 200) / 100f).toInt().coerceAtLeast(1)
+fun widgetScaledSpan(native: Int, scalePct: Int): Int {
+    val pct = scalePct.coerceIn(50, 200)
+    val exact = native.coerceAtLeast(1) * pct / 100f
+    // Scale up rounds up (content fits footprint);
+    // scale down rounds nearest so 4 cells at 75%
+    // really frees a cell (3), 2 at 50% frees one (1).
+    return (if (pct >= 100) kotlin.math.ceil(exact)
+        else kotlin.math.floor(exact + 0.5f)).toInt()
+        .coerceAtLeast(1)
+}
+
+/** v119: stored native span wins; derive only for
+ *  placements saved before it existed. */
+fun placedNativeCols(w: PlacedWidget): Int =
+    if (w.nativeCols > 0) w.nativeCols
+    else widgetNativeSpan(w.cols, w.scalePct)
+fun placedNativeRows(w: PlacedWidget): Int =
+    if (w.nativeRows > 0) w.nativeRows
+    else widgetNativeSpan(w.rows, w.scalePct)
 
 /** Native span behind a footprint at [scalePct] (inverse of
  *  [widgetScaledSpan] for the offered 100/125/150/200 steps). */
@@ -111,19 +140,26 @@ fun widgetFootprintDp(cols: Int, rows: Int, cellWDp: Float,
     val pad = cellWDp * 0.06f
     val fw = cols * cellWDp - pad * 2
     val fh = rows * cellHDp - padVDp * 2
-    val scale = scalePct.coerceIn(100, 200) / 100f
+    val scale = scalePct.coerceIn(50, 200) / 100f
     return (fw to fh) to (fw / scale to fh / scale)
 }
 
-fun widgetNativeSpan(footprint: Int, scalePct: Int): Int =
+fun widgetNativeSpan(footprint: Int, scalePct: Int): Int {
+    val pct = scalePct.coerceIn(50, 200)
+    if (pct < 100) return kotlin.math.floor(
+        footprint.coerceAtLeast(1) * 100f / pct + 0.5f)
+        .toInt().coerceAtLeast(1)
     // Smallest native span whose scaled footprint reaches
     // this footprint (1 at 125% -> footprint 2 -> back to 1;
     // plain rounding gave 2 and broke the round trip).
-    (1..8).firstOrNull {
-        widgetScaledSpan(it, scalePct) >= footprint.coerceAtLeast(1)
-    } ?: 8
+    return (1..12).firstOrNull {
+        widgetScaledSpan(it, pct) >= footprint.coerceAtLeast(1)
+    } ?: 12
+}
 
-val WIDGET_SCALE_OPTIONS = listOf(100, 125, 150, 200)
+// v119 (partner: contents too big, cannot shrink):
+// scale down as well as up.
+val WIDGET_SCALE_OPTIONS = listOf(50, 75, 100, 125, 150, 200)
 
 /** v101 (Barney): built-in Suggested apps widget.
  *  Negative ids far below any AppWidgetHost id; each
@@ -175,7 +211,7 @@ fun remapPageAfterRemoval(page: Int, removed: List<Int>,
  *  native child transform performs this mapping. */
 fun widgetTouchToNative(x: Float, y: Float, scalePct: Int):
     Pair<Float, Float> {
-    val scale = scalePct.coerceIn(100, 200) / 100f
+    val scale = scalePct.coerceIn(50, 200) / 100f
     return (x / scale) to (y / scale)
 }
 
@@ -751,8 +787,9 @@ fun seedScaledWidgets(canonical: List<PlacedWidget>,
         val rows = if (scaleRows) kotlin.math.round(
             w.rows * toRows.toFloat() / canonicalRows.coerceAtLeast(1))
             .toInt().coerceIn(1, toRows) else w.rows
-        if (w.col < 0 || w.row < 0) w.copy(cols = cols, rows = rows)
+        if (w.col < 0 || w.row < 0) w.copy(cols = cols, rows = rows, nativeCols = 0, nativeRows = 0)
         else w.copy(cols = cols, rows = rows,
+            nativeCols = 0, nativeRows = 0,
             col = scaleCell(w.col, canonicalCols, toCols)
                 .coerceAtMost(toCols - cols),
             row = scaleCell(w.row, canonicalRows, toRows)
@@ -777,11 +814,15 @@ fun transposePinned(list: List<PinnedApp>): List<PinnedApp> =
 fun transposeWidgets(list: List<PlacedWidget>): List<PlacedWidget> =
     list.map { w ->
         if (w.col < 0 || w.row < 0)
-            w.copy(cols = w.rows.coerceIn(1, 8),
-                   rows = w.cols.coerceIn(1, 8))
+            w.copy(cols = w.rows.coerceIn(1, 12),
+                   rows = w.cols.coerceIn(1, 12),
+                   nativeCols = w.nativeRows,
+                   nativeRows = w.nativeCols)
         else w.copy(col = w.row, row = w.col,
-                    cols = w.rows.coerceIn(1, 8),
-                    rows = w.cols.coerceIn(1, 8)) }
+                    cols = w.rows.coerceIn(1, 12),
+                    rows = w.cols.coerceIn(1, 12),
+                    nativeCols = w.nativeRows,
+                    nativeRows = w.nativeCols) }
 
 /** v103 (Barney): layout inheritance, BOTH ways.
  *  Switching to a layout system that is not set up yet
@@ -861,6 +902,7 @@ fun inheritLayout(srcPinned: List<PinnedApp>,
                 if (cell != null) {
                     placed = w.copy(page = page,
                         cols = cols, rows = rows,
+                        nativeCols = 0, nativeRows = 0,
                         col = cell.first, row = cell.second)
                     for (c in cell.first until
                         cell.first + cols)
@@ -1756,6 +1798,30 @@ fun suggestedSizeOptions(gridCols: Int,
             { it.second }))
 }
 
+/** v119 (David + partner): granular per-axis resize
+ *  options, every cell from a shrink floor to the
+ *  grid cap. The provider minimum no longer floors
+ *  explicit resize: Samsung weather declares a
+ *  minWidth spanning all 10 dense columns, so David
+ *  only ever got 10-wide chips while the content
+ *  sat centred with wasted space both sides. The
+ *  floor is 60% of target (explicit user choice;
+ *  automatic placement still floors at the provider
+ *  minimum / 75% target, v117, so nothing squashes
+ *  by itself). Non-resizable axis keeps its target
+ *  (growing to the minimum if placed below it). */
+fun widgetAxisOptions(target: Int, lo: Int, hi: Int,
+                      cap: Int, resizable: Boolean): List<Int> {
+    val capC = cap.coerceAtLeast(1)
+    val t = target.coerceIn(1, capC)
+    val loBound = lo.coerceIn(1, capC)
+    if (!resizable) return listOf(
+        maxOf(t, loBound).coerceAtMost(capC))
+    val floor = minOf(loBound, maxOf(1,
+        kotlin.math.ceil(t * 0.6f).toInt()))
+    return (floor..capC).toList()
+}
+
 fun widgetSizeOptions(targetCols: Int, targetRows: Int,
                       minCols: Int, minRows: Int,
                       maxCols: Int, maxRows: Int,
@@ -1766,42 +1832,72 @@ fun widgetSizeOptions(targetCols: Int, targetRows: Int,
     val availRows = (gridRows - reservedTopRows).coerceAtLeast(1)
     val tc = targetCols.coerceIn(1, gridCols.coerceAtLeast(1))
     val tr = targetRows.coerceIn(1, availRows)
-    fun axis(target: Int, lo: Int, hi: Int, cap: Int,
-             resizable: Boolean): List<Int> {
-        // v117 (partner Brave widget squashed/cropped
-        // with tiny icons): candidates must never go
-        // BELOW the provider minimum (lo) — target/2
-        // and target-1 ignored it, so resize offered
-        // spans narrower than minWidth and the
-        // provider rendered its compact icon row,
-        // cropped by the frame. Non-resizable axis
-        // still offers at least the minimum so an
-        // already-too-small widget can grow out.
-        val loBound = lo.coerceIn(1, cap.coerceAtLeast(1))
-        if (!resizable) return listOf(
-            maxOf(target, loBound).coerceAtMost(
-                cap.coerceAtLeast(1)))
-        // v103: proportional steps + full-page cap,
-        // so denser grids reach the same physical
-        // sizes (target±1 stranded large spans).
-        val cands = listOf(lo, target / 2, target - 1,
-            target, target + 1,
-            kotlin.math.round(target * 1.5f).toInt(),
-            target * 2, hi, cap)
-        return cands.map { it.coerceIn(loBound,
-            cap.coerceAtLeast(1)) }
-            .distinct().sorted()
-    }
-    val widths = axis(tc, minCols, maxCols, gridCols,
-        resizeHorizontal)
-    val heights = axis(tr, minRows, maxRows, availRows,
-        resizeVertical)
+    val widths = widgetAxisOptions(tc, minCols, maxCols,
+        gridCols, resizeHorizontal)
+    val heights = widgetAxisOptions(tr, minRows, maxRows,
+        availRows, resizeVertical)
     val all = widths.flatMap { w -> heights.map { h -> w to h } }
-    return all.sortedWith(compareBy(
+    // Keep the extremes (smallest/largest) as well as
+    // the sizes nearest the target, so shrink options
+    // are never crowded out of the chip list.
+    val near = all.sortedWith(compareBy(
         { kotlin.math.abs(it.first - tc) +
           kotlin.math.abs(it.second - tr) },
-        { it.first * it.second })).take(12)
+        { it.first * it.second })).take(10)
+    // Target clamped into the offered axis range:
+    // a non-resizable widget placed below its
+    // minimum must only offer growing back to the
+    // minimum, never re-offer the squashed size.
+    val tcC = tc.coerceIn(widths.first(), widths.last())
+    val trC = tr.coerceIn(heights.first(), heights.last())
+    val extremes = listOf(
+        widths.first() to heights.first(),
+        widths.first() to trC, tcC to heights.first(),
+        widths.last() to heights.last(), tcC to trC)
+    return (near + extremes).distinct()
         .sortedWith(compareBy({ it.first }, { it.second }))
+}
+
+/** v119 (Barney, tall phones): side dock vertical
+ *  position as a bias -1 (top) .. 1 (bottom) in the
+ *  rail between the capsule reserve and the search
+ *  reserve. Default -0.35 is the settled v7 bias.
+ *  Dependents audited: taskbar dock copy and its
+ *  trigger follow this bias; the Library handle
+ *  centres on the taskbar dock bounds so it
+ *  follows automatically; search pill, capsule
+ *  anchor, page indicator and edit panels keep
+ *  their settled anchors (reserves keep the dock
+ *  clear of them at either extreme). Pure. */
+const val SIDE_DOCK_BIAS_DEFAULT = -0.35f
+fun sideDockBiasClamped(v: Float): Float =
+    v.coerceIn(-0.85f, 0.85f)
+fun sideDockCentreDp(surfaceHeightDp: Int, bias: Float,
+                     topReserveDp: Int = 72,
+                     bottomReserveDp: Int = 128): Float {
+    val avail = (surfaceHeightDp - topReserveDp -
+        bottomReserveDp).coerceAtLeast(1)
+    return topReserveDp + avail *
+        (sideDockBiasClamped(bias) + 1f) / 2f
+}
+fun sideDockBiasFromDrag(current: Float, deltaYPx: Float,
+                         railHeightPx: Float): Float =
+    if (railHeightPx <= 0f) sideDockBiasClamped(current)
+    else sideDockBiasClamped(current +
+        deltaYPx / (railHeightPx / 2f))
+
+/** v119: drag-handle snap. Span from drag travel
+ *  in px, snapped to whole cells, clamped to the
+ *  axis floor/cap. Pure, tested. */
+fun widgetDragSnapSpan(startSpan: Int, deltaPx: Float,
+                       cellPx: Float, minSpan: Int,
+                       maxSpan: Int): Int {
+    if (cellPx <= 0f) return startSpan
+    val cells = kotlin.math.floor(
+        deltaPx / cellPx + 0.5f).toInt()
+    return (startSpan + cells).coerceIn(
+        minSpan.coerceAtLeast(1),
+        maxSpan.coerceAtLeast(minSpan.coerceAtLeast(1)))
 }
 
 /** v117 (partner Brave widget): placement size

@@ -820,7 +820,8 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize()
                     .padding(top = topReserve.dp + islandShift, bottom = bottomReserve.dp),
-                    contentAlignment = BiasAlignment(0f, -0.35f)) {
+                    contentAlignment = BiasAlignment(0f,
+                        prefs.sideDockBias)) {
                     Box(Modifier.scale(dockScale)) {
                         DockBar(dock, recents, vertical = true, prefs = prefs, allApps = apps,
                             suggestedKeys = suggestedDockKeys,
@@ -837,6 +838,34 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 if (prefs.searchButtonStyle == "separate" &&
                     !onLibraryPage && !pageEdit && !searchOverlayOpen) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
                     SearchDots(vertical = true, dotColour = searchDotColour, providerId = prefs.searchProvider, prefs = prefs, onDeviceSearch = onSearch, onGoogleSearch = onGoogleSearch)
+                }
+                // v119: drag the side dock up/down in
+                // page edit (settings slider mirrors).
+                if (pageEdit) Box(Modifier.fillMaxSize()
+                    .zIndex(20f)
+                    .pointerInput(prefs.sideDockBias) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            prefs.updateSideDockBias(
+                                sideDockBiasFromDrag(
+                                    prefs.sideDockBias,
+                                    drag.y,
+                                    size.height.toFloat()))
+                        }
+                    },
+                    contentAlignment = BiasAlignment(0f,
+                        prefs.sideDockBias)) {
+                    Box(Modifier.width(44.dp)
+                        .height(64.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(LocalDuoTheme.current.accent
+                            .copy(alpha = .85f))
+                        .border(1.5.dp, LocalDuoTheme.current.onAccent,
+                            RoundedCornerShape(22.dp)),
+                        contentAlignment =
+                            Alignment.Center) {
+                        DuoGlyph("dock",
+                            LocalDuoTheme.current.onAccent, 20.dp) }
                 }
                }
               }

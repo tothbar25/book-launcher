@@ -1798,6 +1798,25 @@ fun suggestedSizeOptions(gridCols: Int,
             { it.second }))
 }
 
+/** v120 (Barney: Suggested always like other
+ *  widgets): Suggested gets the same Width /
+ *  Height chip rows as native widgets, derived
+ *  from its offered spans, current span always
+ *  included so the selected chip exists. Pure. */
+fun suggestedAxisOptions(gridCols: Int, gridRows: Int,
+                         currentCols: Int,
+                         currentRows: Int):
+        Pair<List<Int>, List<Int>> {
+    val opts = suggestedSizeOptions(gridCols, gridRows)
+    val widths = (opts.map { it.first } + currentCols)
+        .filter { it in 1..gridCols.coerceAtLeast(1) }
+        .distinct().sorted()
+    val heights = (opts.map { it.second } + currentRows)
+        .filter { it in 1..gridRows.coerceAtLeast(1) }
+        .distinct().sorted()
+    return widths to heights
+}
+
 /** v119 (David + partner): granular per-axis resize
  *  options, every cell from a shrink floor to the
  *  grid cap. The provider minimum no longer floors

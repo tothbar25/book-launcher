@@ -809,3 +809,5 @@ to v107 (verified before delivery).
 - v118 (0.118.0/124): no new permission/endpoint/SDK/data; widget border/grid metrics, bottom taskbar handle tap+swipe summon only. Three new user-visible strings, translated in all 19 languages; changelog EN+HU, Settings history. Direct update over v117, cert identical (verified before delivery).
 
 - v119 (0.119.0/125): no new permission/endpoint/SDK/data; widget resize/scale UI only. Play blockers unchanged (privacy URL, release signing/AAB, declarations, listing/rating, coffee merchant).
+
+- v120 (0.120.0/126): no new permission/endpoint/SDK/data; activity orientation policy (slab/cover portrait, inner free), Library scroll reset, Dock settings deep link, taskbar/Library state lock, widget edit panel/handles, dock reset button. Two new user-visible strings ("All dock settings", "Reset position & height", translated x19; changelog EN+HU, Settings history). Direct update over v119, cert identical (verified before delivery). Play blockers unchanged (privacy URL, release signing/AAB, declarations, listing/rating, coffee merchant).

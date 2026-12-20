@@ -410,6 +410,41 @@ fun taskbarBackDebounced(lastHandledMs: Long,
                          nowMs: Long): Boolean =
     lastHandledMs > 0L && nowMs - lastHandledMs < 250L
 
+/** v120 (Barney screenshot: taskbar off while the
+ *  Library stayed open; swipe-out must retract
+ *  BOTH at the same time): ROOT CAUSE was two
+ *  independent booleans (shown / libraryOpen) plus
+ *  a separate Library activity. updateShown(false)
+ *  cleared both booleans locally but never told
+ *  the Library activity to close, so every
+ *  swipe-out path on the bar (dock gaps, icon
+ *  drag, handle) orphaned the Library on screen
+ *  with no taskbar beside it.
+ *  One locked phase replaces the booleans:
+ *  Library implies the taskbar rail is shown, and
+ *  the only way out of Library is retractLibrary
+ *  (back / return handle -> taskbar alone) or
+ *  hideAll (swipe out, X, launch, search, Back,
+ *  auto-hide, keyboard, launcher foreground),
+ *  which closes the Library activity in the same
+ *  transition. No state exists where the Library
+ *  is open and the taskbar is off. Pure, tested. */
+enum class TaskbarPhase { Hidden, Taskbar, Library }
+
+fun taskbarPhaseTransition(current: TaskbarPhase,
+                           event: String): TaskbarPhase =
+    when (event) {
+        "show" -> if (current == TaskbarPhase.Hidden)
+            TaskbarPhase.Taskbar else current
+        "openLibrary" ->
+            if (current == TaskbarPhase.Taskbar)
+                TaskbarPhase.Library else current
+        "retractLibrary" ->
+            if (current == TaskbarPhase.Library)
+                TaskbarPhase.Taskbar else current
+        "hideAll" -> TaskbarPhase.Hidden
+        else -> current }
+
 class TaskbarOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -437,11 +472,23 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         get() = if (shownRailOnly) railRoot ?: fullRoot
             else fullRoot ?: railRoot
     private val handler = Handler(Looper.getMainLooper())
-    private var shown by mutableStateOf(false)
+    // v120: one locked phase (see
+    // taskbarPhaseTransition). shown/libraryOpen
+    // are derived reads of it, so composition and
+    // every existing guard keep working while the
+    // impossible state (Library open, taskbar off)
+    // cannot be represented.
+    private var phase by mutableStateOf(
+        TaskbarPhase.Hidden)
+    private val shown: Boolean
+        get() = phase != TaskbarPhase.Hidden
     // v103: Library overlay open alongside the bar —
     // no auto-hide, tap-outside does not hide, the
     // handle becomes the return handle's pair.
-    private var libraryOpen by mutableStateOf(false)
+    private val libraryOpen: Boolean
+        get() = phase == TaskbarPhase.Library
+    private fun transition(event: String) {
+        phase = taskbarPhaseTransition(phase, event) }
     // v105: shown window currently rail/band-sized
     // (Library alongside); composition reads it for
     // bottom-band frame padding.
@@ -548,7 +595,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // Library — bar is already alongside, just
             // resume auto-hide (summon if it hid).
             "summon" -> handler.postDelayed({
-                libraryOpen = false
+                transition("retractLibrary")
                 // v105: restore full-screen shown
                 // window + trigger touchability now
                 // the Library is gone.
@@ -560,7 +607,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             // v103: X / app launch from the Library
             // closes everything, bar included.
             "hide" -> handler.post {
-                libraryOpen = false
+                transition("retractLibrary")
                 if (shown) updateShown(false) }
         }
         return START_STICKY
@@ -783,7 +830,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private fun closeImmediately() {
         handler.removeCallbacks(autoHide)
         handler.removeCallbacks(removeShownWindow)
-        shown = false
+        // v120 state lock: keyboard/launcher closing
+        // the bar closes the Library with it.
+        if (libraryOpen)
+            LibraryOverlayState.requestClose()
+        transition("hideAll")
         windowShown = false
         shownRailOnly = false
         menuApp = null
@@ -816,15 +867,22 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             if (fullRoot == null && railRoot == null)
                 buildShownWindow()
             windowShown = true
-            shown = true
+            transition("show")
             OverlayDiagnostics.log(this, "taskbar",
                 "shown libraryOpen=$libraryOpen")
             loadAppsAsync()
             if (!libraryOpen)
                 handler.postDelayed(autoHide, 5000)
         } else {
-            shown = false
-            libraryOpen = false
+            // v120 state lock: hiding the taskbar
+            // retracts the Library in the SAME
+            // transition (swipe out = both go).
+            // Clearing a local flag alone orphaned
+            // the Library activity on screen.
+            val wasLibrary = libraryOpen
+            transition("hideAll")
+            if (wasLibrary)
+                LibraryOverlayState.requestClose()
             // Slide-out first in the still-full-size
             // shown window, remove it after — never
             // resize it down to the trigger strip.
@@ -1217,7 +1275,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // window excludes the dock rail, this bar
         // remains live beside it. No auto-hide while
         // the Library is open.
-        libraryOpen = true
+        transition("openLibrary")
         handler.removeCallbacks(autoHide)
         menuApp = null
         // v105: shrink the shown window to the rail
@@ -1473,8 +1531,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                     if (stage >= 2 &&
                                                             rev <= 1 &&
                                                             libraryOpen) {
-                                                        libraryOpen =
-                                                            false
+                                                        transition(
+                                                            "retractLibrary")
                                                         LibraryOverlayState
                                                             .requestRetract()
                                                         layoutWindow()

@@ -3,6 +3,7 @@ package com.walhsys.foldduo
 import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -50,8 +51,22 @@ class SettingsActivity : ComponentActivity() {
     // to it instead of being swallowed as "no change".
     private var sectionRequestNonce by mutableIntStateOf(0)
 
+    // v120 (David slab): Settings follows the same
+    // orientation policy as home — portrait on slab/
+    // cover, free on inner foldable/tablet.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyLauncherOrientation(this)
+    }
+    override fun onMultiWindowModeChanged(
+            isInMultiWindowMode: Boolean,
+            newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        applyLauncherOrientation(this)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyLauncherOrientation(this)
         // v60: no cross-fade — it ghosted double headers
         // over the launcher (Barney video). Opaque switch.
         if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -99,7 +114,11 @@ class SettingsActivity : ComponentActivity() {
                                 androidx.compose.ui.unit.LayoutDirection.Rtl
                             else androidx.compose.ui.unit.LayoutDirection.Ltr) {
                     SettingsRoot(prefs, sectionRequest,
-                        sectionRequestNonce) { moveTaskToBack(true) }
+                        sectionRequestNonce,
+                        onAllDockSettings = {
+                            sectionRequest = "home/dock"
+                            sectionRequestNonce++ }) {
+                        moveTaskToBack(true) }
                 }
             }
         }
@@ -119,6 +138,7 @@ private enum class SettingsDest { Settings, Interests, HiddenApps, SetupWizard, 
 @androidx.compose.runtime.Composable
 private fun SettingsRoot(prefs: Prefs, sectionRequest: String?,
                          sectionRequestNonce: Int = 0,
+                         onAllDockSettings: () -> Unit = {},
                          onExitToBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Fresh install opening Settings first still gets the wizard;
@@ -252,7 +272,13 @@ private fun SettingsRoot(prefs: Prefs, sectionRequest: String?,
                 dest = SettingsDest.Settings }
         }
         if (dockPickerOpen)
-            DockPickerDialog(prefs, visibleApps, dock) { dockPickerOpen = false }
+            DockPickerDialog(prefs, visibleApps, dock,
+                onAllDockSettings = {
+                    // Already in Settings: deep-link in
+                    // place to Home screen > Dock.
+                    dockPickerOpen = false
+                    onAllDockSettings() }) {
+                dockPickerOpen = false }
         AppLockOverlay(prefs)
     }
 }

@@ -22,6 +22,9 @@ import java.io.File
 class SafeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v120: safe mode follows home orientation policy.
+        try { applyLauncherOrientation(this) }
+        catch (e: Throwable) { }
         // v60: honour the custom language choice even
         // without Prefs (read the one key directly).
         try { I18nState.applyChoice(

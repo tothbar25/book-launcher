@@ -2001,6 +2001,12 @@ class Prefs(context: Context) {
         sideDockBias = sideDockBiasClamped(v)
         sp.edit().putFloat("sideDockBias",
             sideDockBias).apply() }
+    /** v120 (Barney): menu button resetting dock
+     *  position + side-dock height to defaults
+     *  (right, bias -0.35) in one tap. */
+    fun resetDockPositionAndHeight() {
+        updateDockPosition("right")
+        updateSideDockBias(SIDE_DOCK_BIAS_DEFAULT) }
     var dockFrameless by mutableStateOf(
         sp.getBoolean("dockFrameless", false)); private set
     fun updateDockFrameless(v: Boolean) {
@@ -2748,18 +2754,15 @@ val colourSchemeOptions = listOf(
     "blue" to "Boo(k) Blue")
 
 class MainActivity : ComponentActivity() {
-    /** v13: cover screen is portrait-only; the inner screen is free.
-     *  smallestScreenWidthDp < 600 is the cover display on the Fold. */
-    private fun applyCoverOrientationLock() {
-        // v16 split screen: never force portrait in multi-window —
-        // the user may run Boo(k) in half the screen beside an app.
-        requestedOrientation =
-            if (!isInMultiWindowMode &&
-                DeviceForm.isFoldableOrLarge(this) &&
-                resources.configuration.smallestScreenWidthDp < 600)
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
+    /** v13 cover portrait-only; v120 (David slab):
+     *  a slab acts like a cover screen too. The old
+     *  lock required isFoldableOrLarge(), leaving
+     *  slabs UNSPECIFIED to rotate landscape. Policy
+     *  now lives in launcherRequestedOrientation:
+     *  < 600dp display (slab/cover) portrait, inner
+     *  foldable/tablet free, multi-window unforced. */
+    private fun applyCoverOrientationLock() =
+        applyLauncherOrientation(this)
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyCoverOrientationLock()
@@ -3456,7 +3459,11 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
         // would swallow every touch (v15 freeze). See IconDragGhost.
         DragGhostOverlay(prefs, visibleApps)
         WidgetDragGhostOverlay()
-        if (dockPickerOpen) DockPickerDialog(prefs, visibleApps, dock) { dockPickerOpen = false }
+        if (dockPickerOpen) DockPickerDialog(prefs, visibleApps, dock,
+            onAllDockSettings = {
+                dockPickerOpen = false
+                openSettings("home/dock") }) {
+            dockPickerOpen = false }
         AppLockOverlay(prefs)
         // v16 first-start setup wizard: fresh installs only (Prefs
         // marks existing users done; they can re-run it from
@@ -8915,169 +8922,10 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         }
                     }
                 })
-                // v119 (Barney): flexible drag handles
-                // return, done properly: right/bottom
-                // edge pills + corner, snap to whole
-                // cells, live preview (provider told the
-                // exact preview dp by the size-options
-                // effect), commit on release. Root
-                // coordinates via each handle's own
-                // onGloballyPositioned, so preview
-                // growth cannot feed back into the drag
-                // (the v55 local-delta trap). Width/
-                // Height chips below stay as the precise
-                // fallback. Non-resizable axes get no
-                // handle.
-                val handleResH = isSuggestedWidget(
-                    placed.widgetId) || info == null ||
-                    (info!!.resizeMode and
-                        AppWidgetProviderInfo
-                            .RESIZE_HORIZONTAL != 0)
-                val handleResV = isSuggestedWidget(
-                    placed.widgetId) || info == null ||
-                    (info!!.resizeMode and
-                        AppWidgetProviderInfo
-                            .RESIZE_VERTICAL != 0)
-                val cellWPx = with(density) {
-                    cellWidthDp.dp.toPx() }
-                val cellHPx = with(density) {
-                    cellHeightDp.dp.toPx() }
-                val minFootCols = widgetScaledSpan(
-                    widgetAxisOptions(nativeCols,
-                        nativeCols, nativeCols,
-                        gridCols, true).first(),
-                    placed.scalePct)
-                val minFootRows = widgetScaledSpan(
-                    widgetAxisOptions(nativeRows,
-                        nativeRows, nativeRows,
-                        gridRows, true).first(),
-                    placed.scalePct)
-                fun handleModifier(horizontal: Boolean,
-                                   vertical: Boolean,
-                                   rootState: MutableState<Offset>): Modifier =
-                    Modifier.onGloballyPositioned {
-                        rootState.value =
-                            it.positionInRoot() }
-                    .pointerInput(placed.widgetId,
-                        horizontal, vertical) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitPointerEvent(
-                                PointerEventPass.Initial)
-                                .changes.firstOrNull {
-                                    it.changedToDown() }
-                                ?: continue
-                            down.consume()
-                            InteractionGuard
-                                .claimEditDrag(true)
-                            val downRoot = rootState.value +
-                                down.position
-                            val startCols = previewCols
-                            val startRows = previewRows
-                            while (true) {
-                                val ev = awaitPointerEvent(
-                                    PointerEventPass.Initial)
-                                val ch = ev.changes
-                                    .firstOrNull {
-                                        it.id == down.id }
-                                    ?: break
-                                ch.consume()
-                                val accum = rootState.value +
-                                    ch.position - downRoot
-                                if (horizontal) {
-                                    val nc = widgetDragSnapSpan(
-                                        startCols, accum.x,
-                                        cellWPx, minFootCols,
-                                        gridCols)
-                                    if (nc != previewCols) {
-                                        previewCols = nc
-                                        Haptics.pageSnap() } }
-                                if (vertical) {
-                                    val nr = widgetDragSnapSpan(
-                                        startRows, accum.y,
-                                        cellHPx, minFootRows,
-                                        gridRows)
-                                    if (nr != previewRows) {
-                                        previewRows = nr
-                                        Haptics.pageSnap() } }
-                                if (ch.changedToUp() ||
-                                    !ch.pressed) {
-                                    InteractionGuard
-                                        .claimEditDrag(false)
-                                    prefs.resizeWidget(
-                                        placed.widgetId,
-                                        previewCols,
-                                        previewRows,
-                                        gridCols, gridRows,
-                                        nativeCols =
-                                            widgetNativeSpan(
-                                                previewCols,
-                                                placed.scalePct),
-                                        nativeRows =
-                                            widgetNativeSpan(
-                                                previewRows,
-                                                placed.scalePct))
-                                    break
-                                }
-                            }
-                        }
-                    }
-                }
-                val handleRootR = remember(placed.widgetId) {
-                    mutableStateOf(Offset.Zero) }
-                val handleRootB = remember(placed.widgetId) {
-                    mutableStateOf(Offset.Zero) }
-                val handleRootC = remember(placed.widgetId) {
-                    mutableStateOf(Offset.Zero) }
-                if (handleResH) Box(Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(36.dp).fillMaxHeight()
-                    .then(handleModifier(true, false,
-                        handleRootR)),
-                    contentAlignment = Alignment.CenterEnd) {
-                    Box(Modifier.padding(end = 2.dp)
-                        .width(10.dp).height(48.dp)
-                        .background(theme.accent,
-                            RoundedCornerShape(50))
-                        .border(1.5.dp, theme.onAccent,
-                            RoundedCornerShape(50))) }
-                if (handleResV) Box(Modifier
-                    .align(Alignment.BottomCenter)
-                    .height(36.dp).fillMaxWidth()
-                    .then(handleModifier(false, true,
-                        handleRootB)),
-                    contentAlignment =
-                        Alignment.BottomCenter) {
-                    Box(Modifier.padding(bottom = 2.dp)
-                        .height(10.dp).width(48.dp)
-                        .background(theme.accent,
-                            RoundedCornerShape(50))
-                        .border(1.5.dp, theme.onAccent,
-                            RoundedCornerShape(50))) }
-                if (handleResH && handleResV) Box(Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(40.dp)
-                    .then(handleModifier(true, true,
-                        handleRootC)),
-                    contentAlignment =
-                        Alignment.BottomEnd) {
-                    Box(Modifier.padding(end = 2.dp,
-                            bottom = 2.dp)
-                        .size(24.dp)
-                        .background(theme.accent,
-                            RoundedCornerShape(50))
-                        .border(1.5.dp, theme.onAccent,
-                            RoundedCornerShape(50)),
-                        contentAlignment =
-                            Alignment.Center) {
-                        DuoGlyph("widget",
-                            theme.onAccent, 12.dp) } }
-                // v51 (Barney): drag handles (edge lines +
-                // corner dot) and the snap-grid lines are
-                // were gone in v51; v119 handles above are live — widget size is set from the preset
-                // size chips in the edit bar below, so dead
-                // drag affordances only confused. Dragging
-                // the widget body still moves it.
+                // v120 (Barney): hand-slide drag sizing
+                // handles removed — Width / Height
+                // options in the single edit panel
+                // below are the sizing control.
                 // v17: edit bar lives in a screen-anchored frame at the
                 // bottom (like page edit), in a Popup so it can never be
                 // clipped by the widget/grid bounds — v16's in-widget bar
@@ -9095,14 +8943,17 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 // widget can shrink one axis at a time;
                 // Suggested keeps combined size chips.
                 val sizeOptions = remember(info, gridCols, gridRows,
-                    placed.page) {
+                    placed.page, nativeCols, nativeRows) {
                     val wi = info
-                    if (isSuggestedWidget(placed.widgetId))
-                        Triple(suggestedSizeOptions(gridCols,
-                            gridRows)
-                            .ifEmpty { listOf(
-                                placed.cols to placed.rows) },
-                            emptyList<Int>(), emptyList<Int>())
+                    if (isSuggestedWidget(placed.widgetId)) {
+                        // v120: Suggested sizes exactly
+                        // like native widgets — Width /
+                        // Height rows, no combined chips.
+                        val (sw, sh) = suggestedAxisOptions(
+                            gridCols, gridRows,
+                            nativeCols, nativeRows)
+                        Triple(emptyList<Pair<Int, Int>>(),
+                            sw, sh) }
                     else if (wi == null) Triple(
                         listOf(placed.cols to placed.rows),
                         emptyList<Int>(), emptyList<Int>())
@@ -9190,6 +9041,14 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 val dockReservePx = with(density) {
                     dockReserveDp.dp.roundToPx() }
                 val dockLeft = effDock == "left"
+                // v120 (Barney video: Weekend +
+                // Suggested panels stacked): the panel
+                // renders ONLY for the widget holding
+                // the single edit claim — composition
+                // gate, not an effect that can lag a
+                // frame behind the other panel.
+                if (InteractionGuard.editingWidgetId ==
+                        placed.widgetId)
                 Popup(popupPositionProvider = object :
                     androidx.compose.ui.window.PopupPositionProvider {
                     override fun calculatePosition(
@@ -9226,8 +9085,10 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     shadowElevation = 12.dp,
                     modifier = Modifier.widthIn(max = panelMaxDp.dp)
                         .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
-                  Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                      horizontalAlignment = Alignment.CenterHorizontally) {
+                  Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement =
+                          Arrangement.spacedBy(6.dp)) {
                     if (sizeOptions.second.isNotEmpty()) {
                     // v119 Width / Height rows.
                     Row(verticalAlignment =
@@ -9237,8 +9098,9 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             fontSize = 13.sp, maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 10.dp, end = 4.dp))
+                            modifier = Modifier
+                                .width(64.dp)
+                                .padding(start = 10.dp))
                     Row(Modifier.horizontalScrollWithEdgeFade()
                         .padding(end = 10.dp),
                         horizontalArrangement =
@@ -9268,8 +9130,9 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             fontSize = 13.sp, maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 10.dp, end = 4.dp))
+                            modifier = Modifier
+                                .width(64.dp)
+                                .padding(start = 10.dp))
                     Row(Modifier.horizontalScrollWithEdgeFade()
                         .padding(end = 10.dp),
                         horizontalArrangement =
@@ -9330,8 +9193,9 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             fontSize = 13.sp, maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 10.dp, end = 4.dp))
+                            modifier = Modifier
+                                .width(64.dp)
+                                .padding(start = 10.dp))
                     Row(Modifier.horizontalScrollWithEdgeFade()
                         .padding(end = 10.dp),
                         horizontalArrangement =
@@ -10058,7 +9922,12 @@ fun isHomeRoleHeld(context: Context): Boolean {
 /** Dock customisation picker (v11): up to 5 pinned, order = tap order. */
 @Composable
 fun DockPickerDialog(prefs: Prefs, apps: List<AppEntry>,
-                     dock: List<AppEntry>, onDismiss: () -> Unit) {
+                     dock: List<AppEntry>,
+                     // v120 (Barney): full-settings escape
+                     // hatch from the page-edit Dock menu,
+                     // deep-linked to Home screen > Dock.
+                     onAllDockSettings: (() -> Unit)? = null,
+                     onDismiss: () -> Unit) {
     val selected = prefs.dockKeys ?: dock.map { appKey(it) }.take(5)
     val withFolders = remember(apps, prefs.folders) {
         prefs.folders.map { prefs.folderEntry(it) } + apps }
@@ -10098,6 +9967,22 @@ fun DockPickerDialog(prefs: Prefs, apps: List<AppEntry>,
                 "bottom" to "Bottom", "right" to "Right"),
                 prefs.dockPosition) {
                 prefs.updateDockPosition(it) }
+            // v120 (Barney): this quick menu only covers
+            // apps/count/position; name the way to the
+            // rest plainly and deep-link straight there.
+            Spacer(Modifier.height(14.dp))
+            FlowRow(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp),
+                verticalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                DuoChip("Reset position & height", false) {
+                    Haptics.toggle()
+                    prefs.resetDockPositionAndHeight() }
+                if (onAllDockSettings != null)
+                    DuoChip("All dock settings", false) {
+                        Haptics.toggle()
+                        onAllDockSettings() }
+            }
         })
 }
 
@@ -11219,6 +11104,8 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                 onIconDrop = onIconDrop, onDragStart = onLibraryDragStart,
                                 onDragMove = onLibraryDragMove,
                                 forceFadeBottom = false,
+                                // v120: leaving resets scroll top.
+                                resetScrollKey = LibraryReset.tick,
                             bottomPaddingDp = 72)
                         } else {
                             val customNames = prefs.customCategories
@@ -11263,6 +11150,15 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             // is local while editing/dragging
                             // and persists once on drop.
                             val gridState = rememberLazyGridState()
+                            // v120 (Barney): leaving the Library
+                            // returns it to scroll top for the
+                            // next open, like the category/edit/
+                            // sort reset — the pager keeps this
+                            // grid composed, so its scroll
+                            // survived the page turn before.
+                            LaunchedEffect(LibraryReset.tick) {
+                                if (LibraryReset.tick > 0)
+                                    gridState.scrollToItem(0) }
                             val canScroll by remember {
                                 derivedStateOf { gridState.canScrollForward ||
                                     gridState.canScrollBackward } }
@@ -14013,7 +13909,19 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         PackageManager.PERMISSION_GRANTED),
                     "sdk=" + Build.VERSION.SDK_INT +
                         " device=" + Build.MANUFACTURER +
-                        " " + Build.MODEL),
+                        " " + Build.MODEL,
+                    // v120: orientation policy inputs, so
+                    // a slab/cover/inner screenshot proves
+                    // which surface Boo(k) thinks it is on.
+                    "smallestWidthDp=" + context.resources
+                        .configuration.smallestScreenWidthDp +
+                        " genuineFoldable=" +
+                        DeviceForm.isGenuineFoldable(context) +
+                        " orientation=" +
+                        launcherRequestedOrientation(
+                            context.resources.configuration
+                                .smallestScreenWidthDp,
+                            false, false, false)),
                 "Live Capsule" to (listOf(
                     "connected=" +
                         IslandState.connected.value,

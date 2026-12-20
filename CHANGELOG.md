@@ -5,6 +5,41 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.120.0 (126)
+- Slab portrait lock (David: launcher rotated
+  landscape on slab): root cause old lock required
+  isFoldableOrLarge(), slab left UNSPECIFIED.
+  Policy by current display smallestScreenWidthDp
+  (rotation-invariant, maker-independent): <600dp
+  slab/cover portrait (home/Settings/safe), >=600
+  inner foldable/tablet free incl. landscape,
+  multi-window never forced. Flip inner slab-sized
+  stays portrait. Search/Library overlay freezes
+  entry orientation <600 (portrait from home,
+  matches landscape app underneath).
+- Diagnostics: smallestWidthDp/genuineFoldable/
+  orientation decision line.
+- Leaving App Library resets scroll to top for
+  next open (tiles + category grid; pager kept
+  grid composed so scroll survived page turn).
+- Taskbar/Library state machine lock: one phase
+  Hidden/Taskbar/Library replaces shown+libraryOpen
+  booleans; updateShown(false) never told Library
+  activity to close, swipe-out orphaned it with
+  taskbar off. hideAll closes Library same
+  transition; retractLibrary = back/return only.
+- Widget edit: single-panel composition gate
+  (editingWidgetId owner only, Weekend/Suggested
+  stacking), aligned Width/Height/Scale chip rows,
+  v119 hand-slide sizing handles removed,
+  Suggested Width/Height rows like native widgets
+  (suggestedAxisOptions).
+- Dock menu Reset position & height button
+  (right + SIDE_DOCK_BIAS_DEFAULT), new string x19.
+- Page-edit Dock menu: "All dock settings" button
+  deep-links Settings home/dock (in place when
+  already in Settings). New string x19.
+
 ## 0.119.0 (125)
 - Granular widget resize (David weather sides waste
   space, only 10x5/10x9; partner contents too big

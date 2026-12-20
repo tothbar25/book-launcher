@@ -291,6 +291,10 @@ class LibraryOverlayActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v120: overlay — freeze entry orientation on
+        // slab/cover (portrait from home, matching a
+        // landscape app underneath); inner free.
+        applyLauncherOrientation(this, overlay = true)
         // v103: no activity fade — the Library slides
         // in from the taskbar side in Compose (clean
         // translation, no squash), closing mirrors it.

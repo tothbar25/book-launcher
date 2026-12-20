@@ -1,6 +1,9 @@
 package com.walhsys.foldduo
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.hardware.SensorManager
 import android.os.Build
 
@@ -64,4 +67,65 @@ object DeviceForm {
         cached = result
         return result
     }
+}
+
+/** v120 (David slab): orientation policy. Root cause
+ *  of the slab rotating to landscape: the old lock
+ *  only applied when isFoldableOrLarge() was true,
+ *  so a slab (not foldable, not large) was left
+ *  UNSPECIFIED and followed the sensor.
+ *
+ *  A slab phone must act exactly like a foldable
+ *  OUTER/cover screen: portrait, never landscape.
+ *  A foldable INNER screen (and a tablet) may rotate
+ *  freely, landscape included.
+ *
+ *  The reliable signal is the CURRENT DISPLAY, not
+ *  the model name or hinge sensor (makers name
+ *  foldables inconsistently and some expose no hinge
+ *  sensor): smallestScreenWidthDp is the smaller
+ *  display dimension, so it does not change when the
+ *  device rotates. Slab and cover displays are
+ *  < 600dp; inner foldable displays and tablets are
+ *  >= 600dp — the same reading the rest of Boo(k)
+ *  already uses for inner vs outer. A flip-style
+ *  inner screen is slab-sized (< 600dp) and correctly
+ *  stays portrait like a slab. Multi-window is never
+ *  forced (Boo(k) may sit in a split pane).
+ *
+ *  Overlay surfaces (taskbar Library, search) opened
+ *  over another app freeze the orientation they were
+ *  opened in on a < 600dp display: opened from the
+ *  portrait home they stay portrait and cannot be
+ *  rotated landscape; opened over a landscape app
+ *  they match that app instead of yanking the whole
+ *  display to portrait and back. Pure. */
+fun launcherRequestedOrientation(
+        smallestScreenWidthDp: Int,
+        multiWindow: Boolean,
+        overlay: Boolean,
+        currentlyLandscape: Boolean): Int = when {
+    multiWindow -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    smallestScreenWidthDp >= 600 ->
+        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    overlay && currentlyLandscape ->
+        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+}
+
+/** Apply [launcherRequestedOrientation] to a Boo(k)
+ *  activity. Call in onCreate and again on
+ *  configuration / multi-window changes so folding
+ *  or unfolding re-evaluates inner vs outer. */
+fun applyLauncherOrientation(activity: Activity,
+                             overlay: Boolean = false) {
+    val config = activity.resources.configuration
+    activity.requestedOrientation =
+        launcherRequestedOrientation(
+            smallestScreenWidthDp =
+                config.smallestScreenWidthDp,
+            multiWindow = activity.isInMultiWindowMode,
+            overlay = overlay,
+            currentlyLandscape = config.orientation ==
+                Configuration.ORIENTATION_LANDSCAPE)
 }

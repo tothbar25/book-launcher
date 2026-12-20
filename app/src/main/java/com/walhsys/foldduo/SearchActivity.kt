@@ -42,6 +42,10 @@ class SearchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         requestedMode.value = searchModeFromIntent(intent)
         super.onCreate(savedInstanceState)
+        // v120: overlay — freeze entry orientation on
+        // slab/cover (portrait from home, matching a
+        // landscape app underneath); inner free.
+        applyLauncherOrientation(this, overlay = true)
         // v17 fluid layer transitions: fade/slide in and out.
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_OPEN,

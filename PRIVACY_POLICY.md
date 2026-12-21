@@ -3,11 +3,9 @@
 Last updated: 20 December 2026. Applies to Boo(k) Launcher
 (`com.walhsys.foldduo`), including Boo(k) Search and Boo(k) Settings.
 
-Contact: through the project's public issue tracker at
-https://github.com/tothbar25/book-launcher/issues — the Google Play
-listing also shows the developer contact email provided in Play
-Console. (Maintainer: add that email here before submitting, and
-keep the two in sync.)
+Contact: tothbar25@gmail.com, or through the project's public issue
+tracker at https://github.com/tothbar25/book-launcher/issues — the
+Google Play listing shows the same developer contact email.
 
 ## Summary
 

@@ -878,3 +878,25 @@ to v107 (verified before delivery).
   AAB + Play pack updated. Direct update over v129,
   cert identical (verified before delivery).
   Remaining Play blockers account-only.
+
+- v131 (0.131.0/137): signing-only release. Play
+  rejected the debug-signed AAB, so a dedicated
+  upload keystore (signing/upload.keystore, alias
+  book-upload, RSA 4096/SHA256withRSA, valid
+  21 Dec 2026 - 8 May 2054, cert SHA-256
+  7e:04:7e:da:af:eb:32:10:6c:d3:b9:d3:eb:23:28:1a:b9:b0:97:ec:5d:f2:70:7c:1e:1c:71:e3:83:14:0b:46)
+  signs the new playRelease build type
+  (initWith release); bundlePlayRelease is the Play
+  AAB. Password stored only in gitignored
+  signing/release.properties (chmod 600), never
+  committed or printed; keystore gitignored too.
+  Sideload release APK still uses the pinned debug
+  key and updates directly over v130. Play cert
+  differs from sideload cert: Play-signed installs
+  cannot update sideloaded installs (or vice versa)
+  without uninstalling; export settings first.
+  No new permission/endpoint/SDK/data; changelog
+  EN+HU Settings-only. Remaining Play blockers
+  account-only (upload this AAB, enrol Play App
+  Signing with this upload key, closed test,
+  coffee merchant/products).

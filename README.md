@@ -30,7 +30,10 @@ slab-phone support throughout.
 ## Install
 
 Grab the latest APK from [Releases](../../releases) and install it over
-any previous version — updates keep your layout and settings. Set
+any previous sideloaded version — updates keep your layout and
+settings. (A future Google Play install is signed differently and
+cannot update a sideloaded copy without uninstalling first; export
+your settings in Boo(k) before switching.) Set
 Boo(k) as your default home app when prompted.
 
 ## Build
@@ -38,8 +41,10 @@ Boo(k) as your default home app when prompted.
 Kotlin + Jetpack Compose, minSdk 31, targetSdk 36.
 
 ```
-./gradlew assembleRelease   # signed APK (pinned key if present)
-./gradlew bundleRelease     # signed AAB for Google Play
+./gradlew assembleRelease       # sideload APK (pinned key if present,
+                                # direct update over previous sideloads)
+./gradlew bundlePlayRelease     # Play AAB (dedicated upload key in
+                                # signing/, gitignored; unsigned if absent)
 ```
 
 Play submission pack (declarations, data safety, listing,

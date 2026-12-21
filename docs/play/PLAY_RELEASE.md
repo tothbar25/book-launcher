@@ -1,16 +1,19 @@
-# Boo(k) Launcher — Google Play release pack (v130)
+# Boo(k) Launcher — Google Play release pack (v131)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
-the bottom with exact steps. Prepared 20 Dec 2026 for
-`com.walhsys.foldduo` 0.130.0 (versionCode 136).
+the bottom with exact steps. Updated 21 Dec 2026 for
+`com.walhsys.foldduo` 0.131.0 (versionCode 137).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v130.aab` (bundleRelease,
-  same pinned key as the APK — see signing note below).
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v130.apk`,
-  direct update over v128 (same package/cert, versionCode 136).
+- [x] Signed AAB: `out/book-launcher-v131.aab`
+  (bundlePlayRelease, dedicated Play upload key —
+  see signing note below). Play rejected the earlier
+  debug-signed bundle; this one is not debug-signed.
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v131.apk`,
+  direct update over v130 (same package/pinned cert,
+  versionCode 137).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: no native
   libraries at all (pure Kotlin/Compose), so 64-bit requirement
   is met by construction.
@@ -44,23 +47,40 @@ the bottom with exact steps. Prepared 20 Dec 2026 for
 - [x] Diagnostics fully removed (UI, log producers, persisted
   log purged on update) — nothing diagnostic to declare.
 
-## Signing note (important)
+## Signing note (important, v131)
 
-The AAB/APK are signed with the project's pinned key — the same
-key every sideloaded build since v54 uses, which is why updates
-install over each other. For Play: enrol in **Play App Signing**
-and register this same key as the **upload key** when creating
-the app (Console → Setup → App integrity → Play App Signing →
-"Use a different key" / upload-key registration, or let Play
-generate the app signing key and upload this key's certificate
-as the upload key). Play then re-signs with its app signing key
-for store installs. Consequence to accept knowingly: the Play
-build's signing certificate will differ from the sideloaded
-build's, so a Play install cannot update a sideloaded install
-(or vice versa) without uninstalling first. That is normal for
-Play App Signing; the alternative (opting out / using this key
-as the app signing key) is only possible for apps created
-before Aug 2021, so it is not available here.
+Two signing channels, deliberately:
+
+- **Sideload/GitHub APK** (`release` build type): signed with
+  the project's pinned debug key — the same key every
+  sideloaded build since v54 uses — so it installs directly
+  over v130 with everything preserved.
+- **Play AAB** (`playRelease` build type, `initWith(release)`,
+  identical release settings): signed with a dedicated
+  **upload key** created 21 Dec 2026 after Play rejected the
+  debug-signed bundle. Keystore `signing/upload.keystore`,
+  alias `book-upload`, RSA 4096 / SHA256withRSA, valid
+  21 Dec 2026 – 8 May 2054, certificate SHA-256
+  `7e:04:7e:da:af:eb:32:10:6c:d3:b9:d3:eb:23:28:1a:b9:b0:97:ec:5d:f2:70:7c:1e:1c:71:e3:83:14:0b:46`.
+  The keystore and its password (`signing/release.properties`)
+  are gitignored, chmod 600, and must be backed up privately
+  by the maintainer — losing them means requesting an
+  upload-key reset from Play support. They are never in git
+  or in a GitHub release.
+
+For Play: enrol in **Play App Signing** and register this
+upload key when uploading the v131 AAB (Console → Setup →
+App integrity → Play App Signing). Play then re-signs with
+its app signing key for store installs. Consequence to
+accept knowingly: the Play build's signing certificate
+differs from the sideloaded build's, so a Play install
+cannot update a sideloaded install (or vice versa) without
+uninstalling first. Export settings first (Settings →
+Privacy & learning → Your data, since v130) and import
+after switching. That is normal for Play App Signing; the
+alternative (opting out / using an own key as the app
+signing key) is only possible for apps created before
+Aug 2021, so it is not available here.
 
 ## Account-only blockers — exact actions for Barney
 
@@ -83,8 +103,12 @@ before Aug 2021, so it is not available here.
    Console listing contact details. Only after the URL is live
    should a later build add an in-app link to it.
 4. **Upload the AAB** to a testing track first (Internal testing
-   recommended): `out/book-launcher-v130.aab`. Enrol in Play App
-   Signing and register the pinned key as upload key (above).
+   recommended): `out/book-launcher-v131.aab` (upload-key
+   signed, not debug-signed). Enrol in Play App Signing and
+   register the `book-upload` key as the upload key (above).
+   Note: Play Console setup was completed 11/11 on
+   21 Dec 2026; production still needs the closed test
+   (12 opted-in testers, 14 continuous days).
 5. **App content declarations**: paste answers from
    `declarations.md` (app visibility/QUERY_ALL_PACKAGES,
    REQUEST_DELETE_PACKAGES, usage access, overlay,

@@ -5,6 +5,27 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.131.0 (137)
+- Proper Play signing: Play rejected the debug-signed
+  AAB, so a dedicated upload keystore was created
+  (signing/upload.keystore, alias book-upload, RSA
+  4096, valid to 8 May 2054, cert SHA-256
+  7e:04:7e:da:af:eb:32:10:6c:d3:b9:d3:eb:23:28:1a:b9:b0:97:ec:5d:f2:70:7c:1e:1c:71:e3:83:14:0b:46;
+  password only in gitignored signing/release.properties,
+  chmod 600, never committed). New playRelease build
+  type (initWith release, matchingFallbacks release)
+  signs bundlePlayRelease with the upload key.
+- Sideload APK unchanged channel: release build type
+  still signed with the pinned debug key, direct
+  update over v130. Play cert differs from sideload
+  cert, so a Play-signed install cannot update a
+  sideloaded install (or vice versa) without
+  uninstalling first; export settings (v130) before
+  switching.
+- No code/feature/permission/default change beyond
+  version + changelog EN+HU (Settings only). Play
+  pack updated to v131.
+
 ## 0.130.0 (136)
 - Export/import custom settings (Settings > Privacy
   & learning > Your data): SAF CreateDocument/

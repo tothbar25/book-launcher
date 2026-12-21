@@ -12,6 +12,8 @@ signing/
 .testrun/
 **/build/
 *.apk
+*.aab
+signing/release.properties
 .env
 .env.*
 credentials*

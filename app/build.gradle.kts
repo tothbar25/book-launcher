@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 136; versionName = "0.130.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 137; versionName = "0.131.0" }
     // v54: debug signing key persisted in the project. The
     // environment-generated ~/.android/debug.keystore rotated
     // between build sessions (v49->v50 and v53->v54 certs differ),
@@ -25,6 +25,34 @@ android {
                 keyPassword = "android"
             }
         }
+        // v131: proper Play upload key. Play rejected the
+        // debug-signed AAB, so the Play bundle is signed
+        // with a dedicated upload keystore
+        // (signing/upload.keystore, alias book-upload).
+        // Credentials live only in signing/release.properties
+        // (gitignored, chmod 600, never committed/printed).
+        // When absent (fresh clone) playRelease is unsigned
+        // rather than silently debug-signed.
+        create("upload") {
+            val propsFile = file("../signing/release.properties")
+            if (propsFile.exists()) {
+                // Parsed by hand: `java` is the Gradle java
+                // extension here, so java.util.Properties
+                // does not resolve in this script.
+                val props = propsFile.readLines()
+                    .mapNotNull { line ->
+                        val i = line.indexOf('=')
+                        if (i > 0) line.substring(0, i).trim() to
+                            line.substring(i + 1).trim()
+                        else null
+                    }.toMap()
+                storeFile = file("../signing/" +
+                    props.getValue("storeFile"))
+                storePassword = props.getValue("storePassword")
+                keyAlias = props.getValue("keyAlias")
+                keyPassword = props.getValue("keyPassword")
+            }
+        }
     }
     // v124 performance: ship the release build type
     // (non-debuggable, R8 shrink/optimise, resource
@@ -32,15 +60,37 @@ android {
     // still installs over v123. Fresh clones without
     // the pinned keystore get an unsigned release
     // (assembleDebug still works as before).
-    buildTypes { release {
-        isMinifyEnabled = true
-        isShrinkResources = true
-        proguardFiles(getDefaultProguardFile(
-            "proguard-android-optimize.txt"),
-            "proguard-rules.pro")
-        if (file("../signing/debug.keystore").exists())
-            signingConfig = signingConfigs.getByName("debug")
-    } }
+    // v131: two release-flavoured build types.
+    //  - release: sideload/GitHub APK, pinned debug key,
+    //    direct update over v130 and every build since v54.
+    //  - playRelease: identical release settings
+    //    (initWith release) but signed with the upload
+    //    key; bundlePlayRelease is the AAB for Play.
+    // The Play certificate therefore differs from the
+    // sideload certificate: a Play-signed install will
+    // NOT update a sideloaded install (or vice versa)
+    // without uninstalling first. Export settings
+    // (v130) before switching channels.
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile(
+                "proguard-android-optimize.txt"),
+                "proguard-rules.pro")
+            if (file("../signing/debug.keystore").exists())
+                signingConfig = signingConfigs.getByName("debug")
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (file("../signing/release.properties").exists())
+                signingConfig =
+                    signingConfigs.getByName("upload")
+            else
+                signingConfig = null
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }

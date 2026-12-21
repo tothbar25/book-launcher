@@ -1,32 +1,30 @@
-# Release notes v136 (0.136.0)
+# Release notes v137 (0.137.0)
 
 ## en-GB / en-US
-• Accessibility: the taskbar handle, Live Capsule
-and home/Library editing now work without gestures
-— labelled buttons and actions for TalkBack and
-switch users. Nothing looks different.
-• Settings export is now an allowlist: only portable
-choices can leave the phone. PIN, learned behaviour
-and search history are refused both ways.
-• Import shows sections with counts and lets you
-choose what to restore. The export file is plain
-text — keep it private. Widgets are listed to
-re-add by hand. The Undo pill no longer clips
-its text. No new permission.
+• Every Settings section now ends with Reset this
+section, restoring only that section to fresh
+defaults. Other sections, your PIN and learned
+behaviour stay untouched.
+• Your data now shows Changed from default, grouped
+by section with tap-to-jump, and Reset all changed
+can keep your home layout.
+• Named undo snapshots are saved before resets,
+page deletes and grid shrinks, on this phone only
+and never exported. Undo appears on the home
+screen after a reset. No new permission.
 
 ## hu-HU
-• Akadálymentesség: a tálcafogantyú, az Élő Kapszula
-és a kezdőképernyő/Könyvtár szerkesztése mostantól
-gesztus nélkül is működik — feliratozott gombok és
-műveletek TalkBack- és kapcsolóhasználóknak.
-Semmi nem néz ki másképp.
-• A beállításexport engedélylistás: csak hordozható
-választások hagyhatják el a telefont. A PIN, a tanult
-viselkedés és a keresési előzmények mindkét irányban
-elutasítva.
-• Az import szakaszonként, darabszámmal mutatja a
-fájlt, és kiválaszthatod, mit állítson vissza. Az
-exportfájl egyszerű szöveg — tartsd privát helyen.
-A widgetek felsorolva, kézi újrahozzáadáshoz.
-A Visszavonás felirat többé nem vágódik le.
-Nincs új engedély.
+• Minden Beállítások-szakasz végén ott van az
+Ennek a szakasznak a visszaállítása, ami csak azt
+a szakaszt állítja vissza a friss alapértelmezésre.
+A többi szakasz, a PIN és a tanult viselkedés
+érintetlen marad.
+• Az adataid alatt mostantól ott az Eltérés az
+alapértelmezettől, szakaszonként, koppintásra
+ugrással, és a Minden megváltozott visszaállítása
+megtarthatja a kezdőképernyő-elrendezésedet.
+• Névvel ellátott visszavonási pillanatképek
+mentődnek visszaállítások, oldaltörlések és
+rács-szűkítések előtt, csak ezen a telefonon, sosem
+exportálva. Visszaállítás után a kezdőképernyőn
+megjelenik a Visszavonás. Nincs új engedély.

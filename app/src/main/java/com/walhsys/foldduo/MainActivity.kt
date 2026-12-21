@@ -849,6 +849,15 @@ class Prefs(context: Context) {
             if ((oc != nc || orr != nr) &&
                 (pinnedOf(system).isNotEmpty() ||
                     widgetsOf(system).isNotEmpty())) {
+                // v137: snapshot before a grid rescale
+                // moves apps/widgets (bounded stack
+                // dedupes by cap; slider steps share
+                // the newest entries).
+                if (nc < oc || nr < orr)
+                    snapshotBefore(appContext,
+                        "Before grid change",
+                        setOf(ResetUnit.HOME_LAYOUT),
+                        includeWidgets = true)
                 val rescaled = inheritLayout(
                     pinnedOf(system), widgetsOf(system),
                     oc, orr, nc, nr,
@@ -7191,6 +7200,7 @@ fun HomeScreen(args: HomeScreenArgs) {
         if (pageEdit) LibraryUiState.editing = false
     }
     var addAppsOpen by remember { mutableStateOf(false) }
+    var confirmRemovePage by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -7873,13 +7883,42 @@ fun HomeScreen(args: HomeScreenArgs) {
             val np = prefs.addPage()
             scope.launch { delay(60); goToUserPage(np) } },
         onRemovePage = {
-            if (prefs.removePage(currentUserPage))
-                goToUserPage(currentUserPage.coerceAtMost(
-                    prefs.userPageCount - 1), animate = false)
+            // v137: confirm + snapshot before the
+            // destructive page delete.
+            if (prefs.pageIsEmpty(currentUserPage) &&
+                prefs.userPageCount > 1)
+                confirmRemovePage = true
             else Toast.makeText(context,
                 tr("Only empty pages can be removed \u2014 unpin its apps/widgets first."),
                 Toast.LENGTH_SHORT).show() })
     if (addAppsOpen) AddAppsDialog(prefs, apps, currentUserPage) { addAppsOpen = false }
+    if (confirmRemovePage) AlertDialog(
+        onDismissRequest = { confirmRemovePage = false },
+        title = { Text(tr("Remove this page?")) },
+        text = { Text(tr("This page is empty. Later pages move up. A snapshot is saved first, so you can undo this in Settings, Your data.")) },
+        confirmButton = {
+            Button(onClick = {
+                confirmRemovePage = false
+                snapshotBefore(context,
+                    "Before page delete",
+                    setOf(ResetUnit.HOME_LAYOUT),
+                    includeWidgets = true)
+                if (prefs.removePage(currentUserPage))
+                    goToUserPage(currentUserPage
+                        .coerceAtMost(
+                            prefs.userPageCount - 1),
+                        animate = false)
+            }) { Text(tr("Remove page")) } },
+        dismissButton = {
+            TextButton(onClick = {
+                confirmRemovePage = false }) {
+                Text(tr("Cancel")) } })
+    // v137: Undo pill after a reset/restore restart,
+    // above the dock, never covering search.
+    Box(Modifier.fillMaxSize()
+            .padding(bottom = 118.dp),
+        contentAlignment = Alignment.BottomCenter) {
+        SafetyUndoPill() }
     BackHandler(enabled = pageEdit) { closePageEdit() }
     // v13 back audit: on App Library / Discover, back returns to the
     // previous home page (animated page turn). It previously did nothing
@@ -14980,6 +15019,10 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             // v130 (Barney): export/import via the system
             // file picker (Drive/OneDrive/local).
             BackupSettings()
+            // v137: changed-from-default, reset all
+            // changed, named undo snapshots.
+            SafetyNetSettings { top, leaf ->
+                section = top; sub = leaf }
         }
         if (section == "about" && sub == "changelog")
             SettingsCard("sparkle", "Changelog") {
@@ -14990,6 +15033,11 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 14.dp))
         }
+        // v137: per-section reset at the foot of
+        // every leaf that owns portable settings.
+        resetUnitForLeaf(section, sub)?.let { unit ->
+            SettingsCard("refresh", unit.title) {
+                ResetUnitCard(unit) } }
         Spacer(Modifier.height(24.dp))
         }
     }

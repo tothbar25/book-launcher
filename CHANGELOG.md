@@ -5,6 +5,40 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.137.0 (143)
+- Brick 1.2 customisation safety net, audit
+  must-fix 7 (21 Dec 2026).
+- Per-section reset: 15 reset units partition the
+  103 exportable keys exactly once (finer than the
+  8 import sections, so Clock reset never touches
+  Theme); reset removes only the unit's keys so
+  getters fall back to their own defaults.
+  RESET_DEFAULTS mirrors getter defaults,
+  source-scan test fails on drift. Confirm shows
+  changed count; PIN/learned/geometry/device never
+  touched; widgets stay on layout reset.
+- Changed-from-default view in Your data: count +
+  grouped list, tap jumps to the leaf, Reset all
+  changed with keep-layout choice (learned/PIN
+  always kept).
+- Named undo snapshots (max 8, local file, never
+  exported, backup off): before section/global
+  reset, page delete (now confirmed) and grid
+  shrink/rescale (slider steps share one snapshot).
+  Layout snapshots carry placedWidgets locally for
+  exact widget restore. Reset/restore restarts the
+  process like import; pending Undo pill on home
+  for 10 minutes; snapshots listed in Your data.
+  Import Undo unchanged.
+- 27 new strings x19 languages. No new permission/
+  endpoint/telemetry; defaults/visuals/gestures/
+  capsule/taskbar/Intent/accessibility/export
+  allowlist unchanged.
+- Global reset shipped in the safe form above
+  (keep-layout choice, learned always kept,
+  snapshot Undo); presets/search-to-control/
+  fold-posture/naming cleanup not in this brick.
+
 ## 0.136.0 (142)
 - Brick 1.2 accessibility + export-hardening
   must-fixes 6 and 8 (audit 21 Dec 2026).

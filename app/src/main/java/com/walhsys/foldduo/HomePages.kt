@@ -228,6 +228,20 @@ class HomePagesDeps(
 
 @Composable
 fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
+        // v138 fold posture: tabletop lifts bottom
+        // chrome above hinge/Flex half; book shifts
+        // centred bottom dock into one half. Flat,
+        // cover and slab: both values are 0.
+        val foldPosture = rememberFoldPosture()
+        val postureCfg =
+            androidx.compose.ui.platform
+                .LocalConfiguration.current
+        val flexBottomDp = postureSafeBottomInsetDp(
+            foldPosture, prefs.foldPostureAvoid,
+            postureCfg.screenHeightDp.toFloat())
+        val bookShift = postureBookShiftPaddingDp(
+            foldPosture, prefs.foldPostureAvoid,
+            postureCfg.screenWidthDp.toFloat(), dockRight)
         // v7 book mode: Discover left half is FIXED outside the pager; only
         // the right half (user pages + App Library) swipes. v6 put a copy of
         // Discover inside every pager page, so swiping pages scrolled it.
@@ -312,8 +326,22 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                     // are consumed and move the strip; vertical-dominant
                     // drags are released untouched so Library/Discover/user
                     // page scrolling works and never triggers pull-up.
+                    // v138: posture change cancels any
+                    // in-flight page drag and snaps the
+                    // strip back — never fires on release.
+                    LaunchedEffect(FoldPostureState.epoch) {
+                        if (FoldPostureState.epoch > 0)
+                            scope.launch {
+                                bookOffset.snapTo(
+                                    bookSnapUnits[
+                                        bookSnapIndex
+                                            .coerceIn(0,
+                                                bookSnapUnits
+                                                    .lastIndex)])
+                            } }
                     BoxWithConstraints(Modifier.fillMaxSize()
-                        .pointerInput(bookSnapCount, unitsBeforeLibrary, pageEdit) {
+                        .pointerInput(bookSnapCount, unitsBeforeLibrary, pageEdit,
+                            FoldPostureState.epoch) {
                             val slop = viewConfiguration.touchSlop
                             awaitPointerEventScope {
                                 while (true) {
@@ -380,7 +408,16 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                         val dy = ch.position.y - startPos.y
                                         if (!dragging) {
                                             if (abs(dy) > slop && abs(dy) >= abs(dx)) { released = true; continue }
-                                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
+                                            // v138: hinge-start drags
+                                            // need real pickup travel
+                                            // before turning a page.
+                                            val pickupPx = postureDragPickupDp(
+                                                startPos.x / density,
+                                                size.width / density,
+                                                FoldPostureState.posture,
+                                                prefs.foldPostureAvoid,
+                                                slop / density) * density
+                                            if (abs(dx) > pickupPx && abs(dx) > abs(dy) * 1.2f) {
                                                 dragging = true
                                                 // v55: page content now
                                                 // travels with the finger;
@@ -800,10 +837,13 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                     // position, never squeezed to 98dp.
                     Box(Modifier.align(Alignment.BottomCenter).zIndex(10f)
                         .fillMaxWidth()
-                        .height(BOTTOM_BAND_TOP_DP.dp)
+                        .height((BOTTOM_BAND_TOP_DP +
+                            flexBottomDp).dp)
                         .padding(
-                            bottom = BOTTOM_PILL_BOTTOM_DP.dp,
-                            start = 8.dp, end = 8.dp)) {
+                            bottom = (BOTTOM_PILL_BOTTOM_DP +
+                                flexBottomDp).dp,
+                            start = (8f + bookShift.first).dp,
+                            end = (8f + bookShift.second).dp)) {
                       AnimatedVisibility(
                         visible = !librarySearchExpanded,
                         enter = fadeIn(tween(220)),
@@ -876,7 +916,11 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 // down + slightly shrinks to clear the island card (the
                 // method Barnabas liked), returning on collapse — no overlap.
                 val topReserve = 72
-                val bottomReserve = sideSearchReserveDp(prefs.searchButtonStyle)
+                // v138: tabletop reserve grows by the
+                // Flex lower half so dock + search stay
+                // in the upper usable half.
+                val bottomReserve = sideSearchReserveDp(prefs.searchButtonStyle) +
+                    flexBottomDp.toInt()
                 // v24: expanded capsule stops before the rail,
                 // so the dock no longer shifts/shrinks for it.
                 val islandShift = 0.dp
@@ -944,7 +988,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                     }
                 }
                 if (prefs.searchButtonStyle == "separate" &&
-                    !onLibraryPage && !pageEdit && !searchOverlayOpen) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
+                    !onLibraryPage && !pageEdit && !searchOverlayOpen) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = (14f + flexBottomDp).dp)) {
                     SearchDots(vertical = true, dotColour = searchDotColour, providerId = prefs.searchProvider, prefs = prefs, onDeviceSearch = onSearch, onGoogleSearch = onGoogleSearch)
                 }
                 // v121: drag the side dock up/down in

@@ -199,6 +199,7 @@ val BACKUP_EXPORT_KEYS: Map<String, BackupSection> =
     "taskbarScreens" to BackupSection.DOCK_TASKBAR,
     "taskbarSideSwipeOnly" to BackupSection.DOCK_TASKBAR,
     "taskbarSummon" to BackupSection.DOCK_TASKBAR,
+    "foldPostureAvoid" to BackupSection.DOCK_TASKBAR,
     // App library and categories.
     "categoryOrder" to BackupSection.LIBRARY_CATEGORIES,
     "categoryOrderSort" to

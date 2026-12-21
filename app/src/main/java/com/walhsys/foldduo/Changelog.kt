@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 143
+const val CURRENT_VERSION_CODE = 144
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.138.0", 144,
+        "Fold posture: hinge and Flex avoidance",
+        "• Half-open like a laptop or a book, Boo(k) now keeps the dock, search, taskbar handle and shown bar, capsule and Undo pill out of the hinge and the lower Flex half. In book posture the centred bottom dock shifts into one half, and a page drag starting on the hinge needs a real pickup before it turns a page. Changing posture mid-gesture cancels the gesture instead of firing it on release.\n• Settings, Dock & taskbar, Fold posture: Avoid hinge/Flex is the default, Keep positions switches it off. Honestly: Boo(k) cannot see Samsung's Flex panel itself, so it uses the half-opened tabletop posture (hinge angle plus screen rotation) as the signal, with the hinge estimated at the centre. Flat, cover screen and slab phones never move.\n• Installs straight over v137. No new permission, endpoint or data sharing, and no visual, default, gesture, capsule or Intent Engine change when flat.",
+        "Hajlítási helyzet: zsanér- és Flex-kerülés",
+        "• Félig nyitva, mint egy laptop vagy könyv, a Boo(k) mostantól távol tartja a dokkot, keresést, tálcafogantyút és megjelenő tálcát, kapszulát és Visszavonás feliratot a zsanértól és az alsó Flex féltől. Könyvhelyzetben a középső alsó dokk az egyik félbe tolódik, és a zsanéron induló lapozásnak valódi megfogás kell, mielőtt lapot fordítana. A helyzet gesztus közbeni megváltozása megszakítja a gesztust, nem elsüti elengedéskor.\n• Beállítások, Dokk és tálca, Hajlítási helyzet: a Zsanér/Flex kerülése az alapértelmezés, a Pozíciók megtartása kikapcsolja. Őszintén: a Boo(k) magát a Samsung Flex panelt nem látja, ezért a félig nyitott asztali helyzetet (zsanérszög és képernyőforgatás) használja jelzésként, a zsanért középre becsülve. Laposan, külső kijelzőn és hagyományos telefonon semmi nem mozdul.\n• Egyenesen a v137 fölé települ. Nincs új engedély, végpont vagy adatmegosztás, és laposan nincs látvány-, alapértelmezés-, gesztus-, kapszula- vagy Szándékmotor-változás."),
     ChangelogEntry("0.137.0", 143,
         "Customisation safety net: reset and undo",
         "• Every Settings section now ends with Reset this section. It restores only that section to fresh-install defaults — other sections, your PIN and learned behaviour stay untouched — and shows how many settings differ before you confirm.\n• Settings, Privacy & learning, Your data now shows Changed from default: every setting that differs from a fresh install, grouped by section, tap to jump there. Reset all changed can keep your home layout; your PIN and learned behaviour are always kept.\n• Named undo snapshots are saved before resets, page deletes and grid shrinks, kept on this phone only and never exported. After a reset Boo(k) restarts and an Undo pill appears on the home screen; snapshots also stay listed in Your data to restore or delete. Page delete now asks first.\n• Installs straight over v136. No new permission, endpoint or data sharing, and no visual, default, gesture, capsule or Intent Engine change.",

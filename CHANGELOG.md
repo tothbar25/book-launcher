@@ -5,6 +5,28 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.138.0 (144)
+- Brick 1.2 fold posture, audit must-fix 10
+  (21 Dec 2026).
+- AndroidX Window not in offline cache: platform
+  hinge-angle sensor + display rotation instead,
+  estimated centred 24dp hinge band, disclosed.
+  Flex panel cannot be detected; half-opened
+  tabletop posture is the proxy, copy says so.
+- Tabletop: dock/search/taskbar trigger + shown
+  bar/capsule anchor/Undo pill stay out of hinge
+  and Flex lower half. Book half-open: centred
+  bottom dock/handle shift into one half, hinge-
+  start page drag needs 72dp pickup. Posture
+  debounced 250ms; change cancels in-flight edge
+  gestures (epoch-keyed detectors), book strip
+  snaps back, never fires on release.
+- Settings Dock & taskbar > Fold posture:
+  Avoid hinge/Flex (default) / Keep positions,
+  foldables only; export/reset/changed covered.
+  Flat/cover/slab strict no-op.
+- No new permission/endpoint/telemetry.
+
 ## 0.137.0 (143)
 - Brick 1.2 customisation safety net, audit
   must-fix 7 (21 Dec 2026).

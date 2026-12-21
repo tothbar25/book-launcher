@@ -176,6 +176,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
+        FoldPostureTracker.start(this)
         if (!buildWindow()) { stopSelf(); return }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
@@ -416,7 +417,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
             val recorded = capsuleAnchorTopPx(
                 prefs.capsuleAnchorsPx,
                 bounds.width(), bounds.height())
-            if (recorded >= 0) return recorded.coerceIn(dp(16), dp(140))
+            if (recorded >= 0) return dp(
+                postureClampTopDp(
+                    (recorded.coerceIn(dp(16), dp(140)) /
+                        resources.displayMetrics.density),
+                    72f, FoldPostureState.posture,
+                    prefs.foldPostureAvoid,
+                    actualSurfaceDp().second.toFloat())
+                    .toInt())
         }
         // Fallback only until home has shown once on
         // this surface: the home offset formula alone.
@@ -436,7 +444,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val topDp = capsuleTopOffsetDp(
             dockTopBelowStatusDp = measured,
             contentHeightDp = surfaceHDp.toFloat())
-        return (topDp * density).toInt().coerceIn(dp(16), dp(140))
+        return dp(postureClampTopDp(
+            ((topDp * density).toInt()
+                .coerceIn(dp(16), dp(140)) / density),
+            72f, FoldPostureState.posture,
+            prefs.foldPostureAvoid,
+            surfaceHDp.toFloat()).toInt())
     }
 
     /** v112 calibration key: phase kind + physical
@@ -1183,6 +1196,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
     }
 
     private fun refresh() {
+        FoldPostureTracker.refresh(this)
         val prefs = PrefsStore.get(this)
         if (!prefs.islandOverlay || !prefs.islandOn ||
             !Settings.canDrawOverlays(this)) {

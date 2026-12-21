@@ -615,6 +615,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
+        FoldPostureTracker.start(this)
         gestureNav = gestureNavigation(this)
         // v90: react live when the user switches
         // between gesture and button navigation.
@@ -1229,8 +1230,21 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 .FLAG_NOT_FOCUSABLE) and
                 WindowManager.LayoutParams
                     .FLAG_ALT_FOCUSABLE_IM.inv()
-        if (params.flags != flags) {
+        // v138: bottom rail band window lifts out of
+        // the Flex lower half in tabletop (compose
+        // inside stays exact; full window pads).
+        val railYPx = if (railOnly &&
+            dockPos == "bottom") dp(
+            postureSafeBottomInsetDp(
+                FoldPostureState.posture,
+                PrefsStore.get(this).foldPostureAvoid,
+                resources.configuration
+                    .screenHeightDp.toFloat()).toInt())
+            else 0
+        if (params.flags != flags ||
+            params.y != railYPx) {
             params.flags = flags
+            params.y = railYPx
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { }
         }
@@ -1240,6 +1254,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     }
 
     private fun layoutWindow() {
+        FoldPostureTracker.refresh(this)
         refreshSurface()
         val prefs = PrefsStore.get(this)
         val dockPos = effectiveDockPos(prefs)
@@ -1401,12 +1416,18 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 dockCentreDp)
                         else (surfaceHDp -
                             handleGeom.touchHeightDp) / 2
-                    val desiredTopDp = taskbarSideHandleTopDp(
+                    val desiredTopDp = postureClampTopDp(
+                        taskbarSideHandleTopDp(
                         baseTopDp, prefs.taskbarHandleOffsetDp,
                         surfaceHDp, handleGeom.touchHeightDp,
                         capsuleZoneBottomDp(anchorDp),
                         sameEdgeAsCapsule =
                             handleEdge == capsuleEdge)
+                            .toFloat(),
+                        handleGeom.touchHeightDp.toFloat(),
+                        FoldPostureState.posture,
+                        prefs.foldPostureAvoid,
+                        surfaceHDp.toFloat()).toInt()
                     val centredTopDp = (surfaceHDp -
                         handleGeom.touchHeightDp) / 2
                     params.y = dp(desiredTopDp -
@@ -1445,12 +1466,24 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     params.x = dp(taskbarBottomHandleOffsetDp(
                         prefs.taskbarHandleOffsetDp,
                         resources.configuration.screenWidthDp,
-                        handleGeom.touchWidthDp))
+                        handleGeom.touchWidthDp) +
+                        postureBookHandleOffsetDp(
+                            FoldPostureState.posture,
+                            prefs.foldPostureAvoid,
+                            resources.configuration
+                                .screenWidthDp.toFloat(),
+                            dockPos != "left").toInt())
                     params.y = taskbarBottomTriggerOffsetDp(
                         gestureNav,
                         (navBarHeightPx() /
                             resources.displayMetrics.density)
-                            .toInt()).let { dp(it) }
+                            .toInt()).let { dp(it) } +
+                        dp(postureSafeBottomInsetDp(
+                            FoldPostureState.posture,
+                            prefs.foldPostureAvoid,
+                            resources.configuration
+                                .screenHeightDp.toFloat())
+                            .toInt())
                 }
             }
         }
@@ -1710,7 +1743,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 Unit })) {
                                         updateShown(true) })
                                 .pointerInput(gestureNav, dockPos,
-                                    handleEdge, tapOnly) {
+                                    handleEdge, tapOnly,
+                                    // v138 posture cancel
+                                    FoldPostureState.epoch) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown()
                                         down.consume()
@@ -2740,8 +2775,12 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             else Alignment.CenterEnd)) {
                                         Box(Modifier.fillMaxSize()
                                             .padding(top = 72.dp,
-                                                bottom = sideSearchReserveDp(
-                                                    prefs.searchButtonStyle).dp),
+                                                bottom = (sideSearchReserveDp(
+                                                    prefs.searchButtonStyle) +
+                                                    postureSafeBottomInsetDp(
+                                                        rememberFoldPosture(),
+                                                        prefs.foldPostureAvoid,
+                                                        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat())).dp),
                                             contentAlignment =
                                                 androidx.compose.ui
                                                     .BiasAlignment(0f,
@@ -2766,7 +2805,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         Box(Modifier.align(
                                             Alignment.BottomCenter)
                                             .padding(bottom =
-                                                SIDE_PILL_BOTTOM_DP.dp)) {
+                                                (SIDE_PILL_BOTTOM_DP +
+                                                postureSafeBottomInsetDp(
+                                                    rememberFoldPosture(),
+                                                    prefs.foldPostureAvoid,
+                                                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat())).dp)) {
                                             TaskbarSearch()
                                         }
                                     }
@@ -2774,10 +2817,29 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     Box(Modifier.align(
                                         Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .height(BOTTOM_BAND_TOP_DP.dp)
+                                        .height((BOTTOM_BAND_TOP_DP +
+                                            (if (railWindow) 0f else
+                                            postureSafeBottomInsetDp(
+                                                rememberFoldPosture(),
+                                                prefs.foldPostureAvoid,
+                                                androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()))).dp)
                                         .padding(bottom =
-                                                BOTTOM_PILL_BOTTOM_DP.dp,
-                                            start = 8.dp, end = 8.dp)) {
+                                                (BOTTOM_PILL_BOTTOM_DP +
+                                                (if (railWindow) 0f else
+                                                postureSafeBottomInsetDp(
+                                                    rememberFoldPosture(),
+                                                    prefs.foldPostureAvoid,
+                                                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat()))).dp,
+                                            start = (8f + postureBookShiftPaddingDp(
+                                                rememberFoldPosture(),
+                                                prefs.foldPostureAvoid,
+                                                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(),
+                                                dockPos != "left").first).dp,
+                                            end = (8f + postureBookShiftPaddingDp(
+                                                rememberFoldPosture(),
+                                                prefs.foldPostureAvoid,
+                                                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat(),
+                                                dockPos != "left").second).dp)) {
                                         Box(Modifier.fillMaxSize()) {
                                             Box(Modifier.align(
                                                 Alignment.BottomStart)

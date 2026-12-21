@@ -17,12 +17,12 @@ import org.junit.Test
 class V136ExportTest {
 
     @Test fun everyKnownKeyIsClassified() {
-        assertEquals(103, BACKUP_EXPORT_KEYS.size)
+        assertEquals(104, BACKUP_EXPORT_KEYS.size)
         assertEquals(15, BACKUP_LEARNED_KEYS.size)
         assertEquals(4, BACKUP_SECRET_KEYS.size)
         assertEquals(13, BACKUP_GEOMETRY_KEYS.size)
         assertEquals(18, BACKUP_DEVICE_KEYS.size)
-        assertEquals(153, BACKUP_KNOWN_KEYS.size)
+        assertEquals(154, BACKUP_KNOWN_KEYS.size)
         // Classes are disjoint (sizes add up).
         assertEquals(BACKUP_KNOWN_KEYS.size,
             BACKUP_EXPORT_KEYS.size +

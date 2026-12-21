@@ -266,7 +266,9 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
     // they change DURING a page swipe, restarting this detector
     // mid-gesture and losing the moved/swiped state that cancels
     // the long-press. Neither value is read in the body.
-    prefs.userPageCount, hasDiscoverPage, pageEdit) {
+    prefs.userPageCount, hasDiscoverPage, pageEdit,
+    // v138: posture change cancels in-flight pull.
+    FoldPostureState.epoch) {
     // One detector for swipe / long-press / double-tap, observing in the
     // Initial pass so children (pager, icons) still get their touches.
     // Direction lock: once movement passes touch slop, long-press is

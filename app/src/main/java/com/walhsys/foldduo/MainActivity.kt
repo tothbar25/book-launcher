@@ -2007,6 +2007,17 @@ class Prefs(context: Context) {
     // "dismiss" preserves settled behaviour, now
     // with Undo; "minimise" keeps it minimised,
     // "none" does nothing.
+    // v138 (audit must-fix 10): fold posture.
+    // Default avoids hinge/Flex half in tabletop
+    // and book half-open; "keep positions" opts out.
+    // Flat/cover/slab never move either way.
+    var foldPostureAvoid by mutableStateOf(
+        sp.getBoolean("foldPostureAvoid", true))
+        private set
+    fun updateFoldPostureAvoid(v: Boolean) {
+        foldPostureAvoid = v
+        sp.edit().putBoolean("foldPostureAvoid", v)
+            .apply() }
     var pancakeLongPress by mutableStateOf(
         sp.getString("pancakeLongPress", "dismiss")
             ?: "dismiss"); private set
@@ -7916,7 +7927,12 @@ fun HomeScreen(args: HomeScreenArgs) {
     // v137: Undo pill after a reset/restore restart,
     // above the dock, never covering search.
     Box(Modifier.fillMaxSize()
-            .padding(bottom = 118.dp),
+            .padding(bottom = (118f +
+                postureSafeBottomInsetDp(
+                    rememberFoldPosture(),
+                    prefs.foldPostureAvoid,
+                    LocalConfiguration.current
+                        .screenHeightDp.toFloat())).dp),
         contentAlignment = Alignment.BottomCenter) {
         SafetyUndoPill() }
     BackHandler(enabled = pageEdit) { closePageEdit() }
@@ -14405,6 +14421,27 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         Text(tr("Reset handle"),
                             color = theme.onSheet) }
                 }
+            }
+            // v138 (audit must-fix 10): fold posture.
+            // Honest copy: Flex panel itself cannot be
+            // detected; half-opened tabletop is proxy.
+            if (DeviceForm.isGenuineFoldable(context))
+            DockSettingsSection("Fold posture",
+                if (prefs.foldPostureAvoid)
+                    "Avoid hinge/Flex" else "Keep positions") {
+                VisualChoice("Fold posture",
+                    listOf("avoid" to "Avoid hinge/Flex",
+                        "keep" to "Keep positions"),
+                    if (prefs.foldPostureAvoid) "avoid"
+                    else "keep", columns = 2,
+                    preview = { DuoGlyph("dock",
+                        theme.onSheet, 24.dp) }) {
+                    prefs.updateFoldPostureAvoid(
+                        it == "avoid") }
+                Text(tr("Half-open like a laptop or a book, Boo(k) keeps the dock, search, taskbar handle, capsule and Undo pill out of the hinge and the lower Flex half. Boo(k) cannot see Samsung's Flex panel itself, so it uses the half-opened tabletop posture as the signal. Flat, cover screen and slab phones never move."),
+                    color = theme.onSheet.copy(alpha = .68f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(vertical = 4.dp))
             }
         }
 

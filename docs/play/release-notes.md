@@ -1,4 +1,4 @@
-# Release notes v132 (0.132.0)
+# Release notes v133 (0.133.0)
 
 ## en-GB / en-US
 • New Intent Engine: dock, For now and search learn

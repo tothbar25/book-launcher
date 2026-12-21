@@ -48,7 +48,7 @@ private val tutorialSteps = listOf(
     TutorialStep("Getting around", "search", "search", "Search",
         "Tap the search button to find apps, contacts and files, or search the web with your chosen provider. The dock hides while searching and returns when you close it."),
     TutorialStep("Getting around", "ai", "search", "Intent Engine",
-        "Boo(k) learns which apps you are likely to want from app order, time of day and which screen you are using. Cover and inner screens learn separately.\n\nLong-press a suggested app and choose Why this? to see the reason, say Not now, or stop suggesting it. Pause, reset and suggestion strength live in Settings, Privacy & learning, Intent Engine. Everything learned stays on this phone."),
+        "Boo(k) learns which apps you are likely to want from app order, time of day and which screen you are using. Cover and inner screens learn separately.\n\nOpen an app menu and choose Why this? to see the reason, say Not now, or stop suggesting it. Pause, reset and suggestion strength live in Settings, Privacy & learning, Intent Engine. Everything learned stays on this phone."),
     TutorialStep("Live Capsule", "island", "capsule", "Live Capsule",
         "Notifications pop up as a capsule. Tap to expand, tap the header to open, and use its buttons to reply or end a call. It shrinks to the screen edge after three seconds — tap the edge to bring it back."),
     TutorialStep("Live Capsule", "island", "actions", "Capsule buttons",

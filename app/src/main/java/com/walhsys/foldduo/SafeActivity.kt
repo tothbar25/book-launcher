@@ -128,7 +128,7 @@ object PrefsGuard {
     private val booleans = setOf(
         "appearanceExplicitV16","bookDivider","bookDividerV23","bookMode",
         "capsuleAutoExpand","discoverPageV3","dockOnRight","dockRecents","dockSmartFill",
-        "entertainmentRedditOn","entertainmentYoutubeOn","gesturePromptShown",
+        "entertainmentRedditOn","entertainmentYoutubeOn","gesturePromptShown","intentEngineEnabled","intentShowReasons",
         "hapticFeedback","hiddenBiometric","islandOn","islandOverlay","islandOverlayV35",
         "learnFromCalendar","learnFromInstalled","learnFromLocation",
         "learnFromNotifications","learnFromSearch","learnFromUsage",
@@ -138,7 +138,7 @@ object PrefsGuard {
     private val ints = setOf("dockSizeV14","hiddenPinFails",
         "lastLogicalPage","pendingWidgetId","pendingWidgetPage",
         "setupWizardStep","userPageCount")
-    private val longs = setOf("hiddenPinLockoutUntil")
+    private val longs = setOf("hiddenPinLockoutUntil","intentPausedUntil")
     private val floats = setOf("elementDarkness","mixEntertainmentScore",
         "mixNewsScore","backgroundTintV70")
     private val strings = setOf(
@@ -146,7 +146,7 @@ object PrefsGuard {
         "categoryOrderSort","categorySort","clockStyle","colourSchemeV10",
         "discoverSourceV5","dockAppsV11","dockPosition","doubleTap",
         "editGesture","explicitInterests","gridSizeV9","hapticIntensity",
-        "hiddenLockMode","hiddenPinHash","hiddenPinSalt","leftPageModeV11",
+        "hiddenLockMode","hiddenPinHash","hiddenPinSalt","intentProfileV132","intentSensitivity","leftPageModeV11",
         "newsSourceV11","notificationDotStyle","pendingWidgetProvider",
         "pinnedApps","pinnedAppsFullLandscape","pinnedAppsFullPortrait",
         "placedWidgets","placedWidgetsFullLandscape",

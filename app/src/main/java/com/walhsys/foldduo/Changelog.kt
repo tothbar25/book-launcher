@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 138
+const val CURRENT_VERSION_CODE = 139
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.133.0", 139,
+        "Intent Engine hardening",
+        "\u2022 Reset now truly forgets: the Intent Engine no longer reseeds itself from old launch counts after a reset, and launches queued before a pause, switch-off or reset cannot resurrect learning.\n\u2022 Don't suggest / Not now are honoured everywhere, including filler and recents paths; the dock refreshes immediately when Intent settings or feedback change.\n\u2022 Long-press on the For now widget is page edit again, cleanly \u2014 Why this? lives in the app menu and Settings, so gestures never collide.\n\u2022 Hidden apps can no longer leak into usage-based interest labels; Library Most used means launch counts again; reasons hide while paused or off.\n\u2022 Installs straight over v132. No new permission, endpoint or data sharing.",
+        "Sz\u00e1nd\u00e9kmotor-meger\u0151s\u00edt\u00e9s",
+        "\u2022 A vissza\u00e1ll\u00edt\u00e1s most val\u00f3ban felejt: a Sz\u00e1nd\u00e9kmotor nem t\u00f6lti vissza mag\u00e1t r\u00e9gi ind\u00edt\u00e1ssz\u00e1mokb\u00f3l, \u00e9s a sz\u00fcnet, kikapcsol\u00e1s vagy vissza\u00e1ll\u00edt\u00e1s el\u0151tt sorba \u00e1llt ind\u00edt\u00e1sok sem \u00e9lesztik fel a tanul\u00e1st.\n\u2022 A Ne javasold / Most nem mindenhol \u00e9rv\u00e9nyes, a kit\u00f6lt\u0151 \u00e9s legut\u00f3bbi utakon is; a dokk azonnal friss\u00fcl, ha a Sz\u00e1nd\u00e9k-be\u00e1ll\u00edt\u00e1sok vagy visszajelz\u00e9s v\u00e1ltozik.\n\u2022 A Javasolt widgeten a hosszan nyom\u00e1s \u00fajra tiszt\u00e1n oldal-szerkeszt\u00e9s \u2014 a Mi\u00e9rt ez? az alkalmaz\u00e1smen\u00fcben \u00e9s a Be\u00e1ll\u00edt\u00e1sokban van, \u00edgy a gesztusok sosem \u00fctk\u00f6znek.\n\u2022 Rejtett alkalmaz\u00e1sok nem sziv\u00e1roghatnak haszn\u00e1lat alap\u00fa \u00e9rdekl\u0151d\u00e9si c\u00edmk\u00e9kbe; a K\u00f6nyvt\u00e1r Legt\u00f6bbet haszn\u00e1lt sorrendje \u00fajra ind\u00edt\u00e1ssz\u00e1mot jelent; az okok sz\u00fcnet vagy kikapcsol\u00e1s alatt rejtve maradnak.\n\u2022 Egyenesen a v132 f\u00f6l\u00e9 telep\u00fcl. Nincs \u00faj enged\u00e9ly, v\u00e9gpont vagy adatmegoszt\u00e1s."),
     ChangelogEntry("0.132.0", 138,
         "Intent Engine: Boo(k) learns what you mean",
         "\u2022 New Intent Engine ranks the dock smart fill, For now and search by what you are likely to do next: app order, time of day, weekday/weekend, recency and which screen you are using. Cover, slab and inner-screen habits are learned separately, so one screen does not overwrite another. Pinned dock apps never move.\n\u2022 Long-press a suggested app and choose Why this? to see the reason, say Not now, stop suggesting it, or allow it again. Reasons can also appear in For now and search where there is room.\n\u2022 Settings \u203a Privacy & learning \u203a Intent Engine has the master switch, pause for 7 days, suggestion strength, learned patterns, not-suggested apps and a separate reset. Discover interests are untouched.\n\u2022 Everything learned stays on this phone: no account, no analytics upload and no cross-device sync yet. The engine stores only decayed aggregate weights \u2014 no search text, notification text, calendar titles or precise location \u2014 and its profile is excluded from backup and settings export. No new permission.\n\u2022 Installs straight over v131 with layout and settings preserved. The Google Play bundle and release pack are updated with this build.",

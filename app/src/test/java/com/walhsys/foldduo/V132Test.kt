@@ -4,13 +4,13 @@ import org.junit.Assert.*
 
 class V132Test {
  @Test fun versionAndChangelog() {
-  assertEquals(138, CURRENT_VERSION_CODE)
-  assertEquals(138, changelogEntries.first().code)
-  assertEquals("0.132.0", changelogEntries.first().version)
-  assertTrue(changelogEntries.first().bodyEn
+  assertTrue(CURRENT_VERSION_CODE >= 138)
+  assertEquals(138, changelogEntries[1].code)
+  assertEquals("0.132.0", changelogEntries[1].version)
+  assertTrue(changelogEntries[1].bodyEn
    .contains("Intent Engine"))
-  assertTrue(changelogEntries.first().bodyHu
+  assertTrue(changelogEntries[1].bodyHu
    .contains("Szándékmotor"))
-  assertEquals(137, changelogEntries[1].code)
+  assertEquals(137, changelogEntries[2].code)
  }
 }

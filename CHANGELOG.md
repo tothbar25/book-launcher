@@ -5,6 +5,16 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.133.0 (139)
+- Intent Engine hardening after independent review: reset no
+  longer reseeds from old launch counts; queued launches recheck
+  pause/off/reset; suppression honoured in filler/recents;
+  dock refreshes on Intent changes; For now widget long-press
+  is page edit only (Why this? in app menu/Settings); hidden
+  apps excluded from usage-interest labels; Library Most used
+  restored to launch counts; reasons hidden while paused/off;
+  PrefsGuard covers Intent keys; search boosts cached.
+
 ## 0.132.0 (138)
 - Intent Engine foundation: pure deterministic core
   (`IntentEngine.kt`) + Android adapter (`IntentStore.kt`)

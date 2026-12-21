@@ -3256,7 +3256,9 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
     val shownPinnedDock = pinnedDock.take(prefs.dockSize)
     var smartFill by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     LaunchedEffect(visibleApps, shownPinnedDock, prefs.dockSmartFill, prefs.dockSize,
-        dockTick, RecentApps.localPackages) {
+        dockTick, RecentApps.localPackages, SuggestionRefresh.tick,
+        prefs.intentEngineEnabled, prefs.intentPausedUntil,
+        prefs.intentSensitivity) {
         delay(250)
         smartFill = if (!prefs.dockSmartFill ||
             shownPinnedDock.size >= prefs.dockSize || visibleApps.isEmpty()) emptyList()
@@ -3300,7 +3302,7 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
             usageSp.edit().putLong("lastUsageLearnMs",
                 System.currentTimeMillis()).apply()
             val learned = withContext(Dispatchers.IO) {
-                smartDockFill(context, apps, emptyList(), 10).flatMap { app ->
+                smartDockFill(context, visibleApps, emptyList(), 10).flatMap { app ->
                     topicsForApp(app.packageName, app.label, app.category)
                         .map { it to "${app.label} app usage" }
                 }
@@ -8137,8 +8139,6 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
         mutableStateOf<List<AppEntry>>(emptyList()) }
     var topReason by remember(apps) {
         mutableStateOf<String?>(null) }
-    var feedbackApp by remember {
-        mutableStateOf<AppEntry?>(null) }
     val prefs = PrefsStore.get(context)
     LaunchedEffect(apps, SuggestionRefresh.tick,
         prefs.intentShowReasons) {
@@ -8146,12 +8146,20 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
             val ranked = smartDockFill(context, apps,
                 emptyList(), 24)
             if (ranked.size >= 4) ranked
-            else (ranked + apps.filter { a ->
-                ranked.none {
-                    it.packageName == a.packageName } })
-                .take(24)
+            else {
+                val suppressed =
+                    IntentStore.suppressedPackages(context)
+                (ranked + apps.filter { a ->
+                    a.packageName !in suppressed &&
+                    ranked.none {
+                        it.packageName == a.packageName } })
+                    .take(24)
+            }
         }
         topReason = if (!prefs.intentShowReasons ||
+            !prefs.intentEngineEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis() ||
             suggested.isEmpty()) null
             else withContext(Dispatchers.IO) {
                 IntentStore.rankingFor(context,
@@ -8192,9 +8200,6 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
         // drag (overlay-owned, no clickable here) is
         // untouched.
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            feedbackApp?.let { app ->
-                IntentFeedbackDialog(app, apps) {
-                    feedbackApp = null } }
             val fontScale = LocalDensity.current.fontScale
                 .coerceIn(0.5f, 3f)
             val innerW = if (maxWidth.value.isFinite())
@@ -8287,16 +8292,18 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                                         // competes for the drag
                                         // that should move the
                                         // widget like any other.
+                                        // Tap only: long-press
+                                        // on this widget enters
+                                        // page edit (container
+                                        // observer) and must not
+                                        // collide with feedback.
+                                        // Why this? lives in the
+                                        // app menu + Settings.
                                         .then(if (editMode) Modifier
-                                            else Modifier.combinedClickable(
-                                                onClick = {
-                                                    launchApp(context, app,
-                                                        sugHost, sugBounds)
-                                                },
-                                                onLongClick = {
-                                                    Haptics.pickup()
-                                                    feedbackApp = app
-                                                }))
+                                            else Modifier.clickable {
+                                                launchApp(context, app,
+                                                    sugHost, sugBounds)
+                                            })
                                         .padding(
                                             vertical = cellPadV.dp,
                                             horizontal = 2.dp)) {
@@ -10993,7 +11000,10 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                         RecentApps.localPackages).distinct() }
         }
         val launchCounts = remember(apps, prefs.categorySort,
-            prefs.categoryOrderSort, SuggestionRefresh.tick) {
+            prefs.categoryOrderSort) {
+            RecentApps.counts(libCtx0, "launchCounts") }
+        val searchBoosts = remember(apps,
+            SuggestionRefresh.tick) {
             IntentStore.searchBoosts(libCtx0, apps) }
         fun sortApps(list: List<AppEntry>): List<AppEntry> =
             when (prefs.categorySort) {
@@ -11032,8 +11042,15 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
             suggested = withContext(Dispatchers.IO) {
                 val ranked = smartDockFill(libContext, apps, emptyList(), 12)
                 if (ranked.size >= 4) ranked
-                else (ranked + apps.filter { a ->
-                    ranked.none { it.packageName == a.packageName } }).take(12)
+                else {
+                    val suppressed =
+                        IntentStore.suppressedPackages(libContext)
+                    (ranked + apps.filter { a ->
+                        a.packageName !in suppressed &&
+                        ranked.none {
+                            it.packageName == a.packageName } })
+                        .take(12)
+                }
             }
         }
         val density = LocalDensity.current
@@ -11197,8 +11214,8 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
             }
             when {
                 q.isNotEmpty() -> {
-                    val results = remember(apps, query, launchCounts) {
-                        searchApps(apps, query, usage = launchCounts) }
+                    val results = remember(apps, query, searchBoosts) {
+                        searchApps(apps, query, usage = searchBoosts) }
                     if (results.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center) {
                         Text(tr("No apps match") + " \u201c${query.trim()}\u201d.", color = LocalDuoTheme.current.libraryDimColor,
@@ -11259,6 +11276,9 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             }
                             if (cat == "Suggested" &&
                                 prefs.intentShowReasons &&
+                                prefs.intentEngineEnabled &&
+                                prefs.intentPausedUntil <=
+                                    System.currentTimeMillis() &&
                                 suggested.isNotEmpty()) {
                                 var reason by remember(suggested,
                                     SuggestionRefresh.tick) {
@@ -12408,8 +12428,18 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         LaunchedEffect(apps, SuggestionRefresh.tick) {
                             val ranked = withContext(Dispatchers.IO) {
                                 smartDockFill(searchContext, apps, emptyList(), 12) }
-                            if (ranked.isNotEmpty()) suggested =
-                                (ranked + recents + dock).distinctBy { appKey(it) }.take(12)
+                            if (ranked.isNotEmpty()) {
+                                val suppressed = IntentStore
+                                    .suppressedPackages(searchContext)
+                                suggested = (ranked + recents + dock)
+                                    .filter { it.packageName !in
+                                        suppressed ||
+                                        ranked.any { r ->
+                                            r.packageName ==
+                                                it.packageName } }
+                                    .distinctBy { appKey(it) }
+                                    .take(12)
+                            }
                         }
                         val settingsShortcuts = listOf(
                             "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
@@ -12448,6 +12478,11 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 }
                                 if (PrefsStore.get(context)
                                         .intentShowReasons &&
+                                    PrefsStore.get(context)
+                                        .intentEngineEnabled &&
+                                    PrefsStore.get(context)
+                                        .intentPausedUntil <=
+                                        System.currentTimeMillis() &&
                                     suggested.isNotEmpty()) {
                                     var reason by remember(suggested,
                                         SuggestionRefresh.tick) {

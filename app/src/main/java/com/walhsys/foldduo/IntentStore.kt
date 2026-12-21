@@ -22,6 +22,9 @@ object IntentStore {
 
     private val lock = Any()
     private var cached: IntentProfile? = null
+    @Volatile private var generation = 0L
+    private var boostsCacheKey: String? = null
+    private var boostsCache: Map<String, Int> = emptyMap()
     private val writer = Executors.newSingleThreadExecutor { r ->
         Thread(r, "book-intent").apply { isDaemon = true }
     }
@@ -124,8 +127,12 @@ object IntentStore {
         val appContext = context.applicationContext
         if (!active(appContext)) return
         val intentContext = contextNow(appContext)
+        val gen = generation
         writer.execute {
             try {
+                // Recheck: a launch queued before pause/off/
+                // reset must not resurrect learning after it.
+                if (gen != generation || !active(appContext)) return@execute
                 synchronized(lock) {
                     val profile = loadLocked(appContext)
                     seedLocked(appContext, profile,
@@ -186,12 +193,38 @@ object IntentStore {
                      apps: List<AppEntry>): Map<String, Int> {
         if (!active(context)) return RecentApps.counts(
             context, "launchCounts")
-        return rankApps(context, apps, limit = apps.size)
+        // Cached per refresh tick + hour bucket + app set so
+        // composition never re-ranks on the main thread.
+        val key = SuggestionRefresh.tick.toString() + "|" +
+            (System.currentTimeMillis() / 3600_000L) + "|" +
+            apps.size + "|" + sensitivity(context).key
+        synchronized(lock) {
+            if (boostsCacheKey == key) return boostsCache }
+        val boosts = rankApps(context, apps, limit = apps.size)
             .associate { (app, ranking) ->
                 app.packageName to
                     (ranking.score * 10.0).toInt()
                         .coerceIn(-500, 2000)
             }
+        synchronized(lock) {
+            boostsCacheKey = key; boostsCache = boosts }
+        return boosts
+    }
+
+    /** Packages the user told us not to suggest (global or
+     *  on this surface right now). Filler/recents paths must
+     *  honour this too, not just ranked paths. */
+    fun suppressedPackages(context: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        val surfaceKey = surface(context).key
+        return synchronized(lock) {
+            val profile = loadLocked(context)
+            profile.dontSuggest.toSet() + profile.notNowUntil
+                .filter { (k, until) ->
+                    until > now &&
+                        k.substringBeforeLast('|') == surfaceKey }
+                .keys.map { it.substringAfterLast('|') }
+        }
     }
 
     fun rankingFor(context: Context, app: AppEntry,
@@ -219,8 +252,13 @@ object IntentStore {
 
     fun reset(context: Context) {
         synchronized(lock) {
-            cached = IntentProfile()
-            prefs(context).edit().remove(PROFILE_KEY).apply()
+            generation++
+            // Seeded marker with an empty profile: reset
+            // must forget, not reseed from old launch counts.
+            cached = IntentProfile().apply {
+                seededAtMs = System.currentTimeMillis() }
+            saveLocked(context, cached!!)
+            boostsCacheKey = null
         }
         SuggestionRefresh.tick++
     }

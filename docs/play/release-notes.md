@@ -1,23 +1,30 @@
-# Release notes v134 (0.134.0)
+# Release notes v135 (0.135.0)
 
 ## en-GB / en-US
-• Crash fix for Android 12 and 13: using a notification
-action in the Live Capsule (for example answering or
-dismissing a call) could crash Boo(k) into safe mode.
-The Android 14 background-launch opt-in is now only
-used on Android 14 and newer; older versions send the
-action the standard way.
-• Intent Engine from v133 unchanged: dock, For now and
-search learn on-device only. No new permission.
+• Gesture safety: pull gestures now respect the
+status bar, bottom system zone, assistant corners,
+extra fingers and widgets — Android's own gestures
+stay Android's.
+• Off is now an option for swipe down, swipe up and
+the page-edit gesture.
+• Using Samsung Edge panels or One Hand Operation+?
+Move Boo(k)'s taskbar handle to another edge, along
+the edge, tap-only, opacity and size in Settings.
+• Capsule edge long-press can dismiss (with Undo),
+keep minimised, or do nothing. No new permission.
 
 ## hu-HU
-• Összeomlás-javítás Android 12 és 13 esetén: az Élő
-Kapszula értesítési művelete (például hívás fogadása
-vagy elutasítása) összeomlaszthatta a Boo(k)-t
-biztonságos módba. Az Android 14 háttérindítási
-engedélye mostantól csak Android 14 és újabb esetén
-használatos; régebbi verziókon a művelet a szokásos
-módon küldődik.
-• A v133 Szándékmotor változatlan: a dokk, a Javasolt
-felület és a keresés csak eszközön tanul. Nincs új
-engedély.
+• Gesztusbiztonság: a húzógesztusok tiszteletben
+tartják az állapotsort, az alsó rendszerzónát, az
+asszisztens sarkait, a további ujjakat és a
+widgeteket — az Android gesztusai az Androidé
+maradnak.
+• A lefelé/felfelé húzás és az oldal-szerkesztő
+gesztus mostantól kikapcsolható.
+• Samsung Edge panelek vagy One Hand Operation+?
+Helyezd át a Boo(k) tálcafogantyúját másik szélre,
+mozgathatod, csak koppintásossá teheted, állíthatod
+az átlátszóságát és méretét a Beállításokban.
+• A kapszula szélső fogantyújának hosszan nyomása
+elvethet (Visszavonással), minimálisban tarthat,
+vagy semmit sem tehet. Nincs új engedély.

@@ -628,8 +628,9 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                         VisualChoice("Swipe up opens",
                             listOf("drawer" to "App Library",
                                 "search" to "Search",
-                                "gemini" to "AI assistant"),
-                            prefs.swipeUp, columns = 3,
+                                "gemini" to "AI assistant",
+                                "none" to "Off"),
+                            prefs.swipeUp, columns = 4,
                             preview = { id -> GesturePreview("up", when (id) {
                                 "gemini" -> "ai"; "search" -> "search"
                                 else -> "apps" }) }) {
@@ -639,7 +640,8 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                                 "split5050" to "Split 50/50",
                                 "notificationsOnly" to "Notifications",
                                 "quicksettings" to "Quick settings",
-                                "search" to "Search"),
+                                "search" to "Search",
+                                "none" to "Off"),
                             prefs.swipeDown, columns = 3,
                             preview = { id -> GesturePreview("down", when (id) {
                                 "quicksettings" -> "gear"; "search" -> "search"

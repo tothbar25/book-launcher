@@ -791,7 +791,7 @@ class Prefs(context: Context) {
         // footprint whenever the clock is shown.
         else -> 2
     }
-    /** Page-edit gesture: "longpress" / "pinch" / "both". */
+    /** Page-edit gesture: "longpress" / "pinch" / "both" / "off" (v135). */
     var editGesture by mutableStateOf(sp.getString("editGesture", "both") ?: "both"); private set
     fun updateEditGesture(v: String) { editGesture = v; sp.edit().putString("editGesture", v).apply() }
     /** Wallpaper apply target: "home" or "home_lock". */
@@ -1937,6 +1937,74 @@ class Prefs(context: Context) {
         if (!taskbarScreensValid(v)) return
         taskbarScreens = v
         sp.edit().putString("taskbarScreens", v).apply() }
+    // v135 (Brick 1.2): Edge-panel / One Hand
+    // Operation+ conflict helper. Boo(k) cannot see
+    // OEM edge handles, so the user moves ours.
+    // Defaults are exactly the settled handle:
+    // dock edge, no offset, tap+swipe, faint 0.30,
+    // standard size. The summoned taskbar still
+    // opens at the dock; only the handle moves.
+    var taskbarHandleEdge by mutableStateOf(
+        sp.getString("taskbarHandleEdge", "dock") ?: "dock")
+        private set
+    fun updateTaskbarHandleEdge(v: String) {
+        if (v !in listOf("dock", "left", "right", "bottom"))
+            return
+        taskbarHandleEdge = v
+        sp.edit().putString("taskbarHandleEdge", v).apply() }
+    var taskbarHandleOffsetDp by mutableStateOf(
+        sp.getInt("taskbarHandleOffsetDp", 0)); private set
+    fun updateTaskbarHandleOffsetDp(v: Int) {
+        taskbarHandleOffsetDp = v.coerceIn(-240, 240)
+        sp.edit().putInt("taskbarHandleOffsetDp",
+            taskbarHandleOffsetDp).apply() }
+    var taskbarHandleTapOnly by mutableStateOf(
+        sp.getBoolean("taskbarHandleTapOnly", false))
+        private set
+    fun updateTaskbarHandleTapOnly(v: Boolean) {
+        taskbarHandleTapOnly = v
+        sp.edit().putBoolean("taskbarHandleTapOnly", v)
+            .apply() }
+    var taskbarHandleOpacity by mutableStateOf(
+        sp.getFloat("taskbarHandleOpacity",
+            TASKBAR_HANDLE_FILL_ALPHA)); private set
+    fun updateTaskbarHandleOpacity(v: Float) {
+        taskbarHandleOpacity = taskbarHandleAlpha(v)
+        sp.edit().putFloat("taskbarHandleOpacity",
+            taskbarHandleOpacity).apply() }
+    var taskbarHandleSize by mutableStateOf(
+        sp.getString("taskbarHandleSize", "standard")
+            ?: "standard"); private set
+    fun updateTaskbarHandleSize(v: String) {
+        if (v !in listOf("small", "standard", "large"))
+            return
+        taskbarHandleSize = v
+        sp.edit().putString("taskbarHandleSize", v).apply() }
+    fun resetTaskbarHandle() {
+        taskbarHandleEdge = "dock"
+        taskbarHandleOffsetDp = 0
+        taskbarHandleTapOnly = false
+        taskbarHandleOpacity = TASKBAR_HANDLE_FILL_ALPHA
+        taskbarHandleSize = "standard"
+        sp.edit().putString("taskbarHandleEdge", "dock")
+            .putInt("taskbarHandleOffsetDp", 0)
+            .putBoolean("taskbarHandleTapOnly", false)
+            .putFloat("taskbarHandleOpacity",
+                TASKBAR_HANDLE_FILL_ALPHA)
+            .putString("taskbarHandleSize", "standard")
+            .apply() }
+    // v135: pancake long-press remap. Default
+    // "dismiss" preserves settled behaviour, now
+    // with Undo; "minimise" keeps it minimised,
+    // "none" does nothing.
+    var pancakeLongPress by mutableStateOf(
+        sp.getString("pancakeLongPress", "dismiss")
+            ?: "dismiss"); private set
+    fun updatePancakeLongPress(v: String) {
+        if (v !in listOf("dismiss", "minimise", "none"))
+            return
+        pancakeLongPress = v
+        sp.edit().putString("pancakeLongPress", v).apply() }
     // v88: launcher's exact dock frame, recorded on
     // home so the taskbar copy lands pixel-exact.
     var dockFrameTopDp by mutableStateOf(
@@ -3792,7 +3860,19 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // the same Animatable — never a second play.
     // v70: no events, no capsule layer at all — a stale
     // pancake can never linger as an untappable icon.
-    if (events.isEmpty()) return
+    // v135 exception: the undo pill after a pancake
+    // dismiss of the last event.
+    if (events.isEmpty()) {
+        if (IslandState.undoDismissActive(
+                System.currentTimeMillis()))
+            Box(Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(top = capsuleTopDp.dp),
+                contentAlignment = if (islandLeft)
+                    Alignment.TopStart else Alignment.TopEnd) {
+                Box(Modifier.padding(horizontal = 8.dp)) {
+                    PancakeUndoPill() } }
+        return
+    }
     Box(Modifier.then(if (expanded) Modifier.fillMaxSize()
             else Modifier.fillMaxWidth())
             .statusBarsPadding()
@@ -3858,6 +3938,11 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                 animateAppear = !pancaked)
         }
         }
+        // v135 undo pill below the bubble.
+        Box(Modifier.align(if (islandLeft)
+                Alignment.TopStart else Alignment.TopEnd)
+            .padding(top = 56.dp, start = 8.dp, end = 8.dp)) {
+            PancakeUndoPill() }
     }
 }
 
@@ -5896,6 +5981,12 @@ object DropZones {
         }
     }
     val grids = mutableMapOf<Int, GridGeom>()
+    /** v135: visible widget bounds in root px, so a
+     *  home pull starting on a widget belongs to the
+     *  widget (scrollable widgets scroll; pull
+     *  gestures never also fire). Keyed by widget id. */
+    val widgetBounds =
+        mutableMapOf<Int, androidx.compose.ui.geometry.Rect>()
     /** v58: user pages currently on screen (book spread = two). */
     var visiblePages: Set<Int> = emptySet()
     fun gridAt(center: Offset): Pair<GridGeom, Pair<Int, Int>>? {
@@ -7304,6 +7395,7 @@ fun HomeScreen(args: HomeScreenArgs) {
         }
     }
     fun doSwipeDown(startX: Float) { when (prefs.swipeDown) {
+        "none", "off" -> { }
         "search" -> onSearch()
         // v23 swipe-down options (Barney): notifications only /
         // quick settings only / One UI split (70/30 or 50/50).
@@ -7319,6 +7411,7 @@ fun HomeScreen(args: HomeScreenArgs) {
         }
     } }
     fun doSwipeUp() { when (prefs.swipeUp) {
+        "none", "off" -> { }
         "gemini" -> openAiAssistant(context, prefs.aiAssistant)
         "search" -> onSearch()
         else -> goToLibrary()
@@ -7370,11 +7463,25 @@ fun HomeScreen(args: HomeScreenArgs) {
         prefs.recordDockFrame(statusBarDp, navBarDp,
             frameCfg.screenWidthDp,
             frameCfg.screenHeightDp) }
+    // v135: mandatory system-gesture insets beyond
+    // the status/nav padding this box already has.
+    val mandatoryTopDp = with(densityNow) {
+        WindowInsets.mandatorySystemGestures
+            .getTop(this).toDp().value }
+    val mandatoryBottomDp = with(densityNow) {
+        WindowInsets.mandatorySystemGestures
+            .getBottom(this).toDp().value }
+    val pullZones = PullReservedZones(
+        statusGuardDp = maxOf(8f,
+            mandatoryTopDp - statusBarDp),
+        mandatoryBottomDp = (mandatoryBottomDp - navBarDp)
+            .coerceAtLeast(0f))
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
         .onSizeChanged { screenWidthPx = it.width.coerceAtLeast(1); screenHeightPx = it.height.coerceAtLeast(1) }
         .homeEditTapOutside(pageEdit, currentUserPage) {
             closePageEdit() }
         .homePullGestures(prefs, bookSpread, sideDock, dockRight,
+            pullZones,
             bookSnapIndex, pagerState.currentPage, hasDiscoverPage,
             pageEdit, { screenWidthPx }, { screenHeightPx },
             { x, w -> codeAt(x, w) }, { pageEdit = true },
@@ -8423,6 +8530,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     }
     DisposableEffect(placed.widgetId) {
         onDispose {
+            DropZones.widgetBounds.remove(placed.widgetId)
             // v56: a root drag session for this widget owns
             // the gates until drop/cancel, even if this page
             // unmounts mid page-turn.
@@ -8651,7 +8759,15 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     Box(Modifier.fillMaxWidth()
         .onGloballyPositioned {
             if (moveOffset == Offset.Zero)
-                widgetRoot = it.positionInRoot() }
+                widgetRoot = it.positionInRoot()
+            // v135: publish root bounds for the pull
+            // reserved-zone check (visible pages only;
+            // off-screen pager pages report off-screen
+            // bounds that no on-screen touch matches).
+            if (placed.page in DropZones.visiblePages)
+                DropZones.widgetBounds[placed.widgetId] =
+                    it.boundsInRoot()
+            else DropZones.widgetBounds.remove(placed.widgetId) }
         .onSizeChanged { containerWidthPx = it.width.coerceAtLeast(1) }) {
         // Snap placeholder left behind while the widget is dragged.
         val draggingThis = WidgetDragState.widgetId == placed.widgetId
@@ -11517,7 +11633,8 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                 // box and untouched.
                                 .libraryEditLongPress(
                                     enabled = !libraryEdit &&
-                                        prefs.editGesture != "pinch") {
+                                        editGestureLongPressEnabled(
+                                            prefs.editGesture)) {
                                     Haptics.editMode()
                                     sortMenuOpen = false
                                     libraryEdit = true
@@ -13513,6 +13630,76 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         color = theme.onSheet.copy(alpha = .68f),
                         fontSize = 12.sp,
                         modifier = Modifier.padding(vertical = 4.dp))
+                    // v135 conflict helper: ask, never
+                    // pretend to detect OEM edge handles.
+                    SettingSectionTitle(
+                        "Using Samsung Edge panels or One Hand Operation+?")
+                    Text(tr("Boo(k) cannot see those handles. If they collide, move Boo(k)'s taskbar handle here. The taskbar itself still opens exactly where your dock is."),
+                        color = theme.onSheet.copy(alpha = .68f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 4.dp))
+                    VisualChoice("Taskbar handle edge",
+                        listOf("dock" to "Default",
+                            "left" to "Left",
+                            "right" to "Right",
+                            "bottom" to "Bottom"),
+                        prefs.taskbarHandleEdge, columns = 4,
+                        preview = { DuoGlyph("dock",
+                            theme.onSheet, 24.dp) }) {
+                        prefs.updateTaskbarHandleEdge(it)
+                        TaskbarOverlayService.stop(context)
+                        TaskbarOverlayService.start(context) }
+                    Text(tr("Move handle along edge"),
+                        color = theme.onSheet.copy(alpha = .68f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Row(verticalAlignment =
+                            Alignment.CenterVertically) {
+                        Slider(value =
+                                prefs.taskbarHandleOffsetDp.toFloat(),
+                            onValueChange = {
+                                prefs.updateTaskbarHandleOffsetDp(
+                                    it.toInt()) },
+                            onValueChangeFinished = {
+                                TaskbarOverlayService.stop(context)
+                                TaskbarOverlayService.start(context) },
+                            valueRange = -240f..240f, steps = 47,
+                            modifier = Modifier.weight(1f))
+                        Text("${prefs.taskbarHandleOffsetDp}dp",
+                            color = theme.onSheet, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.width(56.dp),
+                            textAlign = androidx.compose.ui.text
+                                .style.TextAlign.End)
+                    }
+                    SettingSwitch("Tap only (no swipe)", "",
+                        prefs.taskbarHandleTapOnly) {
+                        prefs.updateTaskbarHandleTapOnly(it) }
+                    Text(tr("Handle opacity"),
+                        color = theme.onSheet.copy(alpha = .68f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Slider(value = prefs.taskbarHandleOpacity,
+                        onValueChange = {
+                            prefs.updateTaskbarHandleOpacity(it) },
+                        valueRange = 0.10f..0.70f, steps = 11)
+                    VisualChoice("Handle size",
+                        listOf("small" to "Small",
+                            "standard" to "Default",
+                            "large" to "Large"),
+                        prefs.taskbarHandleSize, columns = 3,
+                        preview = { DuoGlyph("dock",
+                            theme.onSheet, 24.dp) }) {
+                        prefs.updateTaskbarHandleSize(it)
+                        TaskbarOverlayService.stop(context)
+                        TaskbarOverlayService.start(context) }
+                    OutlinedButton(onClick = {
+                        prefs.resetTaskbarHandle()
+                        TaskbarOverlayService.stop(context)
+                        TaskbarOverlayService.start(context)
+                    }, shape = RoundedCornerShape(50)) {
+                        Text(tr("Reset handle"),
+                            color = theme.onSheet) }
                 }
             }
         }
@@ -13794,15 +13981,18 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             SettingsCard("gesture", "Gestures") {
             SegmentedChoice("Page edit gesture",
                 listOf("longpress" to "Long-press", "pinch" to "Pinch",
-                    "both" to "Both"), prefs.editGesture) {
+                    "both" to "Both", "off" to "Off"), prefs.editGesture) {
                 prefs.updateEditGesture(it) }
+            Text(tr("Android's own gestures always stay Android's. Pull gestures ignore the status bar, bottom system zone, assistant corners, extra fingers and widgets."),
+                color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 8.dp))
             Spacer(Modifier.height(12.dp))
             VisualChoice("Swipe down opens",
                 listOf("notifications" to "Split 70/30",
                     "split5050" to "Split 50/50",
                     "notificationsOnly" to "Notifications",
                     "quicksettings" to "Quick settings",
-                    "search" to "Search"),
+                    "search" to "Search", "none" to "Off"),
                 prefs.swipeDown, columns = 3,
                 preview = { id -> GesturePreview("down", when (id) {
                     "quicksettings" -> "gear"; "search" -> "search"
@@ -13811,8 +14001,8 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             
             VisualChoice("Swipe up opens",
                 listOf("drawer" to "App Library", "gemini" to "AI assistant",
-                    "search" to "Search"),
-                prefs.swipeUp, columns = 3,
+                    "search" to "Search", "none" to "Off"),
+                prefs.swipeUp, columns = 4,
                 preview = { id -> GesturePreview("up", when (id) {
                     "gemini" -> "ai"; "search" -> "search"
                     else -> "apps" }) }) {
@@ -13826,6 +14016,20 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     "notifications" -> "news"; else -> "close" },
                     theme.accent, 28.dp) }) {
                 prefs.updateDoubleTap(it) }
+            VisualChoice("Capsule edge long-press",
+                listOf("dismiss" to "Dismiss",
+                    "minimise" to "Keep minimised",
+                    "none" to "Nothing"),
+                prefs.pancakeLongPress, columns = 3,
+                preview = { id -> DuoGlyph(when (id) {
+                    "dismiss" -> "close"
+                    "minimise" -> "dock"
+                    else -> "close" },
+                    theme.accent, 28.dp) }) {
+                prefs.updatePancakeLongPress(it) }
+            Text(tr("Dismissed from capsule only. The notification stays in the shade."),
+                color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 4.dp))
             Text(tr("Accessibility: global actions only, no screen reading."),
                 color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 8.dp))

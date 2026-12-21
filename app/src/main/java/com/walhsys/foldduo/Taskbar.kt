@@ -1247,7 +1247,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val view = triggerRoot ?: return
         val params = view.layoutParams as? WindowManager.LayoutParams
             ?: return
-        val side = dockPos != "bottom"
+        // v135: handle edge may differ from the dock
+        // (conflict helper); shown bar follows dockPos.
+        val handleEdge = taskbarHandleEdge(
+            prefs.taskbarHandleEdge, dockPos)
+        val handleGeom = taskbarHandleGeometry(
+            handleEdge, prefs.taskbarHandleSize)
+        val side = handleEdge != "bottom"
         val onLauncher = IslandState.launcherForeground.value ||
             !allowedOnThisScreen()
         // v75: never on the launcher beside the dock.
@@ -1313,10 +1319,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // v83: touch strip shrunk
                     // (36x220 ate edge buttons like
                     // chat send); handle unchanged.
-                    params.width = dp(TASKBAR_TRIGGER_SIDE_WIDTH_DP)
-                    params.height = dp(TASKBAR_TRIGGER_SIDE_HEIGHT_DP)
+                    params.width = dp(handleGeom.touchWidthDp)
+                    params.height = dp(handleGeom.touchHeightDp)
                     params.gravity = Gravity.CENTER_VERTICAL or
-                        if (dockPos == "left")
+                        if (handleEdge == "left")
                             Gravity.LEFT else Gravity.RIGHT
                     params.x = 0
                     // v112: centred, but shifted down
@@ -1378,13 +1384,31 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                         measuredBias = if (measuredValid)
                             prefs.dockCentreBias
                         else Float.NaN)
-                    val desiredTopDp =
-                        taskbarSideTriggerTopDp(surfaceHDp,
-                            TASKBAR_TRIGGER_SIDE_HEIGHT_DP,
-                            capsuleZoneBottomDp(anchorDp),
-                            dockCentreDp)
+                    // Dock-centred only when the handle
+                    // is on the dock edge (settled v118/
+                    // v123 position); a moved handle
+                    // centres on the surface, then the
+                    // user's along-edge offset applies,
+                    // clearing the capsule zone when they
+                    // share an edge.
+                    val capsuleEdge =
+                        if (dockPos == "left") "left" else "right"
+                    val baseTopDp =
+                        if (handleEdge == dockPos)
+                            taskbarSideTriggerTopDp(surfaceHDp,
+                                handleGeom.touchHeightDp,
+                                capsuleZoneBottomDp(anchorDp),
+                                dockCentreDp)
+                        else (surfaceHDp -
+                            handleGeom.touchHeightDp) / 2
+                    val desiredTopDp = taskbarSideHandleTopDp(
+                        baseTopDp, prefs.taskbarHandleOffsetDp,
+                        surfaceHDp, handleGeom.touchHeightDp,
+                        capsuleZoneBottomDp(anchorDp),
+                        sameEdgeAsCapsule =
+                            handleEdge == capsuleEdge)
                     val centredTopDp = (surfaceHDp -
-                        TASKBAR_TRIGGER_SIDE_HEIGHT_DP) / 2
+                        handleGeom.touchHeightDp) / 2
                     params.y = dp(desiredTopDp -
                         centredTopDp)
                 }
@@ -1403,8 +1427,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // navigation bar in both nav modes.
                     // v83: touch strip shrunk
                     // 190x40 -> 140x28 (edge buttons).
-                    params.width = dp(TASKBAR_TRIGGER_BOTTOM_WIDTH_DP)
-                    params.height = dp(TASKBAR_TRIGGER_BOTTOM_HEIGHT_DP)
+                    params.width = dp(handleGeom.touchWidthDp)
+                    params.height = dp(handleGeom.touchHeightDp)
                     params.gravity = Gravity.BOTTOM or
                         Gravity.CENTER_HORIZONTAL
                     // v91 (Barney: button navigation
@@ -1418,7 +1442,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // edge; v117 gesture navigation
                     // does the same above the gesture
                     // bar (Barney).
-                    params.x = 0
+                    params.x = dp(taskbarBottomHandleOffsetDp(
+                        prefs.taskbarHandleOffsetDp,
+                        resources.configuration.screenWidthDp,
+                        handleGeom.touchWidthDp))
                     params.y = taskbarBottomTriggerOffsetDp(
                         gestureNav,
                         (navBarHeightPx() /
@@ -1441,11 +1468,21 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 !IslandState.launcherForeground.value &&
                     allowedOnThisScreen() &&
                     !imeVisible && !windowShown
-            try { view.systemGestureExclusionRects =
-                if (triggerVisible) listOf(
-                    android.graphics.Rect(0, 0,
-                        view.width, view.height))
-                else emptyList() }
+            try {
+                val density = resources.displayMetrics.density
+                val rects = if (triggerVisible)
+                    exclusionLedger(listOf(ExclusionRectDp(
+                        0f, 0f, view.width / density,
+                        view.height / density)),
+                        view.width / density,
+                        view.height / density)
+                    else emptyList()
+                view.systemGestureExclusionRects = rects.map { r ->
+                    android.graphics.Rect(
+                        (r.left * density).toInt(),
+                        (r.top * density).toInt(),
+                        (r.right * density).toInt(),
+                        (r.bottom * density).toInt()) } }
             catch (e: Exception) { }
         }
     }
@@ -1613,7 +1650,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // Side dock: slim vertical bar on
                             // that edge. Tap and/or swipe
                             // (up / inward) per setting.
-                            val sideTrigger = dockPos != "bottom"
+                            val sideTrigger = taskbarHandleEdge(
+                                prefs.taskbarHandleEdge,
+                                dockPos) != "bottom"
                             // v123: handle lightness follows
                             // the app underneath (white
                             // Google -> light handle).
@@ -1626,62 +1665,78 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 isSystemInDarkTheme()) {
                                 foregroundAppIsLight(
                                     foregroundPkg) }
+                            // v135: ONE gesture owner for
+                            // tap + swipe (audit must-fix
+                            // 3). Two competing
+                            // pointerInputs (tap + drag)
+                            // is the pattern history proved
+                            // leaves handles dead. Stage,
+                            // Library-arming and reverse
+                            // hysteresis logic unchanged;
+                            // inward is measured from the
+                            // HANDLE edge, which the user
+                            // may have moved off the dock.
+                            val handleEdge = taskbarHandleEdge(
+                                prefs.taskbarHandleEdge, dockPos)
+                            val handleGeom = taskbarHandleGeometry(
+                                handleEdge, prefs.taskbarHandleSize)
+                            val tapOnly = prefs.taskbarHandleTapOnly
                             val triggerMod = Modifier.fillMaxSize()
-                                .pointerInput(gestureNav, dockPos) {
-                                    detectTapGestures {
-                                        // Tap summons only —
-                                        // never straight to the
-                                        // Library (v104).
-                                        if (!shown &&
-                                            taskbarTapSummonAllowed(
-                                                dockPos, gestureNav))
-                                            updateShown(true)
-                                    }
-                                }
-                                .pointerInput(gestureNav, dockPos) {
-                                    var dx = 0f; var dy = 0f
-                                    var stage = 0
-                                    // v105: Library-stage
-                                    // gate state (see
-                                    // taskbarLibrarySwipeArmed).
-                                    var summonAtMs = 0L
-                                    val samples =
-                                        mutableListOf<Pair<Long, Float>>()
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            dx = 0f; dy = 0f
-                                            stage = 0
-                                            summonAtMs = 0L
-                                            samples.clear() },
-                                        onDrag = { change, drag ->
-                                            dx += drag.x; dy += drag.y
-                                            change.consume()
-                                            // v104 (Barney):
-                                            // continue the same
-                                            // swipe past the
-                                            // rail and the
-                                            // Library opens
-                                            // straight away.
-                                            // v105: but only
-                                            // when deliberate
-                                            // (long travel +
-                                            // hold/pace, or
-                                            // very long) — a
-                                            // taskbar-only
-                                            // swipe now
-                                            // reliably stops
-                                            // at the bar, on
-                                            // side and bottom
-                                            // docks alike.
+                                .pointerInput(gestureNav, dockPos,
+                                    handleEdge, tapOnly) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown()
+                                        down.consume()
+                                        var dx = 0f; var dy = 0f
+                                        var stage = 0
+                                        var summonAtMs = 0L
+                                        val samples =
+                                            mutableListOf<Pair<Long, Float>>()
+                                        while (true) {
+                                            val event =
+                                                awaitPointerEvent()
+                                            // Multi-finger: never
+                                            // a trigger gesture.
+                                            if (event.changes.count {
+                                                    it.pressed } > 1)
+                                                break
+                                            val change = event.changes
+                                                .firstOrNull {
+                                                    it.id == down.id }
+                                                ?: break
+                                            val delta =
+                                                change.positionChange()
+                                            dx += delta.x; dy += delta.y
                                             val density = resources
                                                 .displayMetrics.density
-                                            val inwardDp = when (dockPos) {
+                                            val inwardDp = when (handleEdge) {
                                                 "left" -> dx / density
                                                 "right" -> -dx / density
                                                 else -> -dy / density }
                                             val crossDp = kotlin.math.abs(
-                                                if (dockPos == "bottom")
+                                                if (handleEdge == "bottom")
                                                     dx else dy) / density
+                                            if (change.changedToUp()) {
+                                                val travelDp =
+                                                    kotlin.math.hypot(
+                                                        dx, dy) / density
+                                                if (!shown &&
+                                                    taskbarTriggerTap(
+                                                        change.uptimeMillis -
+                                                            down.uptimeMillis,
+                                                        travelDp, stage,
+                                                        tapOnly) &&
+                                                    taskbarTapSummonAllowed(
+                                                        dockPos, gestureNav))
+                                                    updateShown(true)
+                                                break
+                                            }
+                                            if (!change.pressed) break
+                                            if (tapOnly) {
+                                                change.consume()
+                                                continue
+                                            }
+                                            change.consume()
                                             val nowMs =
                                                 change.uptimeMillis
                                             if (summonAtMs == 0L &&
@@ -1690,8 +1745,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             samples.add(nowMs to inwardDp)
                                             while (samples.size > 1 &&
                                                     nowMs - samples
-                                                        .first().first >
-                                                        120L)
+                                                        .first().first > 120L)
                                                 samples.removeAt(0)
                                             val velocity = if (
                                                     samples.size > 1 &&
@@ -1705,17 +1759,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                             .first)
                                                 else 0f
                                             val raw = taskbarSwipeStage(
-                                                dockPos, gestureNav,
+                                                handleEdge, gestureNav,
                                                 inwardDp, crossDp)
                                             val next = when {
                                                 raw >= 2 &&
                                                     taskbarLibrarySwipeArmed(
                                                         dockPos,
                                                         inwardDp,
-                                                        if (summonAtMs ==
-                                                                0L) 0L
-                                                            else nowMs -
-                                                                summonAtMs,
+                                                        if (summonAtMs == 0L)
+                                                            0L
+                                                        else nowMs -
+                                                            summonAtMs,
                                                         velocity) -> 2
                                                 raw >= 1 -> 1
                                                 else -> 0 }
@@ -1726,12 +1780,6 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 if (next >= 2)
                                                     openLibraryOverlay()
                                             } else {
-                                                // v108: same
-                                                // gesture, swipe
-                                                // back retracts
-                                                // Library ->
-                                                // taskbar ->
-                                                // hidden.
                                                 val rev =
                                                     taskbarSwipeReverseStage(
                                                         stage, inwardDp)
@@ -1745,27 +1793,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                             .requestRetract()
                                                         layoutWindow()
                                                         restartAutoHide() }
-                                                    if (rev == 0 &&
-                                                            shown) {
+                                                    if (rev == 0 && shown) {
                                                         suppressSummonUntilMs =
                                                             System.currentTimeMillis() + 800L
                                                         updateShown(false) }
                                                     stage = rev
                                                 }
                                             }
-                                        })
+                                        }
+                                    }
                                 }
-                            // v79 (Barney screenshots:
-                            // handles too visible): at
-                            // least as invisible as the
-                            // capsule pancake (10x56dp,
-                            // 0.45 alpha, no frame) — in
-                            // fact slimmer and fainter
-                            // (see HomeData constants):
-                            // no border, 0.30 fill, faint
-                            // grip dots, stuck to the
-                            // very screen edge. The touch
-                            // strip stays generous.
                             Box(triggerMod) {
                                 if (windowShown) {
                                     // Invisible while shown
@@ -1774,21 +1811,22 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     // alive for the
                                     // continuous swipe.
                                 } else if (sideTrigger) Box(Modifier
-                                    .align(if (dockPos == "left")
+                                    .align(if (handleEdge == "left")
                                         Alignment.CenterStart
                                         else Alignment.CenterEnd)
-                                    .width(TASKBAR_HANDLE_SIDE_WIDTH_DP.dp)
-                                    .height(TASKBAR_HANDLE_SIDE_HEIGHT_DP.dp)
+                                    .width(handleGeom.visibleWidthDp.dp)
+                                    .height(handleGeom.visibleHeightDp.dp)
                                     .clip(RoundedCornerShape(
-                                        topStart = if (dockPos == "left") 0.dp else 6.dp,
-                                        bottomStart = if (dockPos == "left") 0.dp else 6.dp,
-                                        topEnd = if (dockPos == "left") 6.dp else 0.dp,
-                                        bottomEnd = if (dockPos == "left") 6.dp else 0.dp))
+                                        topStart = if (handleEdge == "left") 0.dp else 6.dp,
+                                        bottomStart = if (handleEdge == "left") 0.dp else 6.dp,
+                                        topEnd = if (handleEdge == "left") 6.dp else 0.dp,
+                                        bottomEnd = if (handleEdge == "left") 6.dp else 0.dp))
                                     .background(handleFillColor(theme,
                                             isSystemInDarkTheme(),
                                             appIsLight)
                                         .copy(alpha =
-                                            TASKBAR_HANDLE_FILL_ALPHA)),
+                                            taskbarHandleAlpha(
+                                                prefs.taskbarHandleOpacity))),
                                     contentAlignment =
                                         Alignment.Center) {
                                     Column(
@@ -1809,8 +1847,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                 }
                                 else Box(Modifier
                                     .align(Alignment.BottomCenter)
-                                    .width(TASKBAR_HANDLE_BOTTOM_WIDTH_DP.dp)
-                                    .height(TASKBAR_HANDLE_BOTTOM_HEIGHT_DP.dp)
+                                    .width(handleGeom.visibleWidthDp.dp)
+                                    .height(handleGeom.visibleHeightDp.dp)
                                     // v117: handle floats
                                     // above the gesture/
                                     // nav bar now, so all
@@ -1822,7 +1860,8 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             isSystemInDarkTheme(),
                                             appIsLight)
                                         .copy(alpha =
-                                            TASKBAR_HANDLE_FILL_ALPHA)),
+                                            taskbarHandleAlpha(
+                                                prefs.taskbarHandleOpacity))),
                                     contentAlignment =
                                         Alignment.Center) {
                                     Row(

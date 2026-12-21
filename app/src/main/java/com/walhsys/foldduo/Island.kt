@@ -922,18 +922,20 @@ fun capsuleZoneBottomDp(anchorDp: Int): Int =
  *  clamp and run away on every refresh. Pure. */
 /** v110 pancake gesture, ONE owner: tap or inward
  *  swipe summons, long-press dismisses. Pure. */
-enum class PancakeGesture { None, Summon, Dismiss }
+enum class PancakeGesture { None, Summon, Dismiss, Minimise }
 fun pancakeGestureAction(dxDp: Float, dyDp: Float,
                          durationMs: Long,
                          islandLeft: Boolean,
-                         released: Boolean): PancakeGesture {
+                         released: Boolean,
+                         longPressChoice: String = "dismiss"):
+        PancakeGesture {
     val inward = if (islandLeft) dxDp else -dxDp
     if (inward > 12f) return PancakeGesture.Summon
     if (!released) return PancakeGesture.None
     if (durationMs >= 500L &&
         kotlin.math.abs(dxDp) < 12f &&
         kotlin.math.abs(dyDp) < 12f)
-        return PancakeGesture.Dismiss
+        return pancakeLongPressAction(longPressChoice)
     if (kotlin.math.abs(dxDp) < 16f &&
         kotlin.math.abs(dyDp) < 16f)
         return PancakeGesture.Summon
@@ -1908,6 +1910,37 @@ object IslandState {
     val current = mutableStateOf<IslandEvent?>(null)
     val mode = mutableStateOf(CapsuleMode.Minimised)
     val selectedKey = mutableStateOf<String?>(null)
+    /** v135: pancake long-press dismiss is capsule-
+     *  only (shade untouched), so it is undoable for
+     *  a few seconds. The event object is kept here;
+     *  undo re-inserts it and clears suppression. */
+    val undoDismissEvent = mutableStateOf<IslandEvent?>(null)
+    val undoDismissUntilMs = mutableStateOf(0L)
+    fun undoDismissActive(nowMs: Long): Boolean =
+        undoDismissEvent.value != null &&
+            nowMs < undoDismissUntilMs.value
+    fun clearUndoDismiss() {
+        undoDismissEvent.value = null
+        undoDismissUntilMs.value = 0L }
+    fun undoPancakeDismiss(): Boolean {
+        val event = undoDismissEvent.value ?: return false
+        clearUndoDismiss()
+        dismissedKeys.remove(event.key)
+        if (events.value.none { it.key == event.key })
+            events.value = events.value + event
+        selectedKey.value = event.key
+        noteGroupSelection(event)
+        mode.value = CapsuleMode.Minimised
+        userPancaked.value = false
+        overlayPancaked.value = false
+        overlayShowUntilMs.value =
+            System.currentTimeMillis() + OVERLAY_SHOW_MS
+        launcherLiveShowUntilMs.value =
+            liveShowUntilMs(System.currentTimeMillis())
+        syncCurrent()
+        notifyChanged()
+        return true
+    }
     /** v105: last card selected in each expanded
      *  bubble group (live / normal), so each bubble
      *  keeps its place while the other is used. */
@@ -2409,7 +2442,8 @@ object IslandState {
 
     /** User dismissal: gone from the capsule and suppressed until
      *  the notification itself leaves the shade. */
-    fun dismiss(event: IslandEvent, cancelShade: Boolean = false) {
+    fun dismiss(event: IslandEvent, cancelShade: Boolean = false,
+                undoable: Boolean = false) {
         // v74 (Barney): deliberate X also dismisses the
         // shade notification. Ongoing call/media are
         // non-dismissible: capsule-only fallback.
@@ -2450,6 +2484,14 @@ object IslandState {
             !event.isMedia && event.key.isNotEmpty())
             IslandNotificationService.cancelShade(event.key)
         dismissedKeys += event.key
+        // v135: only capsule-only dismissal is
+        // undoable — a shade-cancelled notification
+        // cannot be brought back by Android.
+        if (undoable && !cancelShade) {
+            undoDismissEvent.value = event
+            undoDismissUntilMs.value =
+                System.currentTimeMillis() + 8000L
+        }
         val before = events.value
         events.value = events.value.filter { it.key != event.key }
         afterRemoval(before)

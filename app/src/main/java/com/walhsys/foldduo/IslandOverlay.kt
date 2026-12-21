@@ -655,7 +655,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         // in-launcher capsule is the one
                         // instance there.
                         if (overlayPhase != 0 &&
-                            IslandState.events.value.isNotEmpty() &&
+                            (IslandState.events.value.isNotEmpty() ||
+                                IslandState.undoDismissActive(
+                                    System.currentTimeMillis())) &&
                             !IslandState.launcherForeground.value) {
                             val islandLeft = islandLeft(prefs)
                             // v38: squash to the edge pancake /
@@ -705,6 +707,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
                                 else Alignment.TopEnd) {
+                            // v135 undo pill below the bubble.
+                            Box(Modifier.align(
+                                    if (islandLeft)
+                                        Alignment.TopStart
+                                    else Alignment.TopEnd)
+                                .padding(top = (if (windowFullScreen)
+                                    expandedTopDp + 56f else 56f).dp,
+                                    start = 8.dp, end = 8.dp)) {
+                                PancakeUndoPill() }
                             // v83 (Barney): tap outside
                             // the extended capsule
                             // retracts to minimised.
@@ -878,7 +889,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             (ev.rawY - pancakeDownY) / d,
                             ev.eventTime - pancakeDownAt,
                             islandLeft(PrefsStore.get(this)),
-                            released = false)
+                            released = false,
+                            longPressChoice = PrefsStore.get(this)
+                                .pancakeLongPress)
                         if (!pancakeFired &&
                             act == PancakeGesture.Summon) {
                             pancakeFired = true
@@ -892,7 +905,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             (ev.rawY - pancakeDownY) / d,
                             ev.eventTime - pancakeDownAt,
                             islandLeft(PrefsStore.get(this)),
-                            released = true)
+                            released = true,
+                            longPressChoice = PrefsStore.get(this)
+                                .pancakeLongPress)
                         if (!pancakeFired) when (act) {
                             PancakeGesture.Summon -> {
                                 leaveLauncherAtMs = 0L
@@ -900,7 +915,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 IslandState.summonOverlay() }
                             PancakeGesture.Dismiss ->
                                 IslandState.selectedEvent()
-                                    ?.let { IslandState.dismiss(it) }
+                                    ?.let { IslandState.dismiss(it,
+                                        undoable = true) }
+                            PancakeGesture.Minimise -> {
+                                IslandState.mode.value =
+                                    CapsuleMode.Minimised
+                                IslandState.userPancaked.value = true
+                                IslandState.overlayPancaked.value =
+                                    true }
                             PancakeGesture.None -> { } }
                         true }
                     else -> true } } }
@@ -910,13 +932,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // then pilfered every pancake tap/swipe).
         view.addOnLayoutChangeListener { v, _, _, _, _,
                 _, _, _, _ ->
-            if (v.width > 0 && v.height > 0) try {
-                v.systemGestureExclusionRects =
-                    if (overlayPhase != 0) listOf(
-                        android.graphics.Rect(0, 0,
-                            v.width, v.height))
-                    else emptyList()
-            } catch (e: Exception) { } }
+            if (v.width > 0 && v.height > 0)
+                applyCapsuleExclusion(v, overlayPhase) }
         root = view
         // v61: minimised window 132dp wide (was 92) so a
         // wider-than-rail multi-capsule shifted inward
@@ -981,6 +998,34 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  is the overlay-glitch fix: v45 resized the window
      *  at both ends of the animation and left the
      *  shrinking content top-start inside it. */
+    /** v135: exclusion rect = bubble/handle area
+     *  only, per-edge ledger <=200dp, cleared when
+     *  hidden or while replying (keyboard up). The
+     *  expanded full-display window no longer
+     *  requests whole-window exclusion. */
+    private fun applyCapsuleExclusion(view: View, phase: Int) {
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val prefs = PrefsStore.get(this)
+            val density = resources.displayMetrics.density
+            val rects = capsuleExclusionRects(
+                phase = phase,
+                expanded = IslandState.mode.value ==
+                    CapsuleMode.Expanded && phase == 1,
+                replying = IslandState.replyEditing.value,
+                islandLeft = islandLeft(prefs),
+                windowWidthDp = view.width / density,
+                windowHeightDp = view.height / density,
+                anchorTopDp = capsuleWindowYPx(prefs) / density)
+            view.systemGestureExclusionRects = rects.map { r ->
+                android.graphics.Rect(
+                    (r.left * density).toInt(),
+                    (r.top * density).toInt(),
+                    (r.right * density).toInt(),
+                    (r.bottom * density).toInt()) }
+        } catch (e: Exception) { }
+    }
+
     private fun setPhase(phase: Int) {
         val previous = overlayPhase
         // v51: no early return on same phase — the touch
@@ -1039,6 +1084,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
             expanded -> expH
             phase == 0 -> 1
             phase == 2 -> dp(72)
+            // v135: room for bubble + undo pill.
+            IslandState.undoDismissActive(
+                System.currentTimeMillis()) -> dp(116)
             else -> dp(60) }
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
@@ -1080,11 +1128,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v109 root cause: pancake flush in back-gesture
         // inset with no exclusion — system pilfered
         // tap/swipe. Mirror taskbar trigger.
-        view.post {
-            try { view.systemGestureExclusionRects =
-            if (phase != 0) listOf(android.graphics.Rect(
-                0, 0, view.width, view.height))
-            else emptyList() } catch (e: Exception) { } }
+        view.post { applyCapsuleExclusion(view, phase) }
         scheduleCalibration()
         scheduleRetract()
     }
@@ -1245,6 +1289,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
             phase = 2
         }
         IslandState.overlayPancaked.value = phase == 2
+        // v135: undo pill keeps the overlay alive
+        // (phase 1) even if that was the last event.
+        if (!foreground && IslandState.undoDismissActive(nowMs))
+            phase = 1
         // v51: always setPhase (it re-syncs touch flags
         // even when the phase is unchanged — see above).
         setPhase(phase)
@@ -1403,6 +1451,9 @@ fun CapsulePancakeTransition(pancaked: Boolean,
 fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
     val theme = LocalDuoTheme.current
     val event = IslandState.selectedEvent()
+    val pancakeChoice = PrefsStore.get(
+        androidx.compose.ui.platform.LocalContext.current)
+        .pancakeLongPress
     val density = androidx.compose.ui.platform
         .LocalDensity.current.density
     Box(Modifier.width(36.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
@@ -1413,7 +1464,7 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
             // plus a separate drag detector competed
             // and the pancake would not summon in
             // overlay at all (Barney video v109).
-            .pointerInput(islandLeft) {
+            .pointerInput(islandLeft, pancakeChoice) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -1431,15 +1482,25 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
                             change.uptimeMillis -
                                 down.uptimeMillis,
                             islandLeft,
-                            released = change.changedToUp())
+                            released = change.changedToUp(),
+                            longPressChoice = pancakeChoice)
                         if (!fired &&
                             act == PancakeGesture.Summon) {
                             fired = true; onSummon() }
                         if (change.changedToUp()) {
-                            if (!fired &&
-                                act == PancakeGesture.Dismiss)
-                                event?.let {
-                                    IslandState.dismiss(it) }
+                            if (!fired) when (act) {
+                                PancakeGesture.Dismiss ->
+                                    event?.let {
+                                        IslandState.dismiss(it,
+                                            undoable = true) }
+                                PancakeGesture.Minimise -> {
+                                    IslandState.mode.value =
+                                        CapsuleMode.Minimised
+                                    IslandState.userPancaked
+                                        .value = true
+                                    IslandState.overlayPancaked
+                                        .value = true }
+                                else -> { } }
                             break }
                         if (!change.pressed) break
                         change.consume()
@@ -1482,5 +1543,34 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** v135: Undo for pancake long-press dismiss.
+ *  Capsule-only dismissal leaves the shade
+ *  notification intact, so undo honestly restores
+ *  the capsule entry. Shown for 8s in-launcher and
+ *  over other apps; expiry clears itself. */
+@Composable
+fun PancakeUndoPill() {
+    val until = IslandState.undoDismissUntilMs.value
+    val event = IslandState.undoDismissEvent.value
+    if (event == null) return
+    LaunchedEffect(until) {
+        val wait = until - System.currentTimeMillis()
+        if (wait > 0) kotlinx.coroutines.delay(wait)
+        if (IslandState.undoDismissUntilMs.value == until)
+            IslandState.clearUndoDismiss()
+    }
+    if (System.currentTimeMillis() >= until) return
+    val theme = LocalDuoTheme.current
+    Box(Modifier.clip(RoundedCornerShape(50))
+            .background(theme.dockBg)
+            .clickable { IslandState.undoPancakeDismiss() }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics { contentDescription =
+                tr("Undo dismiss") }) {
+        Text(tr("Undo dismiss"), color = theme.onSheet,
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }

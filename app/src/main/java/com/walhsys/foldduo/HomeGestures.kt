@@ -242,8 +242,11 @@ fun Modifier.homeEditTapOutside(pageEdit: Boolean, currentUserPage: Int,
 })
 }
 
+@Composable
 fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                               sideDock: Boolean, dockRight: Boolean,
+                              reservedZones: PullReservedZones =
+                                  PullReservedZones(),
                               bookSnapIndex: Int, pagerCurrentPage: Int,
                               hasDiscoverPage: Boolean, pageEdit: Boolean,
                               screenWidthPx: () -> Int,
@@ -252,10 +255,13 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                               onEnterEdit: () -> Unit,
                               doSwipeDown: (Float) -> Unit,
                               doSwipeUp: () -> Unit,
-                              doDoubleTap: () -> Unit): Modifier =
-    this
+                              doDoubleTap: () -> Unit): Modifier {
+    val rootOffset = remember { mutableStateOf(Offset.Zero) }
+    return this
+        .onGloballyPositioned { rootOffset.value = it.positionInRoot() }
         .then(Modifier.pointerInput(
-    prefs.swipeDown, prefs.swipeUp, prefs.doubleTap, bookSpread, sideDock, dockRight,
+    prefs.swipeDown, prefs.swipeUp, prefs.doubleTap, prefs.editGesture,
+    reservedZones, bookSpread, sideDock, dockRight,
     // v55: bookSnapIndex/pagerCurrentPage removed from keys —
     // they change DURING a page swipe, restarting this detector
     // mid-gesture and losing the moved/swiped state that cancels
@@ -292,8 +298,21 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
             val inIslandZone = start.y < 150.dp.toPx() &&
                 if (islandLeft) start.x < 340.dp.toPx()
                 else start.x > size.width - 340.dp.toPx()
+            // v135 reserved zones: a second finger at
+            // the start is never a pull (pinch has its
+            // own detector), and a touch starting on a
+            // widget belongs to the widget — scrollable
+            // widgets must scroll without also firing
+            // pull-up/down. Root-convert for widget
+            // bounds (see editTapInsideGrid).
+            val rootStart = start + rootOffset.value
+            val onWidget = DropZones.widgetBounds.values.any { b ->
+                rootStart.x >= b.left && rootStart.x <= b.right &&
+                    rootStart.y >= b.top && rootStart.y <= b.bottom }
             if (pageEdit || InteractionGuard.widgetEditing ||
                 InteractionGuard.widgetResizing || InteractionGuard.iconDragging ||
+                downEvent.changes.count { it.pressed } > 1 ||
+                onWidget ||
                 inIslandZone || inDockZone || touchedCode == null || touchedCode < 0) continue
             val id = down.id
             val startTime = down.uptimeMillis
@@ -301,6 +320,7 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
             var moved = false
             var longPressed = false
             var swiped = false
+            var pullBlocked = false
             var cancelled = false
             var upTime = 0L
             var upPos = start
@@ -313,7 +333,7 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                     // v15: re-check the gate at fire time — this
                     // same press may have just become a widget
                     // edit (450ms) or icon pickup.
-                    if (prefs.editGesture != "pinch" &&
+                    if (editGestureLongPressEnabled(prefs.editGesture) &&
                         !InteractionGuard.widgetEditing &&
                         !InteractionGuard.iconDragging &&
                         !InteractionGuard.longPressSuppressed() &&
@@ -323,6 +343,11 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                     }
                     continue }
                 val change = ev.changes.firstOrNull { it.id == id } ?: continue
+                // v135: a second finger cancels the pull
+                // (and the pending long-press/double-tap)
+                // outright — multi-finger is pinch/system.
+                if (ev.changes.count { it.pressed } > 1) {
+                    cancelled = true; break }
                 // v14 HARD GATE mid-gesture: if this touch became
                 // a widget edit / icon drag, abandon tracking so
                 // pull gestures can never fire from it.
@@ -335,13 +360,39 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                 val dx = change.position.x - start.x
                 val dy = change.position.y - start.y
                 if (hypot(dx, dy) > slop) moved = true
-                if (!swiped && moved && abs(dy) > swipeThreshold && abs(dy) > abs(dx) * 1.4f) {
-                    swiped = true
-                    change.consume()
-                    if (dy > 0) doSwipeDown(start.x) else doSwipeUp()
+                if (!swiped && !pullBlocked && moved && abs(dy) > swipeThreshold && abs(dy) > abs(dx) * 1.4f) {
+                    // v135: Off truly off, and system
+                    // zones win — status-bar guard for
+                    // pull-down, mandatory bottom zone +
+                    // assistant corners for pull-up. A
+                    // blocked pull neither fires nor
+                    // consumes, so Android/widget scroll
+                    // keeps the touch.
+                    val pxPerDp = 1.dp.toPx()
+                    val allowed = pullStartAllowed(
+                        if (dy > 0) PullDirection.Down
+                        else PullDirection.Up,
+                        start.x / pxPerDp, start.y / pxPerDp,
+                        size.width / pxPerDp,
+                        size.height / pxPerDp, reservedZones)
+                    val actionEnabled = swipeGestureEnabled(
+                        if (dy > 0) prefs.swipeDown
+                        else prefs.swipeUp)
+                    if (allowed && actionEnabled) {
+                        swiped = true
+                        change.consume()
+                        if (dy > 0) doSwipeDown(start.x)
+                        else doSwipeUp()
+                    } else {
+                        // Blocked: do not consume (the
+                        // system/widget keeps the touch),
+                        // but the double-tap tail must not
+                        // fire from this pull either.
+                        pullBlocked = true
+                    }
                 } else if (swiped) change.consume()
             }
-            if (!cancelled && !longPressed && !swiped &&
+            if (!cancelled && !longPressed && !swiped && !pullBlocked &&
                 upTime - startTime < 300 &&
                 hypot(upPos.x - start.x, upPos.y - start.y) < slop * 2) {
                 if (upTime - lastTapUpTime < 350 &&
@@ -352,6 +403,7 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
         }
     }
 })
+}
 
 fun Modifier.homePinchEdit(editGesture: String, pageEdit: Boolean,
                            onEnterEdit: () -> Unit): Modifier =
@@ -360,7 +412,7 @@ fun Modifier.homePinchEdit(editGesture: String, pageEdit: Boolean,
 // Two-finger only, Initial pass, consumes only once the pinch is
 // clear — single-finger paging/scrolling is untouched.
         .then(Modifier.pointerInput(editGesture, pageEdit) {
-    if (editGesture == "longpress" || pageEdit) return@pointerInput
+    if (!editGesturePinchEnabled(editGesture) || pageEdit) return@pointerInput
     awaitPointerEventScope {
         while (true) {
             // v15: gate checked per gesture AND mid-gesture

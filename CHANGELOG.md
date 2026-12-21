@@ -5,6 +5,47 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.135.0 (141)
+- Brick 1.2 gesture-safety must-fixes 1-5 (audit
+  21 Dec 2026). Pure decisions in `GestureSafety.kt`,
+  unit-tested in `V135Test`.
+- Pull reserved zones: status-bar guard, mandatory
+  bottom system-gesture zone (real insets), assistant
+  corners, multi-finger rejection, widget-start
+  respect (visible widget bounds registry; scrollable
+  widgets scroll without also firing pull). Blocked
+  pulls do not consume. Off added for swipe down,
+  swipe up and page-edit gesture; defaults unchanged.
+- Capsule exclusion: expanded full-display window no
+  longer requests whole-window system-gesture
+  exclusion; only the 36x72dp edge handle strip at the
+  anchor, per-edge ledger capped at Android's honoured
+  200dp, cleared hidden/replying. Taskbar trigger
+  exclusion ledger-capped too. v114 window flags and
+  capsule visuals/animation untouched.
+- Taskbar trigger unified to one gesture owner
+  (tap + swipe + continuous Library stage + reverse
+  hysteresis in a single awaitEachGesture), replacing
+  the two competing pointerInputs.
+- Edge-panel / One Hand Operation+ conflict helper
+  (Settings > Dock & taskbar > Taskbar): handle edge
+  (dock/left/right/bottom), move along edge, tap-only,
+  opacity, size, reset. Defaults exactly the settled
+  handle; summoned taskbar still opens at the dock.
+  Per-screen off remains Taskbar screens.
+- Pancake long-press remap (Settings > Gestures &
+  haptics): Dismiss (default, unchanged) now with
+  8s Undo pill in-launcher and over apps, Keep
+  minimised, or Nothing. Dismissal capsule-only;
+  shade notification stays, so undo is honest.
+- New prefs travel in settings export/import; PIN,
+  learned data and measured geometry still excluded.
+  19-language strings for new UI. No new permission,
+  endpoint, telemetry, visual or Intent change.
+- Not in v135 (later bricks): TalkBack overhaul,
+  per-leaf reset/undo snapshots, export allowlist,
+  fold-posture/Flex, internal naming cleanup.
+
 ## 0.134.0 (140)
 - Crash fix (Dávid's Android 12/13 slab): notification
   actions in the Live Capsule called the Android 14

@@ -1,4 +1,4 @@
-# Data safety form — exact answers (v127)
+# Data safety form — exact answers (v128)
 
 - Does your app collect or share any of the required user data
   types? **No data collected, no data shared** by the developer:

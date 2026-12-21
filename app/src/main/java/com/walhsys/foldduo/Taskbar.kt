@@ -1968,14 +1968,23 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             }
                             @Composable
                             fun TaskbarDock() {
+                                // v128: pin the copy to the
+                                // exact home extent (see
+                                // taskbarDockExtentDp) —
+                                // requiredSize ignores any
+                                // min constraint leaking
+                                // from the full-height
+                                // Library rail window, so
+                                // the background can never
+                                // stretch beside the
+                                // Library. Icons unchanged.
                                 val (dockW, dockH) =
                                     taskbarDockExtentDp(
                                         favs.size + recs.size,
                                         iconSize,
-                                        recs.isNotEmpty(),
-                                        prefs.searchButtonStyle ==
-                                            "fused",
-                                        sideDock)
+                                        divider = recs.isNotEmpty(),
+                                        fused = prefs.searchButtonStyle == "fused",
+                                        vertical = sideDock)
                                 Surface(shape = RoundedCornerShape(26.dp),
                                     color = if (prefs.dockFrameless)
                                         androidx.compose.ui.graphics.Color.Transparent
@@ -1988,32 +1997,12 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     // Border + frosted wash
                                     // (below) match home DockBar.
                                     shadowElevation = 0.dp,
-                                    // v127: wrap content
-                                    // exactly like home
-                                    // DockBar (v126's
-                                    // requiredSize theory
-                                    // was wrong — pill was
-                                    // identical on home;
-                                    // compact icon cap in
-                                    // dockIconSizeDp is
-                                    // the fix, shared).
                                     modifier = Modifier
-                                        .wrapContentSize()
+                                        .requiredSize(dockW.dp, dockH.dp)
                                         .onGloballyPositioned { c ->
                                             val b = c.boundsInWindow()
-                                            if (b != dockBounds) {
-                                                dockBounds = b
-                                                // Internal only
-                                                // (logcat, never
-                                                // Settings): dock
-                                                // geometry proof.
-                                                android.util.Log.d(
-                                                    "BookDock",
-                                                    "taskbar dock " +
-                                                    "bounds=$b " +
-                                                    "extentDp=" +
-                                                    "$dockW x $dockH")
-                                            } }
+                                            if (b != dockBounds)
+                                                dockBounds = b }
                                         .border(
                                         if (prefs.dockFrameless) 0.dp else 1.dp,
                                         if (prefs.dockFrameless)

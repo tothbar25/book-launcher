@@ -1,4 +1,4 @@
-# Store listing (v127)
+# Store listing (v128)
 
 - App name (30 chars max): `Boo(k) Launcher` (15)
 - Category: Personalization. Tags: launcher, home screen,

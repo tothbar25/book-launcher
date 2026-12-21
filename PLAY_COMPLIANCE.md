@@ -846,16 +846,10 @@ to v107 (verified before delivery).
   + device screenshots, coffee merchant/products, testing
   track. See docs/play/PLAY_RELEASE.md.
 
-- v126 (0.126.0/132): taskbar dock exact-size fix beside
-  Library (requiredSize intrinsic extent). No new
-  permission/endpoint/SDK/data/strings. Direct update
-  over v125, cert identical (verified before delivery).
-  Play blockers unchanged (account-only, see
-  docs/play/PLAY_RELEASE.md).
-
-- v127 (0.127.0/133): dock background compact cap +
-  capsule retract container rework. No new
-  permission/endpoint/SDK/data/strings. Direct update
-  over v126, cert identical (verified before delivery).
-  Play blockers unchanged (account-only, see
-  docs/play/PLAY_RELEASE.md).
+- v128 (0.128.0/134): revert to v125 code/visuals, then
+  taskbar dock exact-size pin, capsule retract container
+  hold, Library scroll-to-top on first composition.
+  No new permission/endpoint/SDK/data/strings. Signed
+  AAB + Play pack updated. Direct update over v127,
+  cert identical (verified before delivery). Remaining
+  Play blockers account-only (see docs/play/PLAY_RELEASE.md).

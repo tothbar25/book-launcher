@@ -5,38 +5,20 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
-## 0.127.0 (133)
-- Dock background + capsule retract, root rework
-  (Barney: neither v125/v126 fixed). Frame-measured
-  videos: dock pill identical home/taskbar/Library
-  (~440dp, 7 icons at 54dp cap) — v126 taskbar-only
-  requiredSize theory wrong, removed. Vertical icon
-  cap steps down with count (5->52, 7->46; pill
-  443->387dp), shared dockIconSizeDp home+taskbar.
-  Capsule: CapsulePancakeTransition width switched
-  380->mini + fixed 44dp height, LauncherCapsule
-  widthIn switched, all instant on retract, crushing
-  morph. Container now never shrinks ahead of morph
-  (capsuleTransitionWidthDp/MinHeightDp, V127Test);
-  height is minimum only. Internal logcat dock
-  geometry only, no Settings diagnostics. No new
-  strings/permissions.
-
-## 0.126.0 (132)
-- Taskbar dock stretch beside Library fixed (Barney
-  video/screenshot): dock pill stretched to most of
-  the rail height, icons spaced, search detached,
-  while home/taskbar-alone dock compact. Full-height
-  Library rail window (v121 explicit maximum-bounds)
-  leaked height as min constraint through fillMaxSize
-  rail chain + Surface min-constraint propagation.
-  TaskbarDock surface now requiredSize() to exact
-  intrinsic extent (taskbarDockExtentDp, V126Test):
-  padding/gaps/divider/fused/icon x1.10, bottom
-  height fixed 92. Capsule retract smooth morph:
-  crossfade restored INSIDE clipped morph (same
-  260ms tween); v125 no-fade popped expanded->mini
-  with icons swapped. No new strings/permissions.
+## 0.128.0 (134)
+- Revert to v125 code/visuals exactly (v126/v127 dock
+  icon shrink and other changes gone), then only:
+- Taskbar dock background stretch beside Library:
+  taskbar copy requiredSize()d to exact home extent
+  (taskbarDockExtentDp), icon size unchanged.
+- Capsule retract: container holds expanded geometry
+  through the 260ms morph (was crushing to mini
+  width/44dp height on frame one), widthIn cap held,
+  one clipped crossfade inside the morph.
+- App Library starts at top after update: saveable
+  grid state restored pre-update scroll; first
+  composition scrolls to item 0 (tile + category grids).
+- Play pack/AAB updated to v128.
 
 ## 0.125.0 (131)
 - Capsule expand ghosting fixed (Barney videos, Changelog

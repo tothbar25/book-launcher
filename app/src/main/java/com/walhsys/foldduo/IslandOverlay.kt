@@ -36,7 +36,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1340,18 +1339,39 @@ fun CapsulePancakeTransition(pancaked: Boolean,
             tween(300, easing = FastOutSlowInEasing))
     }
     val p = progress.value
-    // v127 ROOT FIX: width/height must not switch
-    // on `expanded` — that crushed the retract
-    // morph into the mini box instantly (see
-    // capsuleTransitionWidthDp). Width interpolates
-    // only with pancake progress (expanded
-    // container -> 36dp strip, v112 hit bounds);
-    // height is a minimum, never a fixed cap.
-    val widthDp = capsuleTransitionWidthDp(p)
+    // v128 (Barney video: retract vanished/popped):
+    // the container must keep the expanded size for
+    // the whole morph. Dropping width to the mini
+    // width and imposing the 44dp mini height the
+    // instant expanded flipped false crushed the
+    // AnimatedContent morph into the mini box on
+    // frame one. Hold expanded geometry until the
+    // 260ms morph has finished, then settle to the
+    // mini/pancake size (invisible by then: the
+    // bubble rests at its anchored corner).
+    var containerExpanded by remember {
+        mutableStateOf(expanded) }
+    LaunchedEffect(expanded) {
+        if (expanded) containerExpanded = true
+        else {
+            kotlinx.coroutines.delay(
+                CAPSULE_MORPH_TWEEN_MS.toLong() + 60L)
+            containerExpanded = false } }
+    // v105: expanded width must fit dock-rail margin
+    // (92) + card max (340) or the dock-clear card
+    // gets squeezed by this box (was 380).
+    val widthDp = if (containerExpanded)
+        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
+        // v112: pancake rest width = the full 36dp
+        // touch strip, so EdgePancake is entirely
+        // inside this box's hit bounds (at 26dp it
+        // overflowed 10dp and Compose hit-testing
+        // could miss the overflow part). Visual
+        // sliver unchanged (edge-aligned).
+        else miniWidthDp + (36f - miniWidthDp) * p
     Box(Modifier.width(widthDp.dp)
-            .heightIn(min =
-                capsuleTransitionMinHeightDp(
-                    p, PANCAKE_TAP_HEIGHT_DP).dp),
+            .then(if (containerExpanded) Modifier
+                  else Modifier.height((44f + (PANCAKE_TAP_HEIGHT_DP - 44f) * p).dp)),
         contentAlignment = if (islandLeft)
             Alignment.TopStart else Alignment.TopEnd) {
         // Capsule layer: squashes flat towards its edge.

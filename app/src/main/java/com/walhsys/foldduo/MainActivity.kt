@@ -3815,12 +3815,14 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                 Haptics.islandExpand() }) {
             SideIsland(prefs, islandLeft = islandLeft,
                 onExpandedChange = onExpandedChange,
-                // v127: widthIn must NOT switch on
-                // expanded — switching to the mini
-                // width on retract crushed the morph
-                // instantly (capsuleTransitionWidthDp).
-                // The wide container's empty area
-                // consumes no touches.
+                // v128: max stays the expanded container
+                // even while retracting — dropping it to
+                // the mini width the instant expanded
+                // flipped crushed the morph into the mini
+                // box on frame one (card vanished, pill
+                // popped). The mini bubble is anchored
+                // top dock-side, so the wider cap does
+                // not move or resize it at rest.
                 modifier = Modifier.widthIn(max =
                     CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
                 // Both layers stay composed through the
@@ -3973,24 +3975,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // direct morph to bubble/pancake.
                 contentAlignment = if (islandLeft)
                     Alignment.TopStart else Alignment.TopEnd,
-                // v125/v126: ONE morph (see Island.kt
-                // CAPSULE_MORPH_*): clipped size morph
-                // anchored top dock-side corner, with
-                // the crossfade INSIDE the clipped
-                // bounds on the same tween. v125 had
-                // no fade, so retract popped: expanded
-                // vanished, minimised icons swapped in
-                // inside shrinking bounds (Barney
-                // video). Unclipped co-drawn states
-                // were the v125 ghost — clip stays.
+                // v125: ONE animation (see Island.kt
+                // CAPSULE_MORPH_*): no crossfade — both
+                // states co-drawn translucent at full
+                // size outside the unclipped animated
+                // bounds was the ghosting in Barney's
+                // videos. Clipped size morph only,
+                // anchored top dock-side corner.
                 transitionSpec = {
                     ContentTransform(
-                        fadeIn(tween(
-                            CAPSULE_MORPH_FADE_MS,
-                            easing = FastOutSlowInEasing)),
-                        fadeOut(tween(
-                            CAPSULE_MORPH_FADE_MS,
-                            easing = FastOutSlowInEasing)),
+                        fadeIn(tween(CAPSULE_MORPH_FADE_MS,
+                            easing = androidx.compose.animation.core
+                                .FastOutSlowInEasing)),
+                        fadeOut(tween(CAPSULE_MORPH_FADE_MS,
+                            easing = androidx.compose.animation.core
+                                .FastOutSlowInEasing)),
                         sizeTransform = androidx.compose.animation.SizeTransform(
                             clip = CAPSULE_MORPH_CLIP) { _, _ ->
                                 tween(CAPSULE_MORPH_TWEEN_MS,
@@ -5443,6 +5442,10 @@ fun AppGrid(apps: List<AppEntry>, columns: Int, showLabels: Boolean, onLongPress
     // v62 (Barney video): search results kept the previous
     // query's scroll offset, so the top matches sat off-screen
     // above a dimmed fade row and the list looked reordered.
+    // v128: same saved-state restore as the Library
+    // tile grid — a category/search grid must not
+    // reopen at the pre-update scroll offset.
+    LaunchedEffect(Unit) { gridState.scrollToItem(0) }
     LaunchedEffect(resetScrollKey) {
         if (resetScrollKey != null) gridState.scrollToItem(0) }
     // v71 (Dávid): columns were derived from the Library
@@ -11247,6 +11250,17 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             // sort reset — the pager keeps this
                             // grid composed, so its scroll
                             // survived the page turn before.
+                            // v128 (Barney): after every
+                            // update the Library started
+                            // scrolled completely down —
+                            // rememberLazyGridState is
+                            // saveable, so the pre-update
+                            // scroll index was restored
+                            // into the fresh process.
+                            // First composition always
+                            // starts at the top.
+                            LaunchedEffect(Unit) {
+                                gridState.scrollToItem(0) }
                             LaunchedEffect(LibraryReset.tick) {
                                 if (LibraryReset.tick > 0)
                                     gridState.scrollToItem(0) }

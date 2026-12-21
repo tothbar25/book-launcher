@@ -1179,74 +1179,12 @@ fun dockIconSizeDp(total: Int, maxExtentDp: Int,
                    divider: Boolean,
                    vertical: Boolean = false): Float {
     if (total <= 0) return 54f
-    // v127 (Barney video/screenshot, again after
-    // v126): the side-dock pill background reads
-    // stretched — 7 icons at the old 54dp cap made
-    // a ~440dp pill, most of the inner-portrait
-    // height, icons spaced down a huge background
-    // on home, taskbar and Library alike (measured
-    // frame-by-frame: identical pill in all three,
-    // so v126's taskbar-only requiredSize could
-    // never fix it). The pill height is icon size
-    // x count, so the vertical cap now steps down
-    // as count grows: pill stays compact and the
-    // background hugs the icons. Shared by home
-    // DockBar and taskbar copy (one function), so
-    // both shrink together and stay identical.
-    // Bottom dock caps unchanged (fixed 92dp band).
     val cap = when { total <= 3 -> 62f
-        total <= 5 -> if (vertical) 52f else 64f
-        else -> if (vertical) 46f else 54f }
+        total <= 5 -> if (vertical) 58f else 64f
+        else -> 54f }
     return minOf(cap, dockIconFitDp(total, maxExtentDp,
         divider, vertical).coerceIn(32f,
             if (vertical) 58f else 64f))
-}
-
-/** v126 (Barney video/screenshot): with the App
- *  Library open beside it, the taskbar dock pill
- *  stretched to most of the rail height — icons
- *  evenly spaced down a huge background, search
- *  pill detached below — while the same dock on
- *  home and taskbar-alone was compact. The rail
- *  window is full display height (v121 explicit
- *  maximum-bounds pixels) and that height leaked
- *  into the dock surface as a minimum constraint
- *  through the fillMaxSize rail chain + Surface
- *  (which propagates min constraints to its
- *  content); home never sees it because DockBar
- *  sits inside an extra wrap box in the activity
- *  window. Fix by construction: the taskbar dock
- *  surface is requiredSize()d to the exact
- *  intrinsic extent home DockBar wraps to —
- *  10dp padding each end, 6dp gaps, divider 3dp,
- *  fused section 78dp tall / 36dp wide (two 36dp
- *  dots + 6dp gap) plus its divider, icon
- *  intrinsic width iconSize x1.10 (AppIcon 5%
- *  padding each side, v72). requiredSize ignores
- *  incoming min constraints, so no window geometry
- *  can stretch the copy again. Bottom dock height
- *  stays the fixed 92dp band surface (v76).
- *  Returns width to height in dp. Pure. */
-fun taskbarDockExtentDp(total: Int, iconSizeDp: Float,
-                        divider: Boolean, fused: Boolean,
-                        vertical: Boolean): Pair<Float, Float> {
-    val children = total + (if (divider) 1 else 0) +
-        (if (fused) 2 else 0)
-    val gaps = 6f * (children - 1).coerceAtLeast(0)
-    val iconW = iconSizeDp * 1.10f
-    return if (vertical) {
-        val width = 20f + maxOf(iconW,
-            if (fused) 36f else 0f)
-        val height = 20f + total * iconSizeDp +
-            (if (divider) 3f else 0f) +
-            (if (fused) 3f + 78f else 0f) + gaps
-        width to height
-    } else {
-        val width = 20f + total * iconW +
-            (if (divider) 3f else 0f) +
-            (if (fused) 3f + 36f else 0f) + gaps
-        width to 92f
-    }
 }
 
 /** v76 (Barney screenshots): ONE bottom dock band
@@ -1268,6 +1206,39 @@ const val BOTTOM_PILL_BOTTOM_DP = 6f
 const val BOTTOM_BAND_TOP_DP = 110f
 const val SIDE_RAIL_WIDTH_DP = 92f
 const val SIDE_PILL_BOTTOM_DP = 14f
+/** v128 (Barney video/screenshot: taskbar dock
+ *  background stretched beside the Library): the
+ *  exact intrinsic extent home DockBar wraps to —
+ *  10dp padding each side, 6dp gaps, 3dp divider,
+ *  icon intrinsic width x1.10, fused section
+ *  78dp tall (side) / 70dp wide (bottom) plus its
+ *  divider. The taskbar copy is requiredSize()d
+ *  to this, so no rail/Library window constraint
+ *  can stretch its background; icon size itself
+ *  is unchanged (dockIconSizeDp). Pure. */
+fun taskbarDockExtentDp(total: Int, iconSizeDp: Float,
+                        divider: Boolean, fused: Boolean,
+                        vertical: Boolean): Pair<Float, Float> {
+    val dividers = (if (divider) 1 else 0) +
+        (if (fused) 1 else 0)
+    val children = total + dividers +
+        (if (fused) 1 else 0)
+    val gaps = if (children > 1)
+        6f * (children - 1) else 0f
+    return if (vertical) {
+        val w = 20f + maxOf(iconSizeDp * 1.10f,
+            if (fused) 36f else 0f, 32f)
+        val h = 20f + total * iconSizeDp + gaps +
+            dividers * 3f + if (fused) 78f else 0f
+        w to h
+    } else {
+        val w = 20f + total * iconSizeDp * 1.10f +
+            gaps + dividers * 3f +
+            if (fused) 70f else 0f
+        w to BOTTOM_DOCK_HEIGHT_DP
+    }
+}
+
 fun bottomDockCentreDp(): Float =
     BOTTOM_DOCK_BOTTOM_DP + BOTTOM_DOCK_HEIGHT_DP / 2f
 fun bottomPillCentreDp(): Float =

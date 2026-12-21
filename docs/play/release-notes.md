@@ -1,15 +1,19 @@
-# Release notes v127 (0.127.0)
+# Release notes v128 (0.128.0)
 
 ## en-GB / en-US
-• Side dock is compact again: its background hugs the icons
-instead of covering most of the screen height.
-• Live Capsule expand/retract is one smooth morph: no
-vanishing card or popping minimised pill.
+• Visuals back exactly as v125.
+• Taskbar dock background no longer stretches beside the
+App Library; icon size unchanged.
+• Live Capsule retracts with one smooth morph again.
+• App Library always starts at the top, including after
+an update.
 • No permission or layout change; everything is preserved.
 
 ## hu-HU
-• Az oldalsó dokk újra kompakt: a háttere az ikonokhoz simul,
-nem fedi le a képernyő magasságának nagy részét.
-• Az Élő Kapszula nyitása/visszahúzása egyetlen sima morf:
-nincs eltűnő kártya vagy beugró kicsinyített pirula.
+• A látvány pontosan olyan, mint a v125-ben.
+• A tálca dokkjának háttere többé nem nyúlik meg az
+Alkalmazáskönyvtár mellett; az ikonméret változatlan.
+• Az Élő Kapszula újra egyetlen sima animációval húzódik vissza.
+• Az Alkalmazáskönyvtár mindig felülről indul, frissítés
+után is.
 • Nincs engedély- vagy elrendezésváltozás; minden megmarad.

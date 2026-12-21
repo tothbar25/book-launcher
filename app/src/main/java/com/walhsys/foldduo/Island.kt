@@ -1778,7 +1778,8 @@ fun CapsuleMiniOverflowText(totalApps: Int,
         color = LocalDuoTheme.current.onIsland
             .copy(alpha = .8f),
         fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-        maxLines = 1, softWrap = false)
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.a11yClear())
 }
 
 /** Per-app count badge, same plain row-centred
@@ -1793,7 +1794,8 @@ fun CapsuleMiniCountText(count: Int,
         color = LocalDuoTheme.current.onIsland
             .copy(alpha = .85f),
         fontSize = 11.sp, fontWeight = FontWeight.Bold,
-        maxLines = 1, softWrap = false)
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.a11yClear())
 }
 
 /** Call timer aligned to the +N optical centre
@@ -1810,7 +1812,8 @@ fun CapsuleMiniTimerText(text: String) {
         color = LocalDuoTheme.current.onIsland,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        maxLines = 1, softWrap = false)
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.a11yClear())
 }
 
 /** v125 (Barney videos 20 Dec, Changelog screen,

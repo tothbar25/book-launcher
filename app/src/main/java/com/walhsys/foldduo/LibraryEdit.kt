@@ -160,7 +160,7 @@ fun Modifier.libraryEditLongPress(enabled: Boolean,
 @Composable
 fun Modifier.libraryTileJiggle(editing: Boolean,
                                seed: Int): Modifier {
-    if (!editing) return this
+    if (!editing || rememberAnimationsOff()) return this
     val transition = rememberInfiniteTransition(label = "libJiggle")
     val angle by transition.animateFloat(-0.7f, 0.7f,
         infiniteRepeatable(tween(170, easing = LinearEasing),
@@ -223,9 +223,9 @@ fun AddCategoryTile(onClick: () -> Unit) {
                 .border(1.5.dp, theme.accent.copy(alpha = .65f),
                     RoundedCornerShape(26.dp))
                 .frostedGlass(theme, 26f)
-                .semantics {
-                    contentDescription = tr("Add category") }
-                .clickable { onClick() }) {
+                .clickable { onClick() }
+                .a11yMergedButton(tr("Add category")) {
+                    onClick() }) {
             Box(contentAlignment = Alignment.Center) {
                 Surface(shape = CircleShape,
                     color = theme.accent.copy(alpha = .20f),

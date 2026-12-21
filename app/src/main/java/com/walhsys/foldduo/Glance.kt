@@ -309,7 +309,16 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
                     if (!granted) permissionLauncher.launch(
                         arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
                     else scope.launch { openWeatherApp(context) }
-                }.padding(vertical = (3 * scale).dp)) {
+                }.padding(vertical = (3 * scale).dp)
+                .a11yMergedButton(when {
+                    !granted ->
+                        tr("Weather — tap to allow location")
+                    weather != null -> weather!!.text
+                    else -> tr("Weather loading…") }) {
+                    if (!granted) permissionLauncher.launch(
+                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
+                    else scope.launch { openWeatherApp(context) }
+                }) {
             DuoGlyph(weather?.glyph ?: "partly", theme.homeText, (21 * scale).dp)
             Spacer(Modifier.width((8 * scale).dp))
             Text(
@@ -374,7 +383,9 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = (2 * scale).dp)
             .clickable { openClockApp(context) }
-            .padding(vertical = (3 * scale).dp)) {
+            .padding(vertical = (3 * scale).dp)
+            .a11yMergedButton(alarm.text) {
+                openClockApp(context) }) {
         DuoGlyph("alarm", theme.homeDim, (19 * scale).dp)
         Spacer(Modifier.width((8 * scale).dp))
         Text(alarm.text, color = theme.homeDim,
@@ -388,7 +399,9 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
         Column(Modifier.padding(top = (2 * scale).dp)) {
             if (event != null) Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { openCalendarApp(context) }
-                    .padding(vertical = (3 * scale).dp)) {
+                    .padding(vertical = (3 * scale).dp)
+                    .a11yMergedButton(event) {
+                        openCalendarApp(context) }) {
                 DuoGlyph("calendar", theme.homeDim, (18 * scale).dp)
                 Spacer(Modifier.width((8 * scale).dp))
                 Text(event, color = theme.homeDim, fontSize = (15 * scale).sp,
@@ -398,7 +411,12 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
             else if (!calendarGranted) Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable {
                     permissionLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
-                }.padding(vertical = (3 * scale).dp)) {
+                }.padding(vertical = (3 * scale).dp)
+                .a11yMergedButton(
+                    tr("Next event — tap to allow calendar")) {
+                    permissionLauncher.launch(
+                        arrayOf(Manifest.permission.READ_CALENDAR))
+                }) {
                 DuoGlyph("calendar", theme.homeDim, (18 * scale).dp)
                 Spacer(Modifier.width((8 * scale).dp))
                 Text(tr("Next event — tap to allow calendar"),

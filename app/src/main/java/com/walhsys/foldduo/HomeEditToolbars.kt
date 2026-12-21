@@ -269,9 +269,10 @@ fun HomeEditToolbars(prefs: Prefs,
                             geom?.columns ?: 4, geom?.rows ?: 5) }
                     Spacer(Modifier.weight(1f))
                     Surface(shape = RoundedCornerShape(50), color = Color.Transparent,
-                        modifier = Modifier.semantics {
-                                contentDescription = tr("Done editing") }
-                            .clickable { onDone() }) {
+                        modifier = Modifier.clickable { onDone() }
+                            .a11yMergedButton(
+                                tr("Done editing")) {
+                                onDone() }) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.background(accentGradient(LocalDuoTheme.current))

@@ -198,7 +198,14 @@ private fun CategoryRow(
             .background(if (selected) theme.accent.copy(alpha = .16f)
                         else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 9.dp)) {
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+            // v136: non-merged (trailing delete keeps
+            // its own stop); selected state announced.
+            .a11yButton(
+                label = a11yJoinDescription(
+                    listOf(label, subtitle)),
+                selected = selected) {
+                onClick() }) {
         val rowColour = colour ?: theme.accent
         Surface(shape = CircleShape,
             color = rowColour.copy(alpha = .22f),
@@ -216,11 +223,13 @@ private fun CategoryRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, color = theme.onSheet, fontSize = 15.sp,
+                modifier = Modifier.a11yClear(),
                 fontWeight = if (selected) FontWeight.SemiBold
                              else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle,
                 color = theme.onSheet.copy(alpha = .6f), fontSize = 12.sp,
+                modifier = Modifier.a11yClear(),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (selected) DuoGlyph("check", theme.accent, 18.dp)
@@ -267,7 +276,7 @@ fun MoveToCategoryDialog(app: AppEntry, prefs: Prefs,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val icon = app.displayIcon(
                         LocalIconScope.current, "library")
-                    if (icon != null) Image(icon, app.label,
+                    if (icon != null) Image(icon, null,
                         Modifier.size(44.dp).clip(currentIconShape()))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -279,12 +288,17 @@ fun MoveToCategoryDialog(app: AppEntry, prefs: Prefs,
                             fontSize = 13.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
-                    Surface(shape = CircleShape, color = theme.chipBg,
-                        modifier = Modifier.size(34.dp)
-                            .clickable { onDismiss() }) {
-                        Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph("close",
-                                theme.onSheet.copy(alpha = .8f), 16.dp)
+                    Box(Modifier.width(48.dp).height(34.dp)
+                        .clickable { onDismiss() }
+                        .a11yMergedButton(tr("Close")) {
+                            onDismiss() },
+                        contentAlignment = Alignment.CenterEnd) {
+                        Surface(shape = CircleShape, color = theme.chipBg,
+                            modifier = Modifier.size(34.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                DuoGlyph("close",
+                                    theme.onSheet.copy(alpha = .8f), 16.dp)
+                            }
                         }
                     }
                 }
@@ -334,8 +348,9 @@ private fun NoneOptionCircle(selected: Boolean, size: androidx.compose.ui.unit.D
             .border(if (selected) 2.dp else 1.dp,
                 if (selected) theme.accent else theme.border,
                 CircleShape)
-            .semantics { contentDescription = tr("None") }
-            .clickable { onClick() }) {
+            .clickable { onClick() }
+            .a11ySelectable(tr("None"), selected) {
+                onClick() }) {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.width(size * 0.55f).height(2.dp)
                 .rotate(-45f)
@@ -436,7 +451,10 @@ fun CustomCategoryEditorDialog(
                                         .border(if (sel) 2.dp else 1.dp,
                                             if (sel) theme.accent
                                             else theme.border, CircleShape)
-                                        .clickable { glyph = g }) {
+                                        .clickable { glyph = g }
+                                        .a11ySelectable(
+                                            tr("Icon") + " " + g,
+                                            sel) { glyph = g }) {
                                     Box(contentAlignment =
                                             Alignment.Center) {
                                         DuoGlyph(g,
@@ -480,7 +498,10 @@ fun CustomCategoryEditorDialog(
                                     .border(if (sel) 3.dp else 1.dp,
                                         if (sel) theme.onSheet
                                         else theme.border, CircleShape)
-                                    .clickable { colour = i },
+                                    .clickable { colour = i }
+                                    .a11ySelectable(
+                                        tr("Colour") + " ${i + 1}",
+                                        sel) { colour = i },
                                     contentAlignment =
                                         Alignment.Center) {
                                     if (sel) DuoGlyph("check",
@@ -564,7 +585,11 @@ fun CategoriesSettingsSection(prefs: Prefs) {
             trailing = {
                 Surface(shape = CircleShape, color = theme.chipBg,
                     modifier = Modifier.size(32.dp)
-                        .clickable { deleting = custom }) {
+                        .clickable { deleting = custom }
+                        .a11yMergedButton(
+                            tr("Delete category") + " " +
+                                custom.name) {
+                            deleting = custom }) {
                     Box(contentAlignment = Alignment.Center) {
                         DuoGlyph("close", Color(0xFFFF9D97), 14.dp)
                     }
@@ -591,9 +616,12 @@ fun CategoriesSettingsSection(prefs: Prefs) {
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .clickable { movingApp = app }
-                .padding(horizontal = 10.dp, vertical = 8.dp)) {
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .a11yMergedButton(a11yJoinDescription(listOf(
+                    app.label, tr("Move to category")))) {
+                    movingApp = app }) {
             val icon = app.displayIcon(LocalIconScope.current, "library")
-            if (icon != null) Image(icon, app.label,
+            if (icon != null) Image(icon, null,
                 Modifier.size(38.dp).clip(currentIconShape()))
             else Box(Modifier.size(38.dp).clip(currentIconShape())
                 .background(theme.iconBg),

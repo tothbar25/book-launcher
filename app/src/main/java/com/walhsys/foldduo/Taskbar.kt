@@ -1681,7 +1681,34 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             val handleGeom = taskbarHandleGeometry(
                                 handleEdge, prefs.taskbarHandleSize)
                             val tapOnly = prefs.taskbarHandleTapOnly
+                            // v136: trigger as a labelled
+                            // button — TalkBack double-tap
+                            // summons, custom action opens
+                            // the Library (the swipe-stage-2
+                            // equivalent). While the bar is
+                            // shown the node is CLEARED: the
+                            // invisible trigger must never
+                            // be a TalkBack trap over the
+                            // app (Hide lives on the
+                            // Library handle / dock).
+                            // Semantics add no touch area;
+                            // the v135 one-owner pointer
+                            // detector below is untouched.
                             val triggerMod = Modifier.fillMaxSize()
+                                .then(if (windowShown)
+                                    Modifier.a11yClear()
+                                    else Modifier.a11yButton(
+                                        label = tr("Taskbar"),
+                                        stateDescription =
+                                            tr("Hidden"),
+                                        onClickLabel =
+                                            tr("Show taskbar"),
+                                        customActions = listOf(
+                                            tr("Open App Library") to {
+                                                updateShown(true)
+                                                openLibraryOverlay()
+                                                Unit })) {
+                                        updateShown(true) })
                                 .pointerInput(gestureNav, dockPos,
                                     handleEdge, tapOnly) {
                                     awaitEachGesture {
@@ -1908,10 +1935,14 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         taskbarSlideInitial(
                                             shown, libraryOpen,
                                             railWindow)) }
+                            val animatorScale =
+                                rememberAnimatorDurationScale()
                             LaunchedEffect(shown) {
                                 slideAnim.animateTo(
                                     if (shown) 0f else 1f,
-                                    tween(TASKBAR_SLIDE_MS)) }
+                                    tween(a11yAnimationDurationMs(
+                                        TASKBAR_SLIDE_MS,
+                                        animatorScale))) }
                             val slide = slideAnim.value
                             // v102: Library handle geometry
                             // anchors to the dock's actual
@@ -1988,12 +2019,14 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     if (folder != null) FolderIcon(
                                         folder, dockApps, false,
                                         iconSize = iconSize,
-                                        entry = app, onLongPress = {})
+                                        entry = app, onLongPress = {},
+                                        a11yEnabled = false)
                                     else AppIcon(app, showLabel = false,
                                         onLongPress = {},
                                         iconSize = iconSize,
                                         dragManaged = true,
-                                        suggested = appKey(app) in suggestedKeys)
+                                        suggested = appKey(app) in suggestedKeys,
+                                        a11yEnabled = false)
                                     Box(Modifier.matchParentSize()
                                         .pointerInput(app.packageName,
                                             app.className) {
@@ -2048,7 +2081,52 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 handler.removeCallbacks(autoHide)
                                                 Haptics.pickup()
                                                 menuIconBounds = iconBounds
-                                                menuApp = app }))
+                                                menuApp = app })
+                                        // v136: the overlay is
+                                        // the one TalkBack stop
+                                        // for this icon (inner
+                                        // icon cleared above).
+                                        .a11yButton(
+                                            label = app.label,
+                                            stateDescription =
+                                                a11yJoinDescription(
+                                                    listOf(
+                                                        tr("Taskbar"),
+                                                        if (appKey(app) in
+                                                            suggestedKeys)
+                                                            tr("For now")
+                                                            else null,
+                                                        (NotificationDots
+                                                            .counts.value[
+                                                            app.packageName]
+                                                            ?: 0)
+                                                            .takeIf {
+                                                                it > 0 }
+                                                            ?.let {
+                                                                a11yCountDescription(
+                                                                    it,
+                                                                    tr("notification"),
+                                                                    tr("notifications")) })),
+                                            onClickLabel =
+                                                tr("Open") + " " +
+                                                    app.label,
+                                            onLongClickLabel =
+                                                tr("App options"),
+                                            customActions = listOf(
+                                                tr("Hide taskbar") to {
+                                                    updateShown(false)
+                                                    Unit }),
+                                            onLongClick = {
+                                                handler.removeCallbacks(autoHide)
+                                                Haptics.pickup()
+                                                menuIconBounds = iconBounds
+                                                menuApp = app }) {
+                                            menuApp = null
+                                            if (libraryOpen)
+                                                LibraryOverlayState
+                                                    .requestClose()
+                                            launchApp(this@TaskbarOverlayService, app, iconHost, iconBounds)
+                                            updateShown(false) })
                                 }
                             }
                             @Composable
@@ -2290,14 +2368,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                         b.right.toInt(),
                                                         b.bottom.toInt())) }
                                             catch (e: Exception) { } } }
-                                    .semantics {
-                                        contentDescription =
-                                            tr("App Library")
-                                        role = Role.Button
-                                        onClick(label =
-                                            tr("App Library")) {
-                                            openLibraryOverlay()
-                                            true } }
+                                    .a11yButton(
+                                        label = tr("App Library"),
+                                        stateDescription =
+                                            tr("Taskbar shown"),
+                                        onClickLabel =
+                                            tr("Open App Library"),
+                                        customActions = listOf(
+                                            tr("Hide taskbar") to {
+                                                updateShown(false)
+                                                Unit })) {
+                                        openLibraryOverlay() }
                                     // v104: one gesture owns
                                     // tap + swipe (see Library
                                     // back handle — two

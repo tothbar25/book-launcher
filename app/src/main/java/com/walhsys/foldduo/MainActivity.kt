@@ -71,6 +71,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -2208,6 +2209,42 @@ class Prefs(context: Context) {
         pinnedApps = pinnedApps.map { if (it.page == page) pageItems[next++] else it }
         savePinned()
     }
+    /** v136: one-cell pinned move for TalkBack custom
+     *  actions (Move left/right/up/down in page edit).
+     *  Swaps with a pinned neighbour, moves into an
+     *  empty cell, and refuses clock/widget cells and
+     *  grid edges — the same occupancy the drag drop
+     *  respects, without inventing a push. */
+    fun movePinnedByCell(key: String, page: Int,
+                         dCol: Int, dRow: Int,
+                         columns: Int, rows: Int): Boolean {
+        val pin = pinnedApps.firstOrNull {
+            it.key == key && it.page == page } ?: return false
+        if (pin.col < 0 || pin.row < 0) return false
+        val target = pinnedCellMoveTarget(pin.col, pin.row,
+            dCol, dRow, columns, rows) ?: return false
+        if (target in clockCells(page, columns, rows))
+            return false
+        if (placedWidgets.any { w ->
+                w.page == page && w.col >= 0 && w.row >= 0 &&
+                    target.first in w.col until w.col + w.cols &&
+                    target.second in w.row until w.row + w.rows })
+            return false
+        val occupant = pinnedApps.firstOrNull {
+            it.page == page && it.key != key &&
+                it.col == target.first &&
+                it.row == target.second }
+        pinnedApps = pinnedApps.map { item ->
+            when (item.key) {
+                key -> item.copy(col = target.first,
+                    row = target.second)
+                occupant?.key -> item.copy(col = pin.col,
+                    row = pin.row)
+                else -> item
+            } }
+        savePinned()
+        return true
+    }
     /** Dragged off the page edge: move to the end of another page. */
     fun movePinnedToPageEnd(app: AppEntry, toPage: Int) {
         val target = toPage.coerceIn(0, userPageCount - 1)
@@ -3678,7 +3715,12 @@ fun MediaCapsuleButton(kind: String, big: Boolean = false,
         Color(brandColour) else theme.accent
     Surface(shape = CircleShape,
         color = if (big) bigColour else theme.onIsland.copy(alpha = .14f),
-        modifier = Modifier.size(size).clickable { onClick() }) {
+        modifier = Modifier.size(size).clickable { onClick() }
+            .a11yMergedButton(tr(when (kind) {
+                "prev" -> "Previous track"
+                "next" -> "Next track"
+                "pause" -> "Pause"
+                else -> "Play" })) { onClick() }) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(if (big) 24.dp else 20.dp)) {
                 val u = this.size.width / 24f
@@ -3884,7 +3926,8 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         // while expanded (reply typing exempt); the
         // capsule itself is composed after/on top.
         if (expanded && !IslandState.replyEditing.value)
-            Box(Modifier.fillMaxSize().clickable(
+            Box(Modifier.fillMaxSize().a11yClear()
+                .clickable(
                 interactionSource = remember {
                     androidx.compose.foundation.interaction
                         .MutableInteractionSource() },
@@ -3958,6 +4001,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // clickable children and win their own taps), one
     // detectDragGestures for swipes (fires once past 48dp).
     val context = LocalContext.current
+    val animatorScale = rememberAnimatorDurationScale()
     val events = IslandState.events.value
     val mode = IslandState.mode.value
     val expanded = mode == CapsuleMode.Expanded && events.isNotEmpty()
@@ -4005,7 +4049,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // the capsule path and only ONE transform at a
             // time. A plain tween cannot overshoot, so it
             // cannot oscillate around the resting size.
-            summonScale.animateTo(1f, tween(300,
+            summonScale.animateTo(1f, tween(
+                a11yAnimationDurationMs(300, animatorScale),
                 easing = androidx.compose.animation.core
                     .FastOutSlowInEasing))
         }
@@ -4043,11 +4088,14 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         // displayed there) appears with NO enter animation.
         enter = if (!animateAppear)
             androidx.compose.animation.EnterTransition.None
-            else fadeIn(tween(280)) +
-            scaleIn(tween(280), initialScale = 0.55f,
+            else fadeIn(tween(a11yAnimationDurationMs(
+                280, animatorScale))) +
+            scaleIn(tween(a11yAnimationDurationMs(
+                280, animatorScale)), initialScale = 0.55f,
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0.08f else 0.92f, 0.1f)),
-        exit = fadeOut(tween(160)),
+        exit = fadeOut(tween(a11yAnimationDurationMs(
+            160, animatorScale))),
         modifier = modifier.graphicsLayer {
             // v40: one transform only — horizontal unsquash
             // from the edge (the pancake shape), no coupled
@@ -4096,15 +4144,19 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // anchored top dock-side corner.
                 transitionSpec = {
                     ContentTransform(
-                        fadeIn(tween(CAPSULE_MORPH_FADE_MS,
+                        fadeIn(tween(a11yAnimationDurationMs(
+                            CAPSULE_MORPH_FADE_MS, animatorScale),
                             easing = androidx.compose.animation.core
                                 .FastOutSlowInEasing)),
-                        fadeOut(tween(CAPSULE_MORPH_FADE_MS,
+                        fadeOut(tween(a11yAnimationDurationMs(
+                            CAPSULE_MORPH_FADE_MS, animatorScale),
                             easing = androidx.compose.animation.core
                                 .FastOutSlowInEasing)),
                         sizeTransform = androidx.compose.animation.SizeTransform(
                             clip = CAPSULE_MORPH_CLIP) { _, _ ->
-                                tween(CAPSULE_MORPH_TWEEN_MS,
+                                tween(a11yAnimationDurationMs(
+                                    CAPSULE_MORPH_TWEEN_MS,
+                                    animatorScale),
                                     easing =
                                     androidx.compose.animation.core
                                         .FastOutSlowInEasing) })
@@ -4299,14 +4351,14 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                 @Composable () -> Unit = {
                                 CapsuleBubbleCard(liveGroup,
                                     ev, islandLeft,
-                                    mediaTick) }
+                                    mediaTick, liveGroup = true) }
                             content },
                         normalContent = normalEvent?.let { ev ->
                             val content:
                                 @Composable () -> Unit = {
                                 CapsuleBubbleCard(normalGroup,
                                     ev, islandLeft,
-                                    mediaTick) }
+                                    mediaTick, liveGroup = false) }
                             content })
                 }
             }
@@ -4327,7 +4379,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
 private fun CapsuleBubbleCard(group: List<IslandEvent>,
                               ev: IslandEvent,
                               islandLeft: Boolean,
-                              mediaTick: Int) {
+                              mediaTick: Int,
+                              liveGroup: Boolean = false) {
     Row(Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically) {
         if (group.size > 1 && !islandLeft)
@@ -4338,7 +4391,10 @@ private fun CapsuleBubbleCard(group: List<IslandEvent>,
         // animation (stacking them ghosted, see
         // CAPSULE_MORPH_* in Island.kt).
         Box(Modifier.weight(1f)) {
-            CapsuleCardBody(ev, mediaTick)
+            CapsuleCardBody(ev, mediaTick,
+                groupSize = group.size,
+                groupIndex = capsuleGroupIndex(group, ev),
+                liveGroup = liveGroup)
         }
         if (group.size > 1 && islandLeft)
             CapsuleDots(group.size,
@@ -4352,7 +4408,11 @@ private fun CapsuleBubbleCard(group: List<IslandEvent>,
 private fun CapsuleDots(count: Int, selectedIndex: Int) {
     val theme = LocalDuoTheme.current
     Column(horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 4.dp)) {
+        modifier = Modifier.padding(horizontal = 4.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = tr("Notification") +
+                    " " + a11yPositionDescription(
+                        selectedIndex, count, tr("of")) }) {
         Text("\u2303", color = theme.onIsland.copy(alpha = .5f),
             fontSize = 10.sp, lineHeight = 10.sp)
         repeat(count) { i ->
@@ -4384,6 +4444,7 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                              showOverflow: Boolean = true,
                              showBadges: Boolean = true) {
     val theme = LocalDuoTheme.current
+    val miniContext = LocalContext.current
     val first = shown.firstOrNull() ?: return
     Surface(shape = RoundedCornerShape(50), color = theme.islandBg,
         shadowElevation = 10.dp,
@@ -4410,8 +4471,46 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                                 IslandState.tapMinimised(ev.key) },
                             onLongClick = {
                                 IslandState.dismiss(ev) })
+                        // v136: minimised capsule as a
+                        // labelled button; custom actions
+                        // mirror swipe-out (pancake, never
+                        // dismiss) and long-press (capsule-
+                        // only dismiss), plus open app.
+                        .a11yButton(
+                            label = ev.appLabel,
+                            stateDescription =
+                                a11yJoinDescription(listOf(
+                                    tr("Live Capsule"),
+                                    tr("Minimised"),
+                                    counts.getOrElse(idx) { 1 }
+                                        .takeIf { it > 1 }?.let {
+                                            a11yCountDescription(
+                                                it,
+                                                tr("notification"),
+                                                tr("notifications")) },
+                                    if (ev.isCall) tr("Call")
+                                        else null,
+                                    if (ev.isMedia)
+                                        tr(if (ev.isPlaying)
+                                            "Playing" else "Paused")
+                                        else null)),
+                            onClickLabel = tr("Expand"),
+                            onLongClickLabel =
+                                tr("Dismiss capsule"),
+                            customActions = listOf(
+                                tr("Open app") to {
+                                    IslandState.openEvent(
+                                        miniContext, ev) },
+                                tr("Minimise to edge") to {
+                                    IslandState
+                                        .swipeOutToPancake() },
+                                tr("Dismiss capsule") to {
+                                    IslandState.dismiss(ev) }),
+                            onLongClick = {
+                                IslandState.dismiss(ev) }) {
+                            IslandState.tapMinimised(ev.key) }
                         .heightIn(min = 26.dp).padding(horizontal = 2.dp)) {
-                    if (ev.icon != null) Image(ev.icon, ev.appLabel,
+                    if (ev.icon != null) Image(ev.icon, null,
                         Modifier.size(22.dp)
                             .clip(currentIconShape()))
                     else Box(Modifier.size(22.dp).clip(CircleShape)
@@ -4557,7 +4656,10 @@ private fun Modifier.capsuleSwipe(islandLeft: Boolean,
  *  notifications is in IslandState ordering). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int) {
+private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int,
+                            groupSize: Int = 1,
+                            groupIndex: Int = 0,
+                            liveGroup: Boolean = false) {
     val theme = LocalDuoTheme.current
     val cardContext = LocalContext.current
     // v68 inline reply (RemoteInput) state, per card.
@@ -4582,9 +4684,49 @@ private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int) {
                   // need not be the global selection.
                   onClick = {
                       IslandState.openEvent(cardContext, ev) },
-                  onLongClick = { IslandState.minimise() }),
+                  onLongClick = { IslandState.minimise() })
+              // v136: expanded card header as one labelled
+              // button (app + title + text read together);
+              // custom actions mirror long-press minimise,
+              // swipe-out pancake, the X, and the vertical
+              // card swipe (looping within this bubble).
+              .a11yButton(
+                  label = a11yJoinDescription(listOf(
+                      ev.appLabel, ev.title, ev.text)),
+                  stateDescription =
+                      a11yJoinDescription(listOf(
+                          tr("Live Capsule"),
+                          tr("Expanded"),
+                          if (groupSize > 1)
+                              tr("Notification") + " " +
+                                  a11yPositionDescription(
+                                      groupIndex, groupSize,
+                                      tr("of"))
+                              else null)),
+                  onClickLabel = tr("Open app"),
+                  onLongClickLabel = tr("Minimise"),
+                  customActions = buildList {
+                      add(tr("Minimise") to {
+                          IslandState.minimise() })
+                      add(tr("Minimise to edge") to {
+                          IslandState.swipeOutToPancake() })
+                      add(tr("Dismiss notification") to {
+                          Haptics.toggle()
+                          IslandState.dismiss(ev,
+                              cancelShade = true) })
+                      if (groupSize > 1) {
+                          add(tr("Next notification") to {
+                              IslandState.swipeCardInGroup(
+                                  1, liveGroup) })
+                          add(tr("Previous notification") to {
+                              IslandState.swipeCardInGroup(
+                                  -1, liveGroup) })
+                      }
+                  },
+                  onLongClick = { IslandState.minimise() }) {
+                  IslandState.openEvent(cardContext, ev) },
               verticalAlignment = Alignment.CenterVertically) {
-            if (ev.icon != null) Image(ev.icon, ev.appLabel,
+            if (ev.icon != null) Image(ev.icon, null,
                 Modifier.size(42.dp).clip(currentIconShape()))
             else Box(Modifier.size(42.dp).clip(currentIconShape())
                 .background(theme.onIsland.copy(alpha = .18f)),
@@ -4598,7 +4740,8 @@ private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int) {
                     Text(ev.appLabel.uppercase(),
                         color = theme.onIsland.copy(alpha = .55f),
                         fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.a11yClear())
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.size(6.dp).clip(CircleShape)
                         .background(Color(0xFF4DA3FF)))
@@ -4607,28 +4750,37 @@ private fun CapsuleCardBody(ev: IslandEvent, mediaTick: Int) {
                     color = theme.onIsland, fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp))
+                    modifier = Modifier.padding(top = 2.dp)
+                        .a11yClear())
                 if (ev.text.isNotBlank() && ev.text != ev.title)
                     Text(ev.text,
                         color = theme.onIsland.copy(alpha = .82f),
                         fontSize = 13.sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp))
+                        modifier = Modifier.padding(top = 1.dp)
+                            .a11yClear())
             }
           }
             // v54: explicit cancel on the expanded card —
             // dismisses this capsule only (notification stays
             // in the shade), including when it is the last one.
-            Box(Modifier.padding(start = 8.dp)
-                    .align(Alignment.CenterVertically)
-                    .size(32.dp).clip(CircleShape)
-                    .background(theme.onIsland.copy(alpha = .14f))
-                    .semantics { contentDescription =
-                        tr("Cancel this Live Capsule") }
+            // v136: 48dp target around the same 32dp
+            // circle (visual unchanged).
+            Box(Modifier.align(Alignment.CenterVertically)
+                    .width(48.dp).height(42.dp)
                     .clickable { Haptics.toggle()
-                        IslandState.dismiss(ev, cancelShade = true) },
-                contentAlignment = Alignment.Center) {
-                DuoGlyph("close", theme.onIsland, 15.dp)
+                        IslandState.dismiss(ev, cancelShade = true) }
+                    .a11yMergedButton(
+                        tr("Cancel this Live Capsule")) {
+                        Haptics.toggle()
+                        IslandState.dismiss(ev,
+                            cancelShade = true) },
+                contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.size(32.dp).clip(CircleShape)
+                    .background(theme.onIsland.copy(alpha = .14f)),
+                    contentAlignment = Alignment.Center) {
+                    DuoGlyph("close", theme.onIsland, 15.dp)
+                }
             }
         }
         if (ev.isCall) {
@@ -4715,9 +4867,15 @@ private fun CapsuleActionRow(ev: IslandEvent,
                     color = if (danger) Color(0xFFE53935)
                         else theme.onIsland.copy(alpha = .16f),
                     modifier = Modifier.weight(1f)
-                        .semantics { contentDescription =
-                            action.label }
                         .clickable {
+                            Haptics.toggle()
+                            if (kind == CapsuleActionKind.Reply &&
+                                !action.remoteInputs.isNullOrEmpty())
+                                onReply(action)
+                            else IslandState.performAction(
+                                cardContext, ev, action)
+                        }
+                        .a11yMergedButton(action.label) {
                             Haptics.toggle()
                             if (kind == CapsuleActionKind.Reply &&
                                 !action.remoteInputs.isNullOrEmpty())
@@ -4811,6 +4969,16 @@ private fun CapsuleReplyRow(ev: IslandEvent, action: CapsuleAction,
                             IslandState.dismiss(ev)
                         }
                     }
+                }.a11yMergedButton(tr("Send")) {
+                    if (replyText.isNotBlank()) {
+                        Haptics.toggle()
+                        if (IslandState.performAction(
+                                cardContext, ev, action,
+                                replyText.trim())) {
+                            onSent()
+                            IslandState.dismiss(ev)
+                        }
+                    }
                 }) {
                 Text(tr("Send"), color = theme.onAccent,
                     fontSize = 13.sp,
@@ -4845,7 +5013,9 @@ fun ClockStylePicker(prefs: Prefs) {
                     if (selected) 2.dp else 1.dp,
                     if (selected) theme.accent else theme.border,
                     RoundedCornerShape(18.dp))
-                    .clickable { prefs.updateClockStyle(id) }) {
+                    .clickable { prefs.updateClockStyle(id) }
+                    .a11ySelectable(tr(label), selected) {
+                        prefs.updateClockStyle(id) }) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     ClockStylePreview(id, time,
@@ -4925,11 +5095,30 @@ fun ClockWidget(prefs: Prefs? = null, scale: Float = 1f, onLongPress: () -> Unit
     // within its cell), so clock and icons share a left edge.
     Column(Modifier.fillMaxWidth()
         .padding(start = (3 * scale).dp, end = (3 * scale).dp)
+        // v136: clock as one labelled button on home
+        // (extras below keep their own nodes); settings/
+        // wizard previews are decorative.
+        .then(if (prefs == null) Modifier.a11yClear()
+            else Modifier.a11yButton(
+                label = a11yJoinDescription(
+                    listOf(tr("Clock"), time, date)),
+                onClickLabel = tr("Open clock app"),
+                onLongClickLabel = tr("Clock settings"),
+                customActions = listOf(
+                    tr("Clock settings") to {
+                        onLongPress(); Unit }),
+                onLongClick = {
+                    if (!InteractionGuard
+                            .longPressSuppressed()) {
+                        Haptics.pickup(); onLongPress() } }) {
+                openClockApp(clockContext) })
         .combinedClickable(
         // v45 (Barney): tap opens the clock app (home
         // clock only, not Settings/wizard previews);
         // long-press still opens clock settings.
         onClick = { if (prefs != null) openClockApp(clockContext) },
+        onClickLabel = tr("Open clock app"),
+        onLongClickLabel = tr("Clock settings"),
         onLongClick = {
             // v55: not during/just after a page swipe.
             if (!InteractionGuard.longPressSuppressed()) {
@@ -5049,6 +5238,7 @@ fun BoxScope.NotificationDot(count: Int, iconSize: Float,
             .clip(RoundedCornerShape(50))
             .background(bg)
             .border(1.5.dp, theme.sheetSolid, RoundedCornerShape(50))
+            .a11yClear()
             .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center) {
             // v57 (Barney screenshot): the number sat high in
@@ -5084,8 +5274,8 @@ fun BoxScope.RemoveBadge(onRemove: () -> Unit) {
     Box(Modifier.align(Alignment.TopStart)
             .offset(x = (-8).dp, y = (-8).dp)
             .size(28.dp)
-            .semantics { contentDescription = tr("Remove") }
-            .clickable { onRemove() },
+            .clickable { onRemove() }
+            .a11yMergedButton(tr("Remove")) { onRemove() },
         contentAlignment = Alignment.Center) {
         Surface(shape = CircleShape, color = theme.sheetSolid,
             shadowElevation = 4.dp,
@@ -5105,7 +5295,13 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
             editMode: Boolean = false, onRemove: (() -> Unit)? = null, jiggleSeed: Int = 0,
             dragManaged: Boolean = false, suggested: Boolean = false,
             onIconDragStart: () -> Unit = {}, onIconDrag: (Offset) -> Unit = {},
-            onIconDragEnd: () -> Unit = {}, onIconDragCancel: () -> Unit = {}) {
+            onIconDragEnd: () -> Unit = {}, onIconDragCancel: () -> Unit = {},
+            // v136: TalkBack custom actions (edit/move) from
+            // the surface that owns this icon; a11yEnabled
+            // false where an overlay owns the node instead
+            // (taskbar) so there is exactly one stop.
+            a11yActions: List<A11yAction> = emptyList(),
+            a11yEnabled: Boolean = true) {
     val context = LocalContext.current
     val theme = LocalDuoTheme.current
     // v11 iOS-style edit mode: subtle jiggle (phase-offset per icon so the
@@ -5119,7 +5315,8 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
     // a static alternating tilt instead — same affordance, zero cost.
     // v17: real animated jiggle again, but ONLY composed in edit mode
     // (Barney asked for animated icons there); phase-offset per icon.
-    val angle = if (!editMode) 0f else {
+    val animationsOff = rememberAnimationsOff()
+    val angle = if (!editMode || animationsOff) 0f else {
         val transition = rememberInfiniteTransition(label = "jiggle")
         val a by transition.animateFloat(-1.15f, 1.15f,
             infiniteRepeatable(tween(160, easing = LinearEasing),
@@ -5178,6 +5375,9 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
         }
     else Modifier.combinedClickable(
         onClick = { if (editMode) onLongPress(app) else launchFromIcon() },
+        onClickLabel = if (editMode) tr("App options")
+            else tr("Open") + " " + app.label,
+        onLongClickLabel = tr("App options"),
         onLongClick = { InteractionGuard.appLongPressAt = System.currentTimeMillis(); onLongPress(app) })
     Column(horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = (iconSize * 0.05f).dp)
@@ -5190,6 +5390,36 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                 rotationZ = angle
                 scaleX = pressScale; scaleY = pressScale
             }
+            // v136: one labelled button node. Drag-managed
+            // icons had NO semantics click (tap detector
+            // only), so TalkBack could not open them at
+            // all; double-tap now launches (edit mode:
+            // app options, same as tap), long-press /
+            // custom action opens app options (Move to
+            // category, pin, hide, lock live there).
+            .then(if (!a11yEnabled) Modifier.a11yClear()
+                else Modifier.a11yButton(
+                    label = app.label,
+                    stateDescription = a11yJoinDescription(
+                        listOf(
+                            if (suggested) tr("For now")
+                                else null,
+                            (NotificationDots.counts.value[
+                                app.packageName] ?: 0)
+                                .takeIf { it > 0 }?.let {
+                                    a11yCountDescription(it,
+                                        tr("notification"),
+                                        tr("notifications")) },
+                            if (editMode) tr("Editing")
+                                else null)),
+                    onClickLabel = if (editMode)
+                        tr("App options")
+                        else tr("Open") + " " + app.label,
+                    onLongClickLabel = tr("App options"),
+                    customActions = a11yActions,
+                    onLongClick = { onLongPress(app) }) {
+                    if (editMode) onLongPress(app)
+                    else launchFromIcon() })
             .then(tapModifier)) {
         Box {
             Box(Modifier.size(iconSize.dp).clip(currentIconShape()).background(theme.iconBg)
@@ -5201,7 +5431,7 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                     else Modifier),
                 contentAlignment = Alignment.Center) {
                 val shownIcon = displayIconOf(app)
-                if (shownIcon != null) Image(shownIcon, contentDescription = app.label,
+                if (shownIcon != null) Image(shownIcon, contentDescription = null,
                     Modifier.size((iconSize *
                         iconImageSizeFraction(
                             LocalIconShape.current)).dp)
@@ -5210,7 +5440,8 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                         // artwork (Work) must not show
                         // square corners in the tile.
                         .clip(currentIconShape()))
-                else Text(app.label.take(1), color = theme.homeText, fontSize = (iconSize * 0.4f).sp, fontWeight = FontWeight.Bold)
+                else Text(app.label.take(1), color = theme.homeText, fontSize = (iconSize * 0.4f).sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.a11yClear())
             }
             if (editMode && onRemove != null) RemoveBadge(onRemove)
             // v15.1 notification dot (dock / page / library / search /
@@ -5251,7 +5482,8 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                 lineHeight = (fs * 1.28f).sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 modifier = Modifier.width((labelWidthDp ?: iconSize * 1.42f).dp)
-                    .padding(top = (iconSize * 0.035f).dp))
+                    .padding(top = (iconSize * 0.035f).dp)
+                    .a11yClear())
         }
     }
 }
@@ -5275,7 +5507,9 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                onLongPress: (AppEntry) -> Unit = {},
                entry: AppEntry,
                onIconDragStart: () -> Unit = {}, onIconDrag: (Offset) -> Unit = {},
-               onIconDragEnd: () -> Unit = {}, onIconDragCancel: () -> Unit = {}) {
+               onIconDragEnd: () -> Unit = {}, onIconDragCancel: () -> Unit = {},
+               a11yActions: List<A11yAction> = emptyList(),
+               a11yEnabled: Boolean = true) {
     val theme = LocalDuoTheme.current
     val byKey = remember(apps) { apps.associateBy { appKey(it) } }
     val members = folder.keys.mapNotNull { byKey[it] }
@@ -5286,6 +5520,34 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
     // v20 longer-press menu: central timer in IconDragGhost.
     Column(horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = (iconSize * 0.05f).dp)
+            // v136: labelled folder button (tap detector
+            // had no semantics click); state = member and
+            // notification counts.
+            .then(if (!a11yEnabled) Modifier.a11yClear()
+                else Modifier.a11yButton(
+                    label = tr(folder.name),
+                    stateDescription = a11yJoinDescription(
+                        listOf(tr("Folder"),
+                            a11yCountDescription(members.size,
+                                tr("app"), tr("apps")),
+                            members.sumOf {
+                                NotificationDots.counts.value[
+                                    it.packageName] ?: 0 }
+                                .takeIf { it > 0 }?.let {
+                                    a11yCountDescription(it,
+                                        tr("notification"),
+                                        tr("notifications")) },
+                            if (editMode) tr("Editing")
+                                else null)),
+                    onClickLabel = if (editMode)
+                        tr("Folder options")
+                        else tr("Open folder"),
+                    onLongClickLabel = tr("Folder options"),
+                    customActions = a11yActions,
+                    onLongClick = { onLongPress(entry) }) {
+                    if (editMode) onLongPress(entry)
+                    else { Haptics.folderOpen()
+                        FolderUi.openId = folder.id } })
             .pointerInput(folder.id, editMode) {
                 detectTapGestures(onTap = {
                     if (System.currentTimeMillis() - IconDragGhost.menuFiredAt < 1500L) Unit
@@ -5331,13 +5593,14 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                                 .background(theme.tileCellBg),
                                 contentAlignment = Alignment.Center) {
                                 val miniIcon = displayIconOf(app)
-                                if (miniIcon != null) Image(miniIcon, app.label,
+                                if (miniIcon != null) Image(miniIcon, null,
                                     Modifier.fillMaxSize().padding(
                                         if (LocalIconShape.current ==
                                             "squircle") 1.dp else 0.dp)
                                         .clip(currentIconShape()))
                                 else Text(app.label.take(1), color = theme.homeText,
-                                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.a11yClear())
                             }
                         }
                         if (members.isEmpty())
@@ -5359,13 +5622,14 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                                     .background(theme.tileCellBg),
                                     contentAlignment = Alignment.Center) {
                                     val miniIcon = displayIconOf(app)
-                                    if (miniIcon != null) Image(miniIcon, app.label,
+                                    if (miniIcon != null) Image(miniIcon, null,
                                         Modifier.fillMaxSize().padding(
                                         if (LocalIconShape.current ==
                                             "squircle") 1.dp else 0.dp)
                                         .clip(currentIconShape()))
                                     else Text(app.label.take(1), color = theme.homeText,
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.a11yClear())
                                 }
                             }
                         }
@@ -5393,7 +5657,8 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
                 lineHeight = (fs * 1.28f).sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 modifier = Modifier.width((labelWidthDp ?: iconSize * 1.42f).dp)
-                    .padding(top = (iconSize * 0.035f).dp))
+                    .padding(top = (iconSize * 0.035f).dp)
+                    .a11yClear())
         }
     }
 }
@@ -5464,6 +5729,14 @@ fun FolderOverlay(prefs: Prefs, apps: List<AppEntry>, currentUserPage: Int,
                     modifier = Modifier.weight(1f)
                         .combinedClickable(onClick = {},
                             onLongClick = { Haptics.pickup(); editingName = true })
+                        .a11yButton(label = name,
+                            stateDescription = tr("Folder"),
+                            onClickLabel = tr("Rename folder"),
+                            onLongClickLabel = tr("Rename folder"),
+                            onLongClick = {
+                                Haptics.pickup()
+                                editingName = true }) {
+                            Haptics.pickup(); editingName = true }
                         .padding(bottom = 12.dp))
             }
             TextButton(onClick = { FolderUi.openId = null }) {
@@ -6084,7 +6357,7 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
     val dockDensity = LocalDensity.current
     val dockConfig = LocalConfiguration.current
     @Composable
-    fun DockIcon(app: AppEntry) {
+    fun DockIcon(app: AppEntry, favIndex: Int? = null) {
         val isDragging = IconDragGhost.sourceKey == appKey(app)
         var rootCenter by remember { mutableStateOf(Offset.Zero) }
         // The slot stays as a faint placeholder; the real icon is the
@@ -6113,14 +6386,36 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
             val dragCancel = { dockDragOffset = Offset.Zero }
             val folder = if (app.packageName == "folder")
                 prefs?.folderById(app.className) else null
+            // v136: dock reorder without drag (pinned
+            // favourites only; recents/smart fill are
+            // not pinned, so no move is offered there).
+            val dockActions: List<A11yAction> = buildList {
+                if (favIndex != null) {
+                    a11yMoveActions(favIndex, favs.size)
+                        .forEach { move ->
+                            add(tr(if (move == A11yMove.Earlier)
+                                    "Move earlier in dock"
+                                    else "Move later in dock") to {
+                                onMoveDockApp(app,
+                                    if (move == A11yMove.Earlier)
+                                        -1 else 1)
+                                Unit })
+                        }
+                }
+                if (onAddDock != null)
+                    add(tr("Customise dock") to {
+                        onAddDock.invoke(); Unit })
+            }
             if (folder != null) FolderIcon(folder, allApps, false,
                 iconSize = iconSize, entry = app, onLongPress = onLongPress,
                 onIconDragStart = dragStart, onIconDrag = dragMove,
-                onIconDragEnd = dragEnd, onIconDragCancel = dragCancel)
+                onIconDragEnd = dragEnd, onIconDragCancel = dragCancel,
+                a11yActions = dockActions)
             else AppIcon(app, false, onLongPress, iconSize = iconSize, dragManaged = true,
                 suggested = appKey(app) in suggestedKeys,
                 onIconDragStart = dragStart, onIconDrag = dragMove,
-                onIconDragEnd = dragEnd, onIconDragCancel = dragCancel)
+                onIconDragEnd = dragEnd, onIconDragCancel = dragCancel,
+                a11yActions = dockActions)
         }
     }
     SideEffect { DropZones.dockFavKeys = favs.map { appKey(it) } }
@@ -6191,7 +6486,10 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
                     else (BOTTOM_DOCK_HEIGHT_DP - 20f).dp)
                 .clip(CircleShape)
                 .background(LocalDuoTheme.current.chipBg)
-                .clickable { onAddDock?.invoke() }, contentAlignment = Alignment.Center) {
+                .clickable { onAddDock?.invoke() }
+                .a11yMergedButton(tr("Customise dock")) {
+                    onAddDock?.invoke() },
+                contentAlignment = Alignment.Center) {
                 Text("+", color = LocalDuoTheme.current.onSheet, fontSize = 26.sp, fontWeight = FontWeight.Light)
             }
         // v20: spaced arrangement — icon backgrounds were fused into
@@ -6204,7 +6502,7 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
             horizontalAlignment = Alignment.CenterHorizontally) {
             favs.forEachIndexed { i, app ->
                 if (slotIndex == i) InsertionSlot()
-                DockIcon(app)
+                DockIcon(app, favIndex = i)
             }
             if (slotIndex != null && slotIndex >= favs.size) InsertionSlot()
             if (recs.isNotEmpty()) {
@@ -6231,7 +6529,7 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
             verticalAlignment = Alignment.CenterVertically) {
             favs.forEachIndexed { i, app ->
                 if (slotIndex == i) InsertionSlot()
-                DockIcon(app)
+                DockIcon(app, favIndex = i)
             }
             if (slotIndex != null && slotIndex >= favs.size) InsertionSlot()
             if (recs.isNotEmpty()) {
@@ -6255,6 +6553,9 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
 fun SearchDot(label: String, bg: Color, fg: Color,
               sizeDp: Float = 42f,
               onLongClick: (() -> Unit)? = null,
+              // v136: spoken name; "" = decorative morph
+              // copy, no TalkBack stop.
+              description: String = label,
               onClick: () -> Unit) {
     // Small dot integrated at the bottom of the side bar; tap opens search.
     // v23: subtle indigo/teal tint (v19 scheme family) — not the
@@ -6265,11 +6566,20 @@ fun SearchDot(label: String, bg: Color, fg: Color,
     val glyph = if (bg.luminance() > 0.6f) Color.Black else fg
     Surface(shape = CircleShape, color = bg,
         modifier = Modifier.size(sizeDp.dp)
+            .then(if (description.isEmpty())
+                Modifier.a11yClear()
+                else Modifier.semantics {
+                    contentDescription = description
+                    role = Role.Button })
             .combinedClickable(onClick = onClick,
-                onLongClick = onLongClick)) {
+                onClickLabel = description.ifEmpty { null },
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null)
+                    tr("Search options") else null)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(label, color = glyph, fontSize = 17.sp, lineHeight = 17.sp,
-                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                modifier = Modifier.a11yClear())
         }
     }
 }
@@ -6302,13 +6612,17 @@ fun FusedSearchSection(vertical: Boolean,
             else provider.brand,
             if (provider.id == "google")
                 Color(0xFF4285F4) else Color.White,
-            sizeDp = dot, onLongClick = longPress) {
+            sizeDp = dot, onLongClick = longPress,
+            description = tr("Search with") + " " +
+                provider.name) {
             onGoogleSearch() }
         SearchDot("\u2315",
             if (dotColour == Color.Unspecified)
                 LocalDuoTheme.current.accent else dotColour,
             Color.White, sizeDp = dot,
-            onLongClick = longPress) { onDeviceSearch() }
+            onLongClick = longPress,
+            description = tr("Search this phone")) {
+            onDeviceSearch() }
     }
     if (vertical) Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -6352,10 +6666,14 @@ fun SearchDots(vertical: Boolean, dotColour: Color = Color.Unspecified,
                 else provider.brand,
                 if (provider.id == "google")
                     Color(0xFF4285F4) else Color.White,
-                onLongClick = longPress) {
+                onLongClick = longPress,
+                description = tr("Search with") + " " +
+                    provider.name) {
                 onGoogleSearch() }
             // v24: purple back on the Boo(k) Search button only.
-            SearchDot("\u2315", if (dotColour == Color.Unspecified) LocalDuoTheme.current.accent else dotColour, Color.White, onLongClick = longPress) { onDeviceSearch() }
+            SearchDot("\u2315", if (dotColour == Color.Unspecified) LocalDuoTheme.current.accent else dotColour, Color.White, onLongClick = longPress,
+            description = tr("Search this phone")) {
+            onDeviceSearch() }
         } else Row(Modifier.fillMaxSize().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             SearchDot(provider.mark,
@@ -6364,9 +6682,13 @@ fun SearchDots(vertical: Boolean, dotColour: Color = Color.Unspecified,
                 else provider.brand,
                 if (provider.id == "google")
                     Color(0xFF4285F4) else Color.White,
-                onLongClick = longPress) {
+                onLongClick = longPress,
+                description = tr("Search with") + " " +
+                    provider.name) {
                 onGoogleSearch() }
-            SearchDot("\u2315", if (dotColour == Color.Unspecified) LocalDuoTheme.current.accent else dotColour, Color.White, onLongClick = longPress) { onDeviceSearch() }
+            SearchDot("\u2315", if (dotColour == Color.Unspecified) LocalDuoTheme.current.accent else dotColour, Color.White, onLongClick = longPress,
+            description = tr("Search this phone")) {
+            onDeviceSearch() }
         }
     }
 }
@@ -6755,8 +7077,8 @@ fun editPillFontSp(label: String): Float = when {
 fun EditSettingsPill(compact: Boolean = false,
                      onClick: () -> Unit) {
     Surface(shape = RoundedCornerShape(50), color = Color.Transparent,
-        modifier = Modifier.semantics { contentDescription = tr("Settings") }
-            .clickable { onClick() }) {
+        modifier = Modifier.clickable { onClick() }
+            .a11yMergedButton(tr("Settings")) { onClick() }) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.background(accentGradient(LocalDuoTheme.current))
@@ -6802,8 +7124,10 @@ fun EditIconButton(glyph: String, label: String, enabled: Boolean = true,
             .border(if (selected) 1.5.dp else 0.dp,
                 tint.copy(alpha = if (selected) .8f else 0f),
                 RoundedCornerShape(16.dp))
-            .semantics { contentDescription = tr(description) }
             .clickable(enabled = enabled) { onClick() }
+            .a11yMergedButton(tr(description),
+                selected = if (selected) true else null) {
+                if (enabled) onClick() }
             .padding(vertical = 3.dp)) {
         // v48: v46 tinted button colours, same in every
         // colour scheme (see DuoChip).
@@ -8200,6 +8524,53 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                                 dragOffset += it
                                 IconDragGhost.move(rootCenter + dragOffset) }
                             val dragEnd = { dragOffset = Offset.Zero }
+                            // v136: non-gesture edit entry
+                            // (outside edit) and one-cell
+                            // moves (inside edit, swapping
+                            // with a pinned neighbour) —
+                            // the drag equivalents.
+                            val pinActions: List<A11yAction> =
+                                if (!editMode) listOf(
+                                    tr("Edit home screen") to {
+                                        onEnterEditMode()
+                                        Unit })
+                                else buildList {
+                                    a11yGridMoveActions(
+                                        col, row, columns, rows)
+                                        .forEach { move ->
+                                            val (dc, dr) = when (move) {
+                                                A11yMove.Left -> -1 to 0
+                                                A11yMove.Right -> 1 to 0
+                                                A11yMove.Up -> 0 to -1
+                                                else -> 0 to 1 }
+                                            add(tr(when (move) {
+                                                A11yMove.Left ->
+                                                    "Move left"
+                                                A11yMove.Right ->
+                                                    "Move right"
+                                                A11yMove.Up ->
+                                                    "Move up"
+                                                else -> "Move down" })
+                                                to {
+                                                if (prefs
+                                                        .movePinnedByCell(
+                                                            pin.key,
+                                                            pageIndex,
+                                                            dc, dr,
+                                                            columns,
+                                                            rows))
+                                                    Haptics
+                                                        .dropSuccess()
+                                                else Haptics.error()
+                                                Unit })
+                                        }
+                                    add(tr("Remove from home") to {
+                                        if (folder != null)
+                                            prefs.dissolveFolder(
+                                                folder.id, pageIndex)
+                                        else prefs.unpinApp(app)
+                                        Unit })
+                                }
                             if (folder != null) FolderIcon(folder, apps,
                                 prefs.showLabels, iconSize = metrics.iconSizeDp,
                                 editMode = editMode, labelSp = metrics.labelSp,
@@ -8207,7 +8578,8 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                                 onRemove = { prefs.dissolveFolder(folder.id, pageIndex) },
                                 onLongPress = onLongPressApp, entry = app,
                                 onIconDragStart = dragStart, onIconDrag = dragMove,
-                                onIconDragEnd = dragEnd, onIconDragCancel = dragEnd)
+                                onIconDragEnd = dragEnd, onIconDragCancel = dragEnd,
+                                a11yActions = pinActions)
                             else AppIcon(app, prefs.showLabels,
                                 onLongPress = onLongPressApp,
                                 iconSize = metrics.iconSizeDp, editMode = editMode,
@@ -8216,7 +8588,8 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
                                 onRemove = { prefs.unpinApp(app) },
                                 jiggleSeed = index, dragManaged = true,
                                 onIconDragStart = dragStart, onIconDrag = dragMove,
-                                onIconDragEnd = dragEnd, onIconDragCancel = dragEnd)
+                                onIconDragEnd = dragEnd, onIconDragCancel = dragEnd,
+                                a11yActions = pinActions)
                         }
                     }
                 }
@@ -8287,7 +8660,9 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
     Surface(shape = RoundedCornerShape(
             WIDGET_FRAME_RADIUS_DP.dp),
         color = theme.sheet.copy(alpha = .55f),
-        modifier = Modifier.fillMaxSize()) {
+        modifier = Modifier.fillMaxSize()
+            .then(if (editMode) Modifier.a11yClear()
+                else Modifier)) {
         // v105 (Barney screenshot, outer portrait 4x2:
         // bottom-row labels cut off by the widget edge):
         // icon was a fixed 40dp x scaleFactor and the
@@ -8406,8 +8781,13 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                                         // collide with feedback.
                                         // Why this? lives in the
                                         // app menu + Settings.
-                                        .then(if (editMode) Modifier
+                                        .then(if (editMode)
+                                            Modifier.a11yClear()
                                             else Modifier.clickable {
+                                                launchApp(context, app,
+                                                    sugHost, sugBounds)
+                                            }.a11yMergedButton(
+                                                app.label) {
                                                 launchApp(context, app,
                                                     sugHost, sugBounds)
                                             })
@@ -8416,7 +8796,7 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                                             horizontal = 2.dp)) {
                                     val icon = displayIconOf(app)
                                     if (icon != null) Image(icon,
-                                        contentDescription = app.label,
+                                        contentDescription = null,
                                         modifier = Modifier
                                             .size(iconDp.dp)
                                             .clip(currentIconShape()))
@@ -9021,8 +9401,46 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     .border(2.dp, theme.accent.copy(alpha = .85f),
                         RoundedCornerShape(
                             frameRadiusDp.dp))
-                    .semantics { contentDescription =
-                        tr("Edit or move widget") }
+                    // v136: widget edit overlay as a
+                    // labelled button; one-cell moves use
+                    // the same exact-move the drag drop
+                    // uses (blocked spans refuse).
+                    .a11yButton(
+                        label = tr("Edit or move widget"),
+                        stateDescription = tr("Editing"),
+                        onClickLabel = tr("Edit widget"),
+                        customActions = buildList {
+                            a11yGridMoveActions(originCol,
+                                originRow,
+                                (gridCols - placed.cols + 1)
+                                    .coerceAtLeast(1),
+                                (gridRows - placed.rows + 1)
+                                    .coerceAtLeast(1))
+                                .forEach { move ->
+                                    val (dc, dr) = when (move) {
+                                        A11yMove.Left -> -1 to 0
+                                        A11yMove.Right -> 1 to 0
+                                        A11yMove.Up -> 0 to -1
+                                        else -> 0 to 1 }
+                                    add(tr(when (move) {
+                                        A11yMove.Left ->
+                                            "Move left"
+                                        A11yMove.Right ->
+                                            "Move right"
+                                        A11yMove.Up -> "Move up"
+                                        else -> "Move down" })
+                                        to {
+                                        if (prefs.moveWidgetExact(
+                                                placed.widgetId,
+                                                placed.page,
+                                                originCol + dc,
+                                                originRow + dr,
+                                                gridCols, gridRows))
+                                            Haptics.dropSuccess()
+                                        else Haptics.error()
+                                        Unit })
+                                }
+                        }) { openWidgetEdit() }
                     .pointerInput(placed.widgetId, "editTap",
                         originCol, originRow, gridCols, gridRows) {
                         // v54 (Barney): long-press + drag moves
@@ -9732,10 +10150,17 @@ fun WidgetPickerDialog(onPick: (AppWidgetProviderInfo) -> Unit,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Add widget"), color = theme.onSheet, fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Surface(shape = CircleShape, color = theme.chipBg,
-                        modifier = Modifier.size(34.dp).clickable { onDismiss() }) {
-                        Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph("close", theme.onSheet.copy(alpha = .8f), 16.dp)
+                    // v136: 48dp target, same 34dp circle.
+                    Box(Modifier.width(48.dp).height(34.dp)
+                        .clickable { onDismiss() }
+                        .a11yMergedButton(tr("Close")) {
+                            onDismiss() },
+                        contentAlignment = Alignment.CenterEnd) {
+                        Surface(shape = CircleShape, color = theme.chipBg,
+                            modifier = Modifier.size(34.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                DuoGlyph("close", theme.onSheet.copy(alpha = .8f), 16.dp)
+                            }
                         }
                     }
                 }
@@ -9882,7 +10307,10 @@ fun WidgetPickerRow(info: AppWidgetProviderInfo, theme: DuoTheme, onPick: () -> 
         .background(theme.chipBg)
         .border(1.dp, theme.border, RoundedCornerShape(20.dp))
         .clickable { onPick() }
-        .padding(12.dp)) {
+        .padding(12.dp)
+        .a11yMergedButton(a11yJoinDescription(listOf(
+            label, "$cols\u00d7$rows " + tr("cells")))) {
+            onPick() }) {
         // Preview area: real preview (previewLayout render or declared
         // preview image) fitted with aspect preserved; otherwise a
         // generated card — small icon, name, cell footprint on a dotted
@@ -9893,7 +10321,7 @@ fun WidgetPickerRow(info: AppWidgetProviderInfo, theme: DuoTheme, onPick: () -> 
             contentAlignment = Alignment.Center) {
             val bmp = preview?.bitmap
             when {
-                bmp != null -> Image(bmp, label,
+                bmp != null -> Image(bmp, null,
                     Modifier.fillMaxSize().padding(6.dp),
                     contentScale = ContentScale.Fit)
                 !loaded -> Text("…", color = theme.onSheet.copy(alpha = .45f),
@@ -9910,7 +10338,7 @@ fun WidgetPickerRow(info: AppWidgetProviderInfo, theme: DuoTheme, onPick: () -> 
                     Column(horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = 16.dp)) {
                         val icon = preview?.icon
-                        if (icon != null) Image(icon, label,
+                        if (icon != null) Image(icon, null,
                             Modifier.size(46.dp).clip(currentIconShape()),
                             contentScale = ContentScale.Fit)
                         else Box(Modifier.size(46.dp)
@@ -9969,7 +10397,9 @@ fun DuoSegmented(options: List<Pair<String, String>>, selected: String,
                 val sel = selected == value
                 Surface(shape = RoundedCornerShape(50),
                     color = if (sel) theme.chipSelectedBg else Color.Transparent,
-                    modifier = Modifier.clickable { onPick(value) }) {
+                    modifier = Modifier.clickable { onPick(value) }
+                        .a11ySelectable(tr(label), sel) {
+                            onPick(value) }) {
                     Text(tr(label), fontSize = 14.sp,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (sel) theme.chipSelectedFg else theme.onSheet,
@@ -9998,7 +10428,11 @@ fun DockSizePicker(selected: Int, onPick: (Int) -> Unit) {
                     .border(if (sel) 2.dp else 1.5.dp,
                         if (sel) tint else tint.copy(alpha = .65f),
                         CircleShape)
-                    .clickable { if (!sel) Haptics.toggle(); onPick(n) }) {
+                    .clickable { if (!sel) Haptics.toggle(); onPick(n) }
+                    .a11ySelectable(
+                        tr("Dock size") + " $n", sel) {
+                        if (!sel) Haptics.toggle()
+                        onPick(n) }) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(n.toString(), fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -10029,7 +10463,13 @@ fun DockSettingsSection(title: String, summary: String,
             bottom = if (open) 14.dp else 2.dp)) {
         Row(Modifier.fillMaxWidth()
             .clickable { open = !open }
-            .padding(vertical = 11.dp),
+            .padding(vertical = 11.dp)
+            .a11yMergedButton(a11yJoinDescription(
+                listOf(tr(title),
+                    summary.takeIf { it.isNotBlank() }
+                        ?.let { tr(it) })),
+                stateDescription = tr(if (open) "Expanded"
+                    else "Collapsed")) { open = !open },
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(tr(title), color = theme.onSheet,
@@ -10302,7 +10742,11 @@ fun openHomeSettings(context: Context) {
 
 @Composable
 fun SmallRoundButton(label: String, onClick: () -> Unit) {
-    Surface(shape = CircleShape, color = LocalDuoTheme.current.chipBg, modifier = Modifier.size(48.dp).clickable { onClick() }) {
+    Surface(shape = CircleShape, color = LocalDuoTheme.current.chipBg,
+        modifier = Modifier.size(48.dp).clickable { onClick() }
+            .a11yMergedButton(
+                if (label == "\u2039") tr("Back") else label) {
+                onClick() }) {
         Box(contentAlignment = Alignment.Center) { Text(label, color = LocalDuoTheme.current.onSheet, fontSize = 18.sp) }
     }
 }
@@ -10345,7 +10789,7 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val menuIcon = app.displayIcon(
                         LocalIconScope.current, "library")
-                    if (menuIcon != null) Image(menuIcon, app.label,
+                    if (menuIcon != null) Image(menuIcon, null,
                         Modifier.size(54.dp).clip(currentIconShape()))
                     else Box(Modifier.size(54.dp).clip(currentIconShape())
                         .background(theme.iconBg), contentAlignment = Alignment.Center) {
@@ -10364,10 +10808,17 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                             else -> ""
                         }, color = theme.onSheet.copy(alpha = .6f), fontSize = 13.sp)
                     }
-                    Surface(shape = CircleShape, color = theme.chipBg,
-                        modifier = Modifier.size(34.dp).clickable { onDismiss() }) {
-                        Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph("close", theme.onSheet.copy(alpha = .8f), 16.dp)
+                    // v136: 48dp target, same 34dp circle.
+                    Box(Modifier.width(48.dp).height(34.dp)
+                        .clickable { onDismiss() }
+                        .a11yMergedButton(tr("Close")) {
+                            onDismiss() },
+                        contentAlignment = Alignment.CenterEnd) {
+                        Surface(shape = CircleShape, color = theme.chipBg,
+                            modifier = Modifier.size(34.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                DuoGlyph("close", theme.onSheet.copy(alpha = .8f), 16.dp)
+                            }
                         }
                     }
                 }
@@ -10389,7 +10840,20 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                                         la?.startShortcut(sc, null, null)
                                     } catch (e: Exception) { }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .a11yMergedButton(
+                                    sc.shortLabel?.toString()
+                                        ?: sc.id) {
+                                    onDismiss()
+                                    if (AppLockGate.isLockedPackage(
+                                            context, sc.`package`))
+                                        AppLockGate.pendingShortcut = sc
+                                    else try {
+                                        val la = context.getSystemService(
+                                            android.content.pm.LauncherApps::class.java)
+                                        la?.startShortcut(sc, null, null)
+                                    } catch (e: Exception) { }
+                                }) {
                             DuoGlyph("ai", theme.link, 18.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(sc.shortLabel?.toString() ?: sc.id,
@@ -10407,7 +10871,14 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                         modifier = Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { onClick() }
-                            .padding(horizontal = 10.dp, vertical = 11.dp)) {
+                            .padding(horizontal = 10.dp, vertical = 11.dp)
+                            // v136: one merged stop per
+                            // menu row (label + subtitle).
+                            .a11yMergedButton(
+                                a11yJoinDescription(listOf(
+                                    tr(label),
+                                    subtitle?.let { tr(it) }))) {
+                                onClick() }) {
                         Surface(shape = CircleShape,
                             color = if (danger) Color(0xFFE5484D).copy(alpha = .16f)
                                     else theme.chipBg,
@@ -10575,7 +11046,11 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                  // and a pill-backed label, so neighbours never
                  // show through the lifted tile (tileBg is 46%
                  // alpha in the default theme; see LibraryEdit.kt).
-                 lifted: Boolean = false) {
+                 lifted: Boolean = false,
+                 // v136: false under the Library-edit
+                 // overlay, whose labelled edit node
+                 // replaces tile + cells for TalkBack.
+                 a11yEnabled: Boolean = true) {
     // iOS App Library proportions (v4): square tile, 2x2 LARGE icons filling it.
     // Top 3 cells launch their app directly; the 4th cell is a mini cluster of
     // the next apps and opens the category (or is the 4th app if there are
@@ -10593,7 +11068,9 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
     val cellSurface = if (lifted)
         theme.tileCellBg.compositeOverOpaque(tileSurface)
         else theme.tileCellBg
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (a11yEnabled) Modifier
+            else Modifier.a11yClear()) {
       Box {
         Surface(shape = RoundedCornerShape(26.dp), color = tileSurface,
             modifier = Modifier.aspectRatio(1f).fillMaxWidth().scale(tileScale)
@@ -10603,7 +11080,19 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                     if (highlight) LocalDuoTheme.current.accent.copy(alpha = .85f)
                     else LocalDuoTheme.current.border,
                     RoundedCornerShape(26.dp))
-                .clickable(interactionSource = tileInteraction, indication = null) { onOpen() }) {
+                .clickable(interactionSource = tileInteraction, indication = null) { onOpen() }
+                // v136: category as a labelled button;
+                // the app cells inside are merged
+                // boundaries, so they keep their own
+                // stops under the clickable tile.
+                .a11yButton(
+                    label = if (custom != null) category
+                        else if (category == "Suggested")
+                            tr("For now") else tr(category),
+                    stateDescription = a11yCountDescription(
+                        inCat.size, tr("app"), tr("apps")),
+                    onClickLabel = tr("Open category")) {
+                    onOpen() }) {
             Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in 0..1) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -10662,17 +11151,37 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                                                             cellDrag += amount
                                                             IconDragGhost.move(cellCenter + cellDrag)
                                                         })
-                                                },
+                                                }
+                                                // v136: tile cell
+                                                // app as labelled
+                                                // button (tap
+                                                // detector had no
+                                                // semantics click).
+                                                .a11yMergedButton(
+                                                    label = app.label,
+                                                    onClickLabel =
+                                                        tr("Open") +
+                                                            " " +
+                                                            app.label,
+                                                    onLongClickLabel =
+                                                        tr("App options"),
+                                                    onLongClick = {
+                                                        onLongPress(app)
+                                                    }) {
+                                                    launchApp(context,
+                                                        app, hostView,
+                                                        cellBounds) },
                                             contentAlignment = Alignment.Center) {
                                             val tileIcon = displayIconOf(app)
-                                            if (tileIcon != null) Image(tileIcon, app.label,
+                                            if (tileIcon != null) Image(tileIcon, null,
                                                 Modifier.fillMaxSize().padding(
                                                     if (LocalIconShape.current ==
                                                         "squircle") 5.dp
                                                     else 0.dp)
                                                     .clip(currentIconShape()))
                                             else Text(app.label.take(1), color = LocalDuoTheme.current.homeText,
-                                                fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                                fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.a11yClear())
                                             }
                                         }
                                     }
@@ -10699,6 +11208,7 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                                                     .background(
                                                         cellSurface)
                                                 else Modifier)
+                                            .a11yClear()
                                             .clickable { onOpen() }) {
                                             Column(Modifier.fillMaxSize().padding(6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -10708,14 +11218,15 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                                                             Box(Modifier.weight(1f).fillMaxHeight(),
                                                                 contentAlignment = Alignment.Center) {
                                                                 val miniIcon = displayIconOf(app)
-                                                                if (miniIcon != null) Image(miniIcon, app.label,
+                                                                if (miniIcon != null) Image(miniIcon, null,
                                                                     Modifier.fillMaxSize().padding(
                                                                         if (LocalIconShape.current ==
                                                                             "squircle") 2.dp
                                                                         else 0.dp)
                                                                         .clip(currentIconShape()))
                                                                 else Text(app.label.take(1), color = LocalDuoTheme.current.homeText,
-                                                                    fontWeight = FontWeight.Bold)
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    modifier = Modifier.a11yClear())
                                                             }
                                                         }
                                                         if (miniRow.size == 1) Spacer(Modifier.weight(1f))
@@ -10775,7 +11286,8 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                 fontSize = 15.sp,
                 lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center)
+                textAlign = TextAlign.Center,
+                modifier = Modifier.a11yClear())
         }
     }
 }
@@ -10892,9 +11404,13 @@ fun FusedLibrarySearch(dotColour: Color = Color.Unspecified,
                 else provider.brand,
                 if (provider.id == "google")
                     Color(0xFF4285F4) else Color.White,
-                onLongClick = longPress) {
+                onLongClick = longPress,
+                description = tr("Search with") + " " +
+                    provider.name) {
                 onGoogleSearch() }
-                        SearchDot("\u2315", if (dotColour == Color.Unspecified) bookTint("Sort") else dotColour, Color.White, onLongClick = longPress) { onExpandedChange(true) }
+                        SearchDot("\u2315", if (dotColour == Color.Unspecified) bookTint("Sort") else dotColour, Color.White, onLongClick = longPress,
+            description = tr("Search apps")) {
+            onExpandedChange(true) }
                     } else Row(Modifier.fillMaxSize().padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -10904,9 +11420,13 @@ fun FusedLibrarySearch(dotColour: Color = Color.Unspecified,
                 else provider.brand,
                 if (provider.id == "google")
                     Color(0xFF4285F4) else Color.White,
-                onLongClick = longPress) {
+                onLongClick = longPress,
+                description = tr("Search with") + " " +
+                    provider.name) {
                 onGoogleSearch() }
-                        SearchDot("\u2315", if (dotColour == Color.Unspecified) bookTint("Sort") else dotColour, Color.White, onLongClick = longPress) { onExpandedChange(true) }
+                        SearchDot("\u2315", if (dotColour == Color.Unspecified) bookTint("Sort") else dotColour, Color.White, onLongClick = longPress,
+            description = tr("Search apps")) {
+            onExpandedChange(true) }
                     }
                 } else {
                     OutlinedTextField(value = query,
@@ -10943,7 +11463,11 @@ fun HiddenCategoryTile(count: Int, onOpen: () -> Unit) {
             modifier = Modifier.aspectRatio(1f).fillMaxWidth()
                 .border(1.dp, theme.border, RoundedCornerShape(26.dp))
                 .frostedGlass(theme, 26f)
-                .clickable { onOpen() }) {
+                .clickable { onOpen() }
+                .a11yMergedButton(tr("Hidden apps"),
+                    stateDescription = a11yCountDescription(
+                        count, tr("app"), tr("apps"))) {
+                    onOpen() }) {
             Column(Modifier.fillMaxSize().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in 0..1) {
@@ -10989,7 +11513,8 @@ fun HiddenCategoryTile(count: Int, onOpen: () -> Unit) {
             lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 7.dp))
+            modifier = Modifier.padding(top = 7.dp)
+                .a11yClear())
     }
 }
 
@@ -11231,12 +11756,35 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                        .combinedClickable(onClick = {},
-                            onLongClick = {
-                                if (openCategory == null) {
-                                    Haptics.pickup(); onHiddenApps()
-                                }
-                            }))
+                        // v136: title is a heading; on the
+                        // category list it also carries the
+                        // hidden-apps long-press as a
+                        // labelled custom action (visual
+                        // tap still does nothing).
+                        .then(if (openCategory == null)
+                            Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    Haptics.pickup()
+                                    onHiddenApps()
+                                }).a11yButton(
+                                label = tr("App Library"),
+                                onClickLabel =
+                                    tr("Hidden apps"),
+                                customActions = listOf(
+                                    tr("Hidden apps") to {
+                                        Haptics.pickup()
+                                        onHiddenApps()
+                                        Unit }),
+                                onLongClickLabel =
+                                    tr("Hidden apps"),
+                                onLongClick = {
+                                    Haptics.pickup()
+                                    onHiddenApps() }) {
+                                Haptics.pickup()
+                                onHiddenApps() }
+                            else Modifier.a11yHeading(
+                                tr(openCategory ?: ""))))
                 // v27: sorting lives behind this button — the
                 // always-on chip rows ate too much Library space.
                 // v64: Edit chip beside it (long-press empty
@@ -11268,10 +11816,9 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                         .clip(CircleShape)
                         .background(LocalDuoTheme.current
                             .onSheet.copy(alpha = .14f))
-                        .semantics {
-                            contentDescription = tr("Close")
-                            role = Role.Button }
-                        .clickable { onClose() },
+                        .clickable { onClose() }
+                        .a11yMergedButton(tr("Close")) {
+                            onClose() },
                         contentAlignment = Alignment.Center) {
                         DuoGlyph("close",
                             LocalDuoTheme.current.onSheet,
@@ -11705,6 +12252,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                         // no remove, taps blocked.
                                         if (libraryEdit) Box(
                                             Modifier.matchParentSize()
+                                                .a11yClear()
                                                 .pointerInput(Unit) {
                                                     detectTapGestures { } })
                                     }
@@ -11745,7 +12293,9 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                                 onIconDrop = onIconDrop,
                                                 onDragStart = onLibraryDragStart,
                                                 onDragMove = onLibraryDragMove,
-                                                custom = custom)
+                                                custom = custom,
+                                                a11yEnabled =
+                                                    !libraryEdit)
                                         }
                                         if (libraryEdit) {
                                             // Whole-tile edit surface,
@@ -11760,12 +12310,75 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                             // up and drags; a swipe
                                             // scrolls the grid.
                                             Box(Modifier.matchParentSize()
-                                                .semantics {
-                                                    contentDescription =
-                                                        tr("Long-press and drag to reorder") +
-                                                            " " +
-                                                            (custom?.name
-                                                                ?: tr(c)) }
+                                                // v136: edit tile
+                                                // as labelled
+                                                // button; Move
+                                                // earlier/later
+                                                // persist through
+                                                // the same order
+                                                // the drag drop
+                                                // writes.
+                                                .a11yButton(
+                                                    label = custom?.name
+                                                        ?: tr(c),
+                                                    stateDescription =
+                                                        a11yJoinDescription(
+                                                            listOf(
+                                                                tr("Editing"),
+                                                                a11yPositionDescription(
+                                                                    catIndex,
+                                                                    displayCats.size,
+                                                                    tr("of")))),
+                                                    onClickLabel =
+                                                        if (custom != null)
+                                                            tr("Edit category")
+                                                            else tr("Category"),
+                                                    customActions =
+                                                        buildList {
+                                                            a11yMoveActions(
+                                                                catIndex,
+                                                                displayCats.size)
+                                                                .forEach { move ->
+                                                                    add(tr(
+                                                                        if (move == A11yMove.Earlier)
+                                                                            "Move earlier"
+                                                                            else "Move later")
+                                                                        to {
+                                                                        val newOrder =
+                                                                            a11yMovedList(
+                                                                                displayCats,
+                                                                                catIndex,
+                                                                                if (move == A11yMove.Earlier)
+                                                                                    -1 else 1)
+                                                                        editOrder =
+                                                                            newOrder
+                                                                        prefs.updateCategoryOrder(
+                                                                            newOrder)
+                                                                        if (prefs.categoryOrderSort !=
+                                                                                "manual")
+                                                                            prefs.updateCategoryOrderSort(
+                                                                                "manual")
+                                                                        Haptics.toggle()
+                                                                        Unit })
+                                                                }
+                                                            if (custom != null) {
+                                                                add(tr("Edit category") to {
+                                                                    editingCat =
+                                                                        custom
+                                                                    Unit })
+                                                                add(tr("Delete category") to {
+                                                                    deletingCat =
+                                                                        custom
+                                                                    Unit })
+                                                            }
+                                                        }) {
+                                                    if (custom != null)
+                                                        editingCat = custom
+                                                    else Toast.makeText(
+                                                        libCtx,
+                                                        tr("Built-in categories can't be deleted."),
+                                                        Toast.LENGTH_SHORT)
+                                                        .show() }
                                                 .categoryEditGesture(
                                                     excludeTopStart =
                                                         custom != null,
@@ -11854,12 +12467,14 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                                     .offset(x = (-4).dp,
                                                         y = (-4).dp)
                                                     .size(30.dp)
-                                                    .semantics {
-                                                        contentDescription =
-                                                            tr("Delete category") +
-                                                                " " + custom.name }
                                                     .clickable {
-                                                        deletingCat = custom },
+                                                        deletingCat = custom }
+                                                    .a11yMergedButton(
+                                                        tr("Delete category") +
+                                                            " " +
+                                                            custom.name) {
+                                                        deletingCat =
+                                                            custom },
                                                 contentAlignment =
                                                     Alignment.Center) {
                                                 Surface(
@@ -11896,6 +12511,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                                         x = tileSide / 2,
                                                         y = tileSide / 2)
                                                     .size(tileSide / 2)
+                                                    .a11yClear()
                                                     .pointerInput(c, "mini") {
                                                         detectTapGestures(
                                                             onTap = {
@@ -11907,6 +12523,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                                     .height((maxHeight -
                                                         tileSide)
                                                         .coerceAtLeast(24.dp))
+                                                    .a11yClear()
                                                     .pointerInput(c, "name") {
                                                         detectTapGestures(
                                                             onTap = {
@@ -11936,14 +12553,18 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                         fadeOutSpec = null,
                                         placementSpec = if (dragCat != null) tween(200, easing = FastOutSlowInEasing) else null)
                                         .libraryTileJiggle(libraryEdit, 3)) {
+                                        Box(if (libraryEdit)
+                                                Modifier.a11yClear()
+                                                else Modifier) {
                                         HiddenCategoryTile(hiddenCount) {
                                             if (!libraryEdit) {
                                                 Haptics.pickup()
                                                 onHiddenApps()
                                             }
-                                        }
+                                        } }
                                         if (libraryEdit) Box(
                                             Modifier.matchParentSize()
+                                                .a11yClear()
                                                 .pointerInput(Unit) {
                                                     detectTapGestures { } })
                                     }
@@ -11968,6 +12589,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                     .width(with(density) {
                                         ghostSizePx.width.toDp() })
                                     .zIndex(5f)
+                                    .a11yClear()
                                     .graphicsLayer {
                                         // v67: same size as the
                                         // tile, lifted shadow; the
@@ -12047,7 +12669,12 @@ fun DuoChip(label: String, selected: Boolean, darkBg: Boolean = true,
                 if (ai) Color.White.copy(alpha = .35f)
                 else baseTint.copy(alpha = if (selected) .95f else .85f),
                 RoundedCornerShape(50))
-            .clickable { onClick() }) {
+            .clickable { onClick() }
+            // v136: one merged stop; selected state is
+            // announced, not just the check glyph/colour.
+            .a11yMergedButton(tr(label),
+                selected = if (selected) true else null) {
+                onClick() }) {
         // v36 (Barney): chip label exactly centred in its frame
         // (Sort sat off-centre) — no font padding, line height
         // pinned to the font size, content centred both ways.
@@ -12874,7 +13501,8 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 else provider.brand,
                                 if (provider.id == "google")
                                     Color(0xFF4285F4)
-                                else Color.White) { }
+                                else Color.White,
+                                description = "") { }
                         } else Row(verticalAlignment = Alignment.CenterVertically,
                             // v72: fill the bar height so the
                             // field/placeholder centre in the
@@ -12915,17 +13543,25 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                         inner()
                                     }
                                 })
-                            Box(Modifier.size(46.dp).clip(CircleShape)
+                            Box(Modifier.size(48.dp).clip(CircleShape)
                                 .background(if (listening) theme.accent
                                     else Color.Transparent)
-                                .clickable { onMicTap() },
+                                .clickable { onMicTap() }
+                                .a11yMergedButton(
+                                    tr("Voice search"),
+                                    stateDescription = if (listening)
+                                        tr("Listening") else null) {
+                                    onMicTap() },
                                 contentAlignment = Alignment.Center) {
                                 DuoGlyph("mic",
                                     if (listening) theme.onAccent else pillFg, 23.dp)
                             }
                             if (provider.id == "google")
-                            Box(Modifier.size(46.dp).clip(CircleShape)
-                                .clickable { openLens(context) },
+                            Box(Modifier.size(48.dp).clip(CircleShape)
+                                .clickable { openLens(context) }
+                                .a11yMergedButton(
+                                    "Google Lens") { // proper noun
+                                    openLens(context) },
                                 contentAlignment = Alignment.Center) {
                                 DuoGlyph("lens", pillFg, 23.dp)
                             }
@@ -12940,7 +13576,8 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                             .frostedGlass(theme, 50f)) {
                         if (morph < 0.35f) Box(Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center) {
-                            SearchDot("\u2315", theme.accent, Color.White) { }
+                            SearchDot("\u2315", theme.accent, Color.White,
+                                description = "") { }
                         } else Row(verticalAlignment = Alignment.CenterVertically,
                             // v72: full bar height, centred
                             // field (see provider bar above).
@@ -12963,8 +13600,12 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                         inner()
                                     }
                                 })
-                            if (query.isNotEmpty()) Box(Modifier.size(40.dp).clip(CircleShape)
-                                .clickable { query = "" }, contentAlignment = Alignment.Center) {
+                            if (query.isNotEmpty()) Box(Modifier.size(48.dp).clip(CircleShape)
+                                .clickable { query = "" }
+                                .a11yMergedButton(
+                                    tr("Clear search")) {
+                                    query = "" },
+                                contentAlignment = Alignment.Center) {
                                 DuoGlyph("close", theme.onSheet.copy(alpha = .7f), 17.dp)
                             }
                         }
@@ -13003,17 +13644,30 @@ fun SearchAppGrid(list: List<AppEntry>, onDismiss: () -> Unit, onLongPressApp: (
                                         InteractionGuard.appLongPressAt = System.currentTimeMillis()
                                         onLongPressApp(app)
                                     })
+                                .a11yMergedButton(app.label,
+                                    onClickLabel = tr("Open") +
+                                        " " + app.label,
+                                    onLongClickLabel =
+                                        tr("App options"),
+                                    onLongClick = {
+                                        InteractionGuard.appLongPressAt = System.currentTimeMillis()
+                                        onLongPressApp(app)
+                                    }) {
+                                    onDismiss()
+                                    launchApp(context, app) }
                                 .padding(vertical = 8.dp, horizontal = 2.dp)) {
                             val searchIcon = displayIconOf(app)
-                            if (searchIcon != null) Image(searchIcon, app.label, Modifier.size(searchIconDp.dp).clip(currentIconShape()))
+                            if (searchIcon != null) Image(searchIcon, null, Modifier.size(searchIconDp.dp).clip(currentIconShape()))
                             else Box(Modifier.size(searchIconDp.dp).clip(currentIconShape())
                                 .background(LocalDuoTheme.current.onSheet.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
-                                Text(app.label.take(1), color = LocalDuoTheme.current.onSheet, fontWeight = FontWeight.Bold)
+                                Text(app.label.take(1), color = LocalDuoTheme.current.onSheet, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.a11yClear())
                             }
                             Text(app.label, color = LocalDuoTheme.current.onSheet, fontSize = 12.sp,
                                 lineHeight = 16.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 5.dp).height(18.dp))
+                                modifier = Modifier.padding(top = 5.dp).height(18.dp)
+                                    .a11yClear())
                         }
                     }
                     repeat(columns - rowApps.size) { Spacer(Modifier.weight(1f)) }
@@ -13178,7 +13832,16 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                                         theme.accent.copy(alpha = .16f)
                                         else Color.Transparent)
                                     .clickable { section = id; sub = null; explicitRoot = false }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .a11yMergedButton(
+                                        a11yJoinDescription(listOf(
+                                            tr(title),
+                                            tr(subtitle))),
+                                        selected = if (twoPane &&
+                                                section == id) true
+                                            else null) {
+                                        section = id; sub = null
+                                        explicitRoot = false }) {
                                 Surface(shape = CircleShape,
                                     color = settingsCategoryColour(id),
                                     modifier = Modifier.size(40.dp)) {
@@ -13213,7 +13876,9 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     theme.onSheet.copy(alpha = .7f), 19.dp) },
                 trailingIcon = if (settingsQuery.isNotEmpty()) {
                     { Box(Modifier.size(36.dp).clip(CircleShape)
-                        .clickable { settingsQuery = "" },
+                        .clickable { settingsQuery = "" }
+                        .a11yMergedButton(tr("Clear search")) {
+                            settingsQuery = "" },
                         contentAlignment = Alignment.Center) {
                         DuoGlyph("close",
                             theme.onSheet.copy(alpha = .7f), 17.dp) } }
@@ -14348,7 +15013,20 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
 
 @Composable
 fun SettingSwitch(title: String, subtitle: String, checked: Boolean, darkBg: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+    // v136: the whole row is the switch (merged node,
+    // Switch role + on/off state); the Switch below is
+    // visual only. Same look, bigger target, and the
+    // title/subtitle are read with the state.
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch) {
+                Haptics.toggle(); onChange(it) }
+            .semantics(mergeDescendants = true) {
+                contentDescription = a11yJoinDescription(
+                    listOf(tr(title),
+                        subtitle.takeIf { it.isNotBlank() }
+                            ?.let { tr(it) })) }
+            .padding(vertical = 7.dp)) {
         Column(Modifier.weight(1f)) {
             Text(tr(title), color = LocalDuoTheme.current.onSheet, fontSize = 16.sp)
             if (subtitle.isNotBlank()) Text(tr(subtitle), color = LocalDuoTheme.current.onSheet.copy(alpha = .7f), fontSize = 12.sp)
@@ -14358,8 +15036,7 @@ fun SettingSwitch(title: String, subtitle: String, checked: Boolean, darkBg: Boo
             color = LocalDuoTheme.current.onSheet.copy(
                 alpha = if (checked) .85f else .5f),
             modifier = Modifier.padding(end = 8.dp))
-        Switch(checked = checked, onCheckedChange = {
-            Haptics.toggle(); onChange(it) })
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -14542,7 +15219,11 @@ fun AiAssistantSettings(prefs: Prefs) {
                 .clickable {
                     if (!sel) Haptics.toggle()
                     prefs.updateAiAssistant(id) }
-                .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .a11ySelectable(a11yJoinDescription(
+                    listOf(tr(label), subtitle)), sel) {
+                    if (!sel) Haptics.toggle()
+                    prefs.updateAiAssistant(id) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val icon = remember(pkg) { pkg?.let {
                     try { drawableToBitmap(
@@ -14550,7 +15231,7 @@ fun AiAssistantSettings(prefs: Prefs) {
                             .getApplicationIcon(it))
                         ?.asImageBitmap() }
                     catch (e: Exception) { null } } }
-                if (icon != null) Image(icon, label,
+                if (icon != null) Image(icon, null,
                     Modifier.size(40.dp)
                         .clip(currentIconShape()))
                 else Box(Modifier.size(40.dp)

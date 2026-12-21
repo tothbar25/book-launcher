@@ -120,7 +120,11 @@ fun IconStyleSettings(prefs: Prefs) {
                             Haptics.toggle()
                             prefs.updateIconPackPackage(pack.packageName)
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .a11ySelectable(pack.label, selected) {
+                            Haptics.toggle()
+                            prefs.updateIconPackPackage(
+                                pack.packageName) }) {
                     if (pack.icon != null) Image(pack.icon, pack.label,
                         Modifier.size(36.dp)
                             .clip(currentIconShape()))
@@ -169,7 +173,10 @@ fun IconStyleSettings(prefs: Prefs) {
                     .clickable {
                         if (!selected) Haptics.toggle()
                         prefs.updateMaterialYouPalette(id)
-                    }) {
+                    }
+                    .a11ySelectable(tr(label), selected) {
+                        if (!selected) Haptics.toggle()
+                        prefs.updateMaterialYouPalette(id) }) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(
                         horizontal = 12.dp, vertical = 8.dp)) {

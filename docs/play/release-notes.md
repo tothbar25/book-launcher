@@ -1,30 +1,32 @@
-# Release notes v135 (0.135.0)
+# Release notes v136 (0.136.0)
 
 ## en-GB / en-US
-• Gesture safety: pull gestures now respect the
-status bar, bottom system zone, assistant corners,
-extra fingers and widgets — Android's own gestures
-stay Android's.
-• Off is now an option for swipe down, swipe up and
-the page-edit gesture.
-• Using Samsung Edge panels or One Hand Operation+?
-Move Boo(k)'s taskbar handle to another edge, along
-the edge, tap-only, opacity and size in Settings.
-• Capsule edge long-press can dismiss (with Undo),
-keep minimised, or do nothing. No new permission.
+• Accessibility: the taskbar handle, Live Capsule
+and home/Library editing now work without gestures
+— labelled buttons and actions for TalkBack and
+switch users. Nothing looks different.
+• Settings export is now an allowlist: only portable
+choices can leave the phone. PIN, learned behaviour
+and search history are refused both ways.
+• Import shows sections with counts and lets you
+choose what to restore. The export file is plain
+text — keep it private. Widgets are listed to
+re-add by hand. The Undo pill no longer clips
+its text. No new permission.
 
 ## hu-HU
-• Gesztusbiztonság: a húzógesztusok tiszteletben
-tartják az állapotsort, az alsó rendszerzónát, az
-asszisztens sarkait, a további ujjakat és a
-widgeteket — az Android gesztusai az Androidé
-maradnak.
-• A lefelé/felfelé húzás és az oldal-szerkesztő
-gesztus mostantól kikapcsolható.
-• Samsung Edge panelek vagy One Hand Operation+?
-Helyezd át a Boo(k) tálcafogantyúját másik szélre,
-mozgathatod, csak koppintásossá teheted, állíthatod
-az átlátszóságát és méretét a Beállításokban.
-• A kapszula szélső fogantyújának hosszan nyomása
-elvethet (Visszavonással), minimálisban tarthat,
-vagy semmit sem tehet. Nincs új engedély.
+• Akadálymentesség: a tálcafogantyú, az Élő Kapszula
+és a kezdőképernyő/Könyvtár szerkesztése mostantól
+gesztus nélkül is működik — feliratozott gombok és
+műveletek TalkBack- és kapcsolóhasználóknak.
+Semmi nem néz ki másképp.
+• A beállításexport engedélylistás: csak hordozható
+választások hagyhatják el a telefont. A PIN, a tanult
+viselkedés és a keresési előzmények mindkét irányban
+elutasítva.
+• Az import szakaszonként, darabszámmal mutatja a
+fájlt, és kiválaszthatod, mit állítson vissza. Az
+exportfájl egyszerű szöveg — tartsd privát helyen.
+A widgetek felsorolva, kézi újrahozzáadáshoz.
+A Visszavonás felirat többé nem vágódik le.
+Nincs új engedély.

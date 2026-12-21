@@ -164,7 +164,14 @@ fun TutorialScreen(onClose: () -> Unit) {
                             .clickable {
                                 saveStep(i); showContents = false }
                             .padding(horizontal = 14.dp,
-                                vertical = 12.dp),
+                                vertical = 12.dp)
+                            .a11ySelectable(
+                                a11yJoinDescription(listOf(
+                                    tr(s.section), tr(s.title),
+                                    "${i + 1}")),
+                                i == step) {
+                                saveStep(i)
+                                showContents = false },
                             verticalAlignment =
                                 Alignment.CenterVertically) {
                             DuoGlyph(s.glyph, theme.onSheet, 22.dp)

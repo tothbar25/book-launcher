@@ -36,6 +36,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
@@ -733,6 +735,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     CapsuleMode.Expanded &&
                                 !IslandState.replyEditing.value)
                                 Box(Modifier.fillMaxSize()
+                                    .a11yClear()
                                     .clickable(
                                         interactionSource =
                                             remember {
@@ -1075,19 +1078,33 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val (expW, expH) = fullDisplayWindowSizePx(
             maxB?.width() ?: params.width,
             maxB?.height() ?: params.height)
-        val wantW = when {
+        // v136 (Barney screenshot): the undo pill was
+        // squeezed into the minimised-bubble window, so
+        // "Undo dismiss" wrapped and its second line
+        // clipped. While Undo is live the window grows
+        // inward from the capsule edge to the pill's
+        // single-line width/height (label, font scale
+        // and surface width aware); bubble/pancake stay
+        // anchored to their edge exactly as before.
+        val undoActive = IslandState.undoDismissActive(
+            System.currentTimeMillis())
+        val undoW = if (undoActive && !expanded && phase != 0)
+            dp(undoPillWindowWidthDp(tr("Undo dismiss"),
+                resources.configuration.fontScale,
+                actualSurfaceDp().first.toFloat())) else 0
+        val undoH = if (undoActive && !expanded && phase != 0)
+            dp(undoPillWindowHeightDp(
+                resources.configuration.fontScale)) else 0
+        val wantW = maxOf(when {
             expanded -> expW
             phase == 0 -> 1
             phase == 2 -> dp(36)
-            else -> miniWindowWidthPx() }
-        val wantH = when {
+            else -> miniWindowWidthPx() }, undoW)
+        val wantH = maxOf(when {
             expanded -> expH
             phase == 0 -> 1
             phase == 2 -> dp(72)
-            // v135: room for bubble + undo pill.
-            IslandState.undoDismissActive(
-                System.currentTimeMillis()) -> dp(116)
-            else -> dp(60) }
+            else -> dp(60) }, undoH)
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
         // centred anchor, identical to home.
@@ -1380,11 +1397,13 @@ fun CapsulePancakeTransition(pancaked: Boolean,
                              capsule: @Composable () -> Unit) {
     val progress = remember {
         Animatable(if (pancaked) 1f else 0f) }
+    val animatorScale = rememberAnimatorDurationScale()
     LaunchedEffect(pancaked, expanded) {
         if (expanded) progress.snapTo(0f)
         else progress.animateTo(
             if (pancaked) 1f else 0f,
-            tween(300, easing = FastOutSlowInEasing))
+            tween(a11yAnimationDurationMs(300, animatorScale),
+                easing = FastOutSlowInEasing))
     }
     val p = progress.value
     // v128 (Barney video: retract vanished/popped):
@@ -1457,8 +1476,52 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
     val density = androidx.compose.ui.platform
         .LocalDensity.current.density
     Box(Modifier.width(36.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
-            .semantics { contentDescription =
-                tr("Live Capsule minimised on the screen edge. Tap to show it.") }
+            // v136: pancake as a labelled button —
+            // TalkBack double-tap summons (same as tap /
+            // inward swipe); the long-press remap choice
+            // is mirrored as a custom action, Off offers
+            // neither, exactly like the gesture. The
+            // pointer detector below stays the one touch
+            // owner; semantics add no touch area.
+            .a11yButton(
+                label = tr("Live Capsule"),
+                stateDescription = a11yJoinDescription(
+                    listOf(tr("Minimised on the screen edge"),
+                        event?.appLabel,
+                        IslandState.events.value.size
+                            .takeIf { it > 1 }?.let {
+                                a11yCountDescription(it,
+                                    tr("notification"),
+                                    tr("notifications")) })),
+                onClickLabel = tr("Show capsule"),
+                customActions =
+                    capsuleA11yActions(
+                        CapsuleA11yState.Pancake,
+                        pancakeLongPressChoice =
+                            pancakeChoice)
+                        .filter {
+                            it != CapsuleA11yAction.Show }
+                        .map { act ->
+                            when (act) {
+                                CapsuleA11yAction
+                                    .DismissCapsule ->
+                                    tr("Dismiss capsule") to {
+                                        event?.let {
+                                            IslandState.dismiss(
+                                                it,
+                                                undoable = true) }
+                                        Unit }
+                                else ->
+                                    tr("Keep minimised") to {
+                                        IslandState.mode.value =
+                                            CapsuleMode.Minimised
+                                        IslandState.userPancaked
+                                            .value = true
+                                        IslandState
+                                            .overlayPancaked
+                                            .value = true
+                                        Unit }
+                            } }) { onSummon() }
             // v110: ONE gesture owner (tap + inward
             // swipe + long-press). combinedClickable
             // plus a separate drag detector competed
@@ -1564,13 +1627,58 @@ fun PancakeUndoPill() {
     }
     if (System.currentTimeMillis() >= until) return
     val theme = LocalDuoTheme.current
-    Box(Modifier.clip(RoundedCornerShape(50))
-            .background(theme.dockBg)
+    // v136: 48dp target around the same pill visual.
+    Box(Modifier.heightIn(min = 48.dp)
             .clickable { IslandState.undoPancakeDismiss() }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .semantics { contentDescription =
-                tr("Undo dismiss") }) {
-        Text(tr("Undo dismiss"), color = theme.onSheet,
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            .a11yMergedButton(tr("Undo dismiss")) {
+                IslandState.undoPancakeDismiss() },
+        contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.clip(RoundedCornerShape(50))
+                .background(theme.dockBg)
+                .padding(horizontal = 16.dp, vertical = 10.dp)) {
+            // Single line always: the overlay window is
+            // sized for this label (undoPillWindowWidthDp)
+            // and the launcher gives it the full width.
+            Text(tr("Undo dismiss"), color = theme.onSheet,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Ellipsis)
+        }
     }
+}
+
+/** v136: overlay window width (dp) that fits the Undo
+ *  pill on ONE line: estimated 14sp semibold label
+ *  width (conservative per-character factors, wide
+ *  scripts double) + 32dp pill padding + 16dp edge
+ *  margins + 8dp safety, font-scale aware, capped
+ *  to the surface
+ *  so it can never push off-screen. Pure/testable. */
+fun undoPillWindowWidthDp(label: String, fontScale: Float,
+                          screenWidthDp: Float): Int {
+    val fs = fontScale.coerceIn(0.85f, 2f)
+    var textDp = 0f
+    for (ch in label) {
+        textDp += when {
+            ch == ' ' -> 4f
+            ch in "iIlj.,'’|!" -> 4f
+            ch in "mMwW" -> 12f
+            ch.isUpperCase() -> 9.5f
+            ch.code >= 0x1100 -> 14f // CJK/fullwidth scripts
+            else -> 7.8f
+        }
+    }
+    val needed = kotlin.math.ceil(textDp * fs + 56f).toInt()
+    val cap = kotlin.math.floor(screenWidthDp)
+        .toInt().coerceAtLeast(96)
+    return needed.coerceIn(96, cap)
+}
+
+/** v136: overlay window height (dp) for bubble (56dp
+ *  pill offset) + pill (48dp target, taller at large
+ *  font) + 8dp breathing room. Pure/testable. */
+fun undoPillWindowHeightDp(fontScale: Float): Int {
+    val fs = fontScale.coerceIn(0.85f, 2f)
+    val pill = maxOf(48, kotlin.math.ceil(20f * fs + 20f).toInt())
+    return 56 + pill + 8
 }

@@ -131,7 +131,13 @@ fun SegmentedChoice(title: String?,
                             if (!sel) Haptics.toggle()
                             onPick(value) }
                         .padding(vertical = 9.dp,
-                            horizontal = 6.dp),
+                            horizontal = 6.dp)
+                        .a11ySelectable(
+                            a11yJoinDescription(listOf(
+                                title?.let { tr(it) }, shown)),
+                            sel) {
+                            if (!sel) Haptics.toggle()
+                            onPick(value) },
                         contentAlignment = Alignment.Center) {
                         Text(shown,
                             fontSize = fitLabelFontSp(shown,
@@ -198,7 +204,13 @@ fun VisualChoice(title: String?,
                                 .clickable {
                                     if (!sel) Haptics.toggle()
                                     onPick(value) }
-                                .padding(8.dp),
+                                .padding(8.dp)
+                                .a11ySelectable(
+                                    a11yJoinDescription(listOf(
+                                        title?.let { tr(it) },
+                                        shown)), sel) {
+                                    if (!sel) Haptics.toggle()
+                                    onPick(value) },
                                 horizontalAlignment =
                                     Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth()
@@ -652,7 +664,11 @@ fun LanguageSettings(prefs: Prefs, compact: Boolean = false) {
                 .clickable {
                     prefs.updateLanguageChoice("system")
                     Haptics.toggle() }
-                .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .a11ySelectable(tr("System language"),
+                    systemSel) {
+                    prefs.updateLanguageChoice("system")
+                    Haptics.toggle() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("🌐", fontSize = 20.sp)
                 Spacer(Modifier.width(12.dp))
@@ -699,7 +715,12 @@ fun LanguageSettings(prefs: Prefs, compact: Boolean = false) {
                             prefs.updateLanguageChoice(opt.tag)
                             Haptics.toggle() }
                         .padding(horizontal = 12.dp,
-                            vertical = 10.dp)) {
+                            vertical = 10.dp)
+                        .a11ySelectable(
+                            opt.nativeName + ", " +
+                                opt.englishName, sel) {
+                            prefs.updateLanguageChoice(opt.tag)
+                            Haptics.toggle() }) {
                     Text(opt.flag, fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {

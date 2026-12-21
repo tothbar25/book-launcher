@@ -694,19 +694,87 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 // pages (not Discover/Library), hidden on Discover and
                 // Library pages, small and subtle.
                 val visibleCodes = visibleLogical()
+                if (!pageEdit && visibleCodes.any { it >= 0 } &&
+                        prefs.userPageCount == 1) {
+                    // v136: no visible indicator on a
+                    // single page, but TalkBack still
+                    // needs a non-gesture route into page
+                    // edit. Semantics-only node (no
+                    // pointer input, no visual).
+                    Box(Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (sideDock) 10.dp
+                            else (BOTTOM_BAND_TOP_DP + 2f).dp)
+                        .size(48.dp)
+                        .a11yButton(
+                            label = tr("Home screen"),
+                            stateDescription = tr("Page") +
+                                " 1",
+                            onClickLabel =
+                                tr("Edit home screen"),
+                            customActions = listOf(
+                                tr("Edit home screen") to {
+                                    Haptics.editMode()
+                                    onPageEditChange(true)
+                                    Unit })) {
+                            Haptics.editMode()
+                            onPageEditChange(true) })
+                }
                 if (!pageEdit && visibleCodes.any { it >= 0 } && prefs.userPageCount > 1) {
+                    // v136: one 48dp-tall TalkBack stop
+                    // for the indicator (dots bottom-
+                    // aligned inside, visual position
+                    // unchanged); double-tap = next page,
+                    // custom actions go to any page or
+                    // enter page edit without long-press.
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Bottom,
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .padding(bottom = (if (sideDock) 10.dp else (BOTTOM_BAND_TOP_DP + 2f).dp) +
                                 if (librarySearchExpanded) with(LocalDensity.current) {
-                                    WindowInsets.ime.getBottom(this).toDp() } + 66.dp else 0.dp)) {
+                                    WindowInsets.ime.getBottom(this).toDp() } + 66.dp else 0.dp)
+                            .height(48.dp)
+                            .a11yButton(
+                                label = tr("Home screen"),
+                                stateDescription = tr("Page") +
+                                    " " + a11yPositionDescription(
+                                        currentUserPage,
+                                        prefs.userPageCount,
+                                        tr("of")),
+                                onClickLabel = tr("Next page"),
+                                customActions = buildList {
+                                    add(tr("Edit home screen") to {
+                                        Haptics.editMode()
+                                        onPageEditChange(true)
+                                        Unit })
+                                    if (currentUserPage > 0)
+                                        add(tr("Previous page") to {
+                                            goToUserPage(
+                                                currentUserPage - 1)
+                                            Unit })
+                                    if (currentUserPage <
+                                            prefs.userPageCount - 1)
+                                        add(tr("Next page") to {
+                                            goToUserPage(
+                                                currentUserPage + 1)
+                                            Unit })
+                                    repeat(prefs.userPageCount) { i ->
+                                        if (i != currentUserPage)
+                                            add(tr("Go to page") +
+                                                " ${i + 1}" to {
+                                                goToUserPage(i)
+                                                Unit })
+                                    }
+                                }) {
+                                goToUserPage(
+                                    (currentUserPage + 1) %
+                                        prefs.userPageCount) }) {
                         repeat(prefs.userPageCount) { i ->
                             val selected = currentUserPage == i
                             Box(Modifier.size(width = if (selected) 14.dp else 5.dp, height = 5.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(LocalDuoTheme.current.homeText.copy(
                                     alpha = if (selected) .75f else .28f))
+                                .a11yClear()
                                 .clickable { goToUserPage(i) })
                         }
                     }

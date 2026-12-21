@@ -30,13 +30,14 @@ class V130Test {
    parsed.prefs["gridSizeV9"])
   assertEquals(BackupValue.FloatV(-0.35f),
    parsed.prefs["sideDockBias"])
+  // v136 allowlist: unknown keys are dropped, even
+  // well-typed ones; Long typing itself still works.
+  assertEquals(null, parsed.prefs["someLong"])
   assertEquals(BackupValue.LongV(1234567890123L),
-   parsed.prefs["someLong"])
+   backupValueOf(1234567890123L))
   assertEquals(BackupValue.StrSet(setOf("a.b/c", "d.e/f")),
    parsed.prefs["hiddenApps"])
-  assertEquals(BackupValue.Str(
-   "quote \" backslash \\ newline \n tab \t é"),
-   parsed.prefs["label"])
+  assertEquals(null, parsed.prefs["label"])
  }
 
  @Test fun secretsAndLearnedNeverExported() {

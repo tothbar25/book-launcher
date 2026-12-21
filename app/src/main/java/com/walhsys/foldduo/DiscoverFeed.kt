@@ -785,12 +785,26 @@ fun FeedCard(item: NewsItem, prefs: Prefs, onLongClick: () -> Unit) {
                     context.startActivity(i)
                 } catch (e: Exception) { }
             },
-            onLongClick = onLongClick)) {
+            onLongClick = onLongClick)
+            .a11yButton(label = item.title,
+                stateDescription = item.source,
+                onClickLabel = tr("Open article"),
+                onLongClickLabel = tr("Article options"),
+                onLongClick = onLongClick) {
+                prefs.noteArticleOpen(item)
+                try {
+                    val i = Intent(Intent.ACTION_VIEW,
+                        Uri.parse(item.link))
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(i)
+                } catch (e: Exception) { }
+            }) {
         Column(Modifier.padding(14.dp)) {
             NewsImage(item.imageUrl)
             Text(item.title, color = LocalDuoTheme.current.onSheet,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.a11yClear())
             val origin = when {
                 item.sourceId.startsWith("reddit") -> "Reddit"
                 item.sourceId.startsWith("yt-") -> "YouTube"
@@ -1582,7 +1596,11 @@ fun CountryPicker(prefs: Prefs) {
                                 .Color.Transparent)
                         .clickable { prefs.toggleCountry(code) }
                         .padding(horizontal = 12.dp,
-                            vertical = 9.dp)) {
+                            vertical = 9.dp)
+                        .a11yMergedButton(
+                            localCountry(code, label),
+                            selected = sel) {
+                            prefs.toggleCountry(code) }) {
                     Text(countryFlag(code), fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp))
                     Text(localCountry(code, label),

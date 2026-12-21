@@ -491,7 +491,9 @@ class LibraryOverlayActivity : ComponentActivity() {
                             // leaving latched.
                             try {
                                 slide.animateTo(1f,
-                                    tween(300)) }
+                                    tween(a11yAnimationDurationMs(300,
+                                animatorDurationScale(
+                                    this@LibraryOverlayActivity)))) }
                             finally {
                                 try { startService(Intent(
                                     this@LibraryOverlayActivity,
@@ -702,11 +704,21 @@ class LibraryOverlayActivity : ComponentActivity() {
                                                 b.right.toInt(),
                                                 b.bottom.toInt())) }
                                     catch (e: Exception) { } } }
-                            .semantics {
-                                contentDescription = tr("Taskbar")
-                                role = Role.Button
-                                onClick(label = tr("Taskbar")) {
-                                    backToTaskbar(); true } }
+                            // v136: labelled back handle;
+                            // double-tap returns to the
+                            // taskbar, custom action hides
+                            // both (the X equivalent).
+                            .a11yButton(
+                                label = tr("Taskbar"),
+                                stateDescription =
+                                    tr("App Library open"),
+                                onClickLabel =
+                                    tr("Back to taskbar"),
+                                customActions = listOf(
+                                    tr("Hide taskbar") to {
+                                        closeCompletely()
+                                        Unit })) {
+                                backToTaskbar() }
                             // v104 (Barney video: back
                             // handle not working): ONE
                             // gesture owns tap + swipe.

@@ -147,7 +147,9 @@ private fun ThemeCard(label: String, preview: DuoTheme,
             if (selected) theme.accent else theme.border,
             RoundedCornerShape(18.dp))
         .clickable { if (!selected) Haptics.toggle(); onPick() }
-        .padding(8.dp)) {
+        .padding(8.dp)
+        .a11ySelectable(tr(label), selected) {
+            if (!selected) Haptics.toggle(); onPick() }) {
         Box {
             ThemePreviewMock(preview, frosted)
             if (selected) Box(Modifier.align(Alignment.TopEnd)
@@ -260,7 +262,11 @@ fun ThemeChooser(prefs: Prefs) {
                 modifier = Modifier.width(46.dp).clickable {
                     Haptics.toggle()
                     prefs.updateMaterialYouPalette(id)
-                    prefs.updateColourScheme("materialyou") }) {
+                    prefs.updateColourScheme("materialyou") }
+                    .a11ySelectable(tr(label), sel) {
+                        Haptics.toggle()
+                        prefs.updateMaterialYouPalette(id)
+                        prefs.updateColourScheme("materialyou") }) {
                 Box(Modifier.size(30.dp).clip(CircleShape)
                     .then(if (seed != null)
                         Modifier.background(Color(seed))

@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,8 +26,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -227,7 +232,11 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                         Text(tr("On"), color = theme.onSheet, fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold)
                     } else Button(onClick = onAction,
-                        shape = RoundedCornerShape(50)) {
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.semantics {
+                            contentDescription =
+                                tr(actionLabel) + ": " +
+                                    tr(title) }) {
                         Text(tr(actionLabel)) }
                 }
             }
@@ -240,7 +249,11 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
         Surface(shape = RoundedCornerShape(20.dp), color = theme.chipBg,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 .border(1.dp, theme.border, RoundedCornerShape(20.dp))
-                .clickable { step = editStep }) {
+                .clickable { step = editStep }
+                .a11yMergedButton(a11yJoinDescription(
+                    listOf(tr(label), tr(value),
+                        tr("Change")))) {
+                    step = editStep }) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 DuoGlyph(glyph, theme.onSheet.copy(alpha = .85f), 22.dp)
@@ -262,9 +275,10 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
         // Hit-testable modal surface: home gestures/icons underneath
         // never receive touches while the wizard is up. Children
         // (buttons, scroll, chips) still win their own touches.
-        .clickable(interactionSource = remember {
-            androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null) { }) {
+        // v136: pointerInput, not clickable — a clickable root
+        // is a full-screen TalkBack stop, and clearing its
+        // semantics would clear every child with it.
+        .pointerInput(Unit) { detectTapGestures { } }) {
         Column(Modifier.fillMaxSize().widthIn(max = 640.dp)
             .align(Alignment.Center)
             .padding(horizontal = 26.dp, vertical = 18.dp)) {
@@ -278,7 +292,14 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50))
-                .background(theme.onSheet.copy(alpha = .16f))) {
+                .background(theme.onSheet.copy(alpha = .16f))
+                .semantics {
+                    contentDescription = tr("Setup progress")
+                    progressBarRangeInfo =
+                        androidx.compose.ui.semantics
+                            .ProgressBarRangeInfo(
+                                (step + 1).toFloat(),
+                                1f..totalSteps.toFloat()) }) {
                 Box(Modifier.fillMaxWidth((step + 1f) / totalSteps)
                     .fillMaxHeight().clip(RoundedCornerShape(50))
                     .background(theme.accent))

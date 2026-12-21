@@ -246,7 +246,11 @@ fun SettingsSubmenuList(top: SettingsTop, onPick: (String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                         .clickable { onPick(leaf.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .a11yMergedButton(a11yJoinDescription(
+                            listOf(tr(leaf.title),
+                                tr(leaf.subtitle)))) {
+                            onPick(leaf.id) }) {
                     Surface(shape = CircleShape,
                         color = settingsCategoryColour(top.id),
                         modifier = Modifier.size(40.dp)) {
@@ -309,7 +313,12 @@ fun SettingsSearchResults(query: String,
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                         .clickable { onPick(top.id, leaf.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .a11yMergedButton(a11yJoinDescription(
+                            listOf(tr(leaf.title),
+                                tr(top.title) + " \u203a " +
+                                    tr(leaf.subtitle)))) {
+                            onPick(top.id, leaf.id) }) {
                     Surface(shape = CircleShape,
                         color = settingsCategoryColour(top.id),
                         modifier = Modifier.size(40.dp)) {

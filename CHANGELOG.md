@@ -5,6 +5,40 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.136.0 (142)
+- Brick 1.2 accessibility + export-hardening
+  must-fixes 6 and 8 (audit 21 Dec 2026).
+- Accessibility semantics only, no visual/default
+  change: taskbar trigger and capsule pancake/mini/
+  expanded are labelled Role.Button nodes with state
+  and custom actions (summon, Library, hide, minimise,
+  minimise-to-edge, dismiss, undo, next/previous);
+  non-gesture home/Library edit and move actions for
+  pinned apps/folders, widgets, dock favourites and
+  categories; app/folder/search/clock/dock/settings/
+  wizard labels, roles, selected/toggle state; dead
+  full-screen TalkBack stops cleared; 48dp targets
+  where geometry allows. System animations-off makes
+  capsule/taskbar/Library motion instant, jiggle off.
+- Export allowlist: every foldduo pref key classified
+  EXPORT/LEARNED/SECRET/GEOMETRY/DEVICE (153 known:
+  103/15/4/13/18), source-scan test fails on a new
+  unclassified pref. Unknown/crafted keys refused
+  both ways; PIN, learned Intent, search history,
+  geometry, tokens never travel. Format stays 1.
+- Selective import: 8 sections with counts and
+  checkboxes, unselected sections untouched, Undo
+  restores all; plaintext warning in export/import
+  UI; widget placeholder manifest (provider/layout/
+  page/position/size, never appWidgetId) guides
+  manual re-add. Old v130-v135 exports still import.
+- Undo pill clipping fix (Barney screenshot): pill
+  text single-line; overlay window grows inward to
+  label/font/surface-aware width+height while Undo
+  is live, bubble/pancake edge anchor unchanged.
+- Tests: V136ExportTest (10), V136AccessibilityTest
+  (9), V136Test; V130Test updated for allowlist.
+
 ## 0.135.0 (141)
 - Brick 1.2 gesture-safety must-fixes 1-5 (audit
   21 Dec 2026). Pure decisions in `GestureSafety.kt`,

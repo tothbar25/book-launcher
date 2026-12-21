@@ -1,19 +1,21 @@
-# Release notes v129 (0.129.0)
+# Release notes v130 (0.130.0)
 
 ## en-GB / en-US
-• Taskbar background beside the App Library now runs
-the full height of the screen, edge to edge. The dock
-itself is unchanged.
-• App Library always starts at the top, including on
-the first open after an update.
-• No permission, visual or layout change; everything
-is preserved.
+• Export and import your settings, layout and
+categories to a file — Google Drive, OneDrive or
+this phone, via Android's file picker. No account,
+no sign-in.
+• Your PIN and anything Boo(k) learned never leave
+the phone. Import can be undone.
+• No permission or layout change; everything is
+preserved.
 
 ## hu-HU
-• A tálca háttere az Alkalmazáskönyvtár mellett most a
-képernyő teljes magasságában fut, széltől szélig. Maga
-a dokk változatlan.
-• Az Alkalmazáskönyvtár mindig felülről indul, a
-frissítés utáni első megnyitáskor is.
-• Nincs engedély-, látvány- vagy elrendezésváltozás;
-minden megmarad.
+• Exportáld és importáld a beállításaidat,
+elrendezésedet és kategóriáidat egy fájlba — Google
+Drive, OneDrive vagy ez a telefon, az Android
+fájlválasztójával. Nincs fiók, nincs bejelentkezés.
+• A PIN-ed és minden, amit a Boo(k) tanult, sosem
+hagyja el a telefont. Az import visszavonható.
+• Nincs engedély- vagy elrendezésváltozás; minden
+megmarad.

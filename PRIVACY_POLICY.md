@@ -94,6 +94,14 @@ private storage. Backup is disabled (`allowBackup=false`) and
 data-extraction rules exclude everything from cloud backup and
 device-to-device transfer. Uninstalling deletes all of it.
 
+**Export / import (your choice)**: Settings → Privacy & learning
+→ Your data can export your settings, layout and categories to a
+file you pick with Android's file picker (for example Google
+Drive, OneDrive or this phone), and import such a file back.
+Boo(k) has no account and never sees your cloud credentials; the
+file is entirely under your control. The export never contains
+your hidden-apps PIN, anything learned, or your search history.
+
 ## Data sent over the network
 
 Only requests you trigger or enable, to the named third parties

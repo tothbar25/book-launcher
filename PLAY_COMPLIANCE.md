@@ -865,3 +865,16 @@ to v107 (verified before delivery).
   Direct update over v128, cert identical (verified
   before delivery). Remaining Play blockers
   account-only (see docs/play/PLAY_RELEASE.md).
+
+- v130 (0.130.0/136): export/import settings via
+  Storage Access Framework document picker only
+  (user-chosen Drive/OneDrive/local file). No new
+  permission/endpoint/SDK/account; no OAuth, no
+  cloud token. Export excludes PIN material,
+  learned data, search history, device geometry
+  and widget ids; import validates and drops
+  excluded keys. Data-safety answers unchanged
+  (user-initiated file the user controls). Signed
+  AAB + Play pack updated. Direct update over v129,
+  cert identical (verified before delivery).
+  Remaining Play blockers account-only.

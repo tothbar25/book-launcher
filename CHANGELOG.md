@@ -5,6 +5,32 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.130.0 (136)
+- Export/import custom settings (Settings > Privacy
+  & learning > Your data): SAF CreateDocument/
+  OpenDocument, so the file can live in Google
+  Drive, OneDrive or local storage via Android's
+  own picker — no account, OAuth secret, cloud SDK
+  or new permission. Typed JSON (format 1) of the
+  exportable subset of the foldduo prefs: settings,
+  layout/pages/folders/dock/grids, categories +
+  overrides, hidden/locked lists, hand-picked
+  Discover sources/interests.
+- Never exported (and dropped if crafted into a
+  file): hidden PIN salt/hash/fails/lockout, learned
+  data (launch counts/hours, recents, affinities,
+  interest inbox, mix scores), search history
+  (separate file), device geometry (capsule/dock
+  frames), pending widget binds, placed widgets
+  (appWidgetIds are per-device; re-add by hand).
+- Import validates app/format/size/key+string caps,
+  confirms, saves current settings internally for
+  Undo last import, replaces only the exportable
+  subset (PIN/learned/geometry on this phone kept),
+  synchronous commit, process restart to re-read.
+- 12 new strings x19 languages. Signed AAB + Play
+  pack updated.
+
 ## 0.129.0 (135)
 - Taskbar rail background full height beside Library:
   root cause was the shown/rail overlay window

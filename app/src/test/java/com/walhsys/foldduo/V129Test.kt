@@ -3,9 +3,9 @@ import org.junit.Test
 import org.junit.Assert.*
 class V129Test {
  @Test fun versionAndChangelog() {
-  assertEquals(135, CURRENT_VERSION_CODE)
-  assertEquals(135, changelogEntries.first().code)
-  assertEquals("0.129.0", changelogEntries.first().version)
+  // Historical: v129 was code 135 (superseded by v130).
+  assertTrue(changelogEntries.any {
+   it.code == 135 && it.version == "0.129.0" })
  }
  // Rail background full height/width by construction:
  // side rail = rail width x full display height,

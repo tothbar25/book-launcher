@@ -159,7 +159,7 @@ val settingsTree: List<SettingsTop> = listOf(
                 "lock apps pin fingerprint biometric protect"),
             SettingsLeaf("data", "about", "Your data",
                 "Privacy summary",
-                "privacy data account ads analytics permissions network"))),
+                "privacy data account ads analytics permissions network export import backup restore drive onedrive sync transfer settings file"))),
     SettingsTop("about", "about", "About & access",
         "Default home, permissions, wizard",
         "about default home permissions access setup wizard version",

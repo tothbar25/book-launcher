@@ -13944,6 +13944,9 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Text(tr("Everything Boo(k) learns stays on this phone, is excluded from backup, and is deleted when you uninstall. Permissions are optional and can be turned off any time in Android Settings."),
                 color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
                 lineHeight = 19.sp)
+            // v130 (Barney): export/import via the system
+            // file picker (Drive/OneDrive/local).
+            BackupSettings()
         }
         if (section == "about" && sub == "changelog")
             SettingsCard("sparkle", "Changelog") {

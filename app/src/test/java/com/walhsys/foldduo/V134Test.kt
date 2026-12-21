@@ -1,0 +1,38 @@
+package com.walhsys.foldduo
+import org.junit.Test
+import org.junit.Assert.*
+
+class V134Test {
+ @Test fun versionAndChangelog() {
+  assertEquals(140, CURRENT_VERSION_CODE)
+  assertEquals(140, changelogEntries.first().code)
+  assertEquals("0.134.0", changelogEntries.first().version)
+  assertEquals(139, changelogEntries[1].code)
+ }
+
+ // Dávid's slab crash: the BAL opt-in method exists
+ // only on API 34+, minSdk is 31.
+ @Test fun balOptInNeverBelowApi34() {
+  for (sdk in 31..33) {
+   assertFalse(capsuleBalOptIn(sdk, isActivity = true,
+       forceBalOptIn = false))
+   assertFalse(capsuleBalOptIn(sdk, isActivity = false,
+       forceBalOptIn = true))
+   assertFalse(capsuleBalOptIn(sdk, isActivity = true,
+       forceBalOptIn = true))
+  }
+ }
+
+ @Test fun balOptInPreservedOnApi34Plus() {
+  for (sdk in listOf(34, 35, 36)) {
+   assertTrue(capsuleBalOptIn(sdk, isActivity = true,
+       forceBalOptIn = false))
+   // v69 call actions: forced whatever the PI kind.
+   assertTrue(capsuleBalOptIn(sdk, isActivity = false,
+       forceBalOptIn = true))
+   // Plain broadcast/service actions stay plain.
+   assertFalse(capsuleBalOptIn(sdk, isActivity = false,
+       forceBalOptIn = false))
+  }
+ }
+}

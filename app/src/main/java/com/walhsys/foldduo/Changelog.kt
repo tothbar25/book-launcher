@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 139
+const val CURRENT_VERSION_CODE = 140
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.134.0", 140,
+        "Crash fix for Android 12 and 13",
+        "• Using a notification action in the Live Capsule on Android 12 or 13 — for example answering or dismissing a call — could crash Boo(k) into safe mode. The capsule was calling an Android 14-only system method without checking the Android version first. Sorry, Dávid.\n• The Android 14 background-launch opt-in is now used only on Android 14 and newer; on older versions the action is sent the standard way, exactly as it worked before. If a phone's system software is missing the method anyway, Boo(k) falls back to the standard send instead of crashing.\n• The whole app was audited for the same class of mistake against the oldest supported Android version.\n• Installs straight over v133. No new permission, endpoint or data sharing, and no visual or Intent Engine change.",
+        "Összeomlás-javítás Android 12 és 13 esetén",
+        "• Az Élő Kapszula értesítési műveletének használata Android 12 vagy 13 esetén — például hívás fogadása vagy elutasítása — összeomlaszthatta a Boo(k)-t biztonságos módba. A kapszula egy csak Android 14-ben létező rendszerfunkciót hívott anélkül, hogy előbb ellenőrizte volna az Android verzióját. Bocsánat, Dávid.\n• Az Android 14 háttérindítási engedélye mostantól csak Android 14 és újabb esetén használatos; régebbi verziókon a művelet a szokásos módon küldődik, pontosan úgy, ahogy korábban működött. Ha egy telefon rendszeréből mégis hiányzik a funkció, a Boo(k) a szokásos küldésre vált összeomlás helyett.\n• Az egész alkalmazást átvizsgáltuk ugyanezen hibafajta szempontjából a legrégebbi támogatott Android-verzióhoz képest.\n• Egyenesen a v133 fölé települ. Nincs új engedély, végpont vagy adatmegosztás, és nincs látvány- vagy Szándékmotor-változás."),
     ChangelogEntry("0.133.0", 139,
         "Intent Engine hardening",
         "\u2022 Reset now truly forgets: the Intent Engine no longer reseeds itself from old launch counts after a reset, and launches queued before a pause, switch-off or reset cannot resurrect learning.\n\u2022 Don't suggest / Not now are honoured everywhere, including filler and recents paths; the dock refreshes immediately when Intent settings or feedback change.\n\u2022 Long-press on the For now widget is page edit again, cleanly \u2014 Why this? lives in the app menu and Settings, so gestures never collide.\n\u2022 Hidden apps can no longer leak into usage-based interest labels; Library Most used means launch counts again; reasons hide while paused or off.\n\u2022 Installs straight over v132. No new permission, endpoint or data sharing.",

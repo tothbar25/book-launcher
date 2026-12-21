@@ -1,21 +1,23 @@
-# Release notes v133 (0.133.0)
+# Release notes v134 (0.134.0)
 
 ## en-GB / en-US
-• New Intent Engine: dock, For now and search learn
-what you are likely to do next from app order, time
-and which screen you use — separately per screen.
-• Long-press a suggestion for Why this?,
-Not now, or Don't suggest this. Pause, reset and
-strength controls are in Privacy & learning.
-• On-device only: no account, analytics upload or
-cross-device sync. No new permission.
+• Crash fix for Android 12 and 13: using a notification
+action in the Live Capsule (for example answering or
+dismissing a call) could crash Boo(k) into safe mode.
+The Android 14 background-launch opt-in is now only
+used on Android 14 and newer; older versions send the
+action the standard way.
+• Intent Engine from v133 unchanged: dock, For now and
+search learn on-device only. No new permission.
 
 ## hu-HU
-• Új Szándékmotor: a dokk, a Javasolt felület és a
-keresés az alkalmazássorrendből, napszakból és
-használt képernyőből tanul, képernyőnként külön.
-• Hosszan nyomj egy javaslatot: Miért ez a javaslat?,
-Most nem, vagy Ne javasold ezt. Szünet, visszaállítás
-és erősség az Adatvédelem és tanulás alatt.
-• Csak eszközön: nincs fiók, elemzési feltöltés vagy
-eszközök közötti szinkron. Nincs új engedély.
+• Összeomlás-javítás Android 12 és 13 esetén: az Élő
+Kapszula értesítési művelete (például hívás fogadása
+vagy elutasítása) összeomlaszthatta a Boo(k)-t
+biztonságos módba. Az Android 14 háttérindítási
+engedélye mostantól csak Android 14 és újabb esetén
+használatos; régebbi verziókon a művelet a szokásos
+módon küldődik.
+• A v133 Szándékmotor változatlan: a dokk, a Javasolt
+felület és a keresés csak eszközön tanul. Nincs új
+engedély.

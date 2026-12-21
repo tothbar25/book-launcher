@@ -5,6 +5,21 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.134.0 (140)
+- Crash fix (Dávid's Android 12/13 slab): notification
+  actions in the Live Capsule called the Android 14
+  ActivityOptions BAL opt-in unguarded, throwing
+  NoSuchMethodError into safe mode. The opt-in now
+  applies only on API 34+ (pure `capsuleBalOptIn`
+  decision, unit-tested); older versions send plain,
+  and an OEM framework missing the method falls back
+  to a plain send instead of crashing the home app.
+- API audit for minSdk 31: other API 34 foreground-
+  service types already guarded; blur APIs are API 31;
+  predictive-back types are not referenced directly;
+  package-manager/receiver/photo-picker paths use
+  pre-33 overloads or AndroidX contracts.
+
 ## 0.133.0 (139)
 - Intent Engine hardening after independent review: reset no
   longer reseeds from old launch counts; queued launches recheck

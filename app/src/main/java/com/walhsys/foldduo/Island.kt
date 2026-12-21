@@ -347,16 +347,36 @@ fun launchIslandPackage(context: Context, ev: IslandEvent): Boolean = try {
     Log.w("Boo(k)", "capsule package launch failed", e); false
 }
 
+/** v134: the BAL opt-in API exists only on Android 14+
+ *  (API 34). minSdk is 31, and Dávid's Android 12/13 slab
+ *  crash-looped into safe mode when a notification action
+ *  called it unguarded (NoSuchMethodError — an Error, so
+ *  catch (Exception) never saw it). Pure decision so the
+ *  SDK boundary is unit-tested. */
+internal fun capsuleBalOptIn(sdkInt: Int, isActivity: Boolean,
+                             forceBalOptIn: Boolean): Boolean =
+    sdkInt >= 34 && (isActivity || forceBalOptIn)
+
 /** Send another app's PendingIntent with the Android 14/15 BAL
  *  opt-in, without which One UI silently swallows it. */
 fun sendCapsulePendingIntent(context: Context, pi: PendingIntent?): Boolean {
     if (pi == null) return false
     return try {
-        if (Build.VERSION.SDK_INT >= 34) {
-            val opts = ActivityOptions.makeBasic()
-            opts.setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-            pi.send(context, 0, null, null, null, null, opts.toBundle())
+        if (capsuleBalOptIn(Build.VERSION.SDK_INT,
+                isActivity = true, forceBalOptIn = false)) {
+            try {
+                val opts = ActivityOptions.makeBasic()
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(context, 0, null, null, null, null,
+                    opts.toBundle())
+            } catch (e: LinkageError) {
+                // OEM framework missing the API 34 method:
+                // a plain send is the pre-14 behaviour and
+                // beats crashing the home app.
+                Log.w("Boo(k)", "BAL opt-in unavailable, plain send", e)
+                pi.send()
+            }
         } else pi.send()
         true
     } catch (e: Exception) {
@@ -396,12 +416,18 @@ fun sendCapsuleAction(context: Context, action: CapsuleAction,
         // opt-in cannot turn a broadcast into a launch
         // by itself; it only stops Android blocking
         // whatever the receiver legitimately does.
-        if (pi.isActivity || forceBalOptIn) {
-            val opts = ActivityOptions.makeBasic()
-            opts.setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-            pi.send(context, 0, fillIn, null, null, null,
-                opts.toBundle())
+        if (capsuleBalOptIn(Build.VERSION.SDK_INT,
+                pi.isActivity, forceBalOptIn)) {
+            try {
+                val opts = ActivityOptions.makeBasic()
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(context, 0, fillIn, null, null, null,
+                    opts.toBundle())
+            } catch (e: LinkageError) {
+                Log.w("Boo(k)", "BAL opt-in unavailable, plain send", e)
+                pi.send(context, 0, fillIn, null, null)
+            }
         } else pi.send(context, 0, fillIn, null, null)
         true
     } catch (e: Exception) {

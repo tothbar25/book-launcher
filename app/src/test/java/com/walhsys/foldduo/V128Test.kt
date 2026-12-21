@@ -3,9 +3,8 @@ import org.junit.Test
 import org.junit.Assert.*
 class V128Test {
  @Test fun versionAndChangelog() {
-  assertEquals(134, CURRENT_VERSION_CODE)
-  assertEquals(134, changelogEntries.first().code)
-  assertEquals("0.128.0", changelogEntries.first().version)
+  assertTrue(changelogEntries.any {
+   it.code == 134 && it.version == "0.128.0" })
  }
  // Dock icons NOT shrunk: v125 caps intact.
  @Test fun dockIconCapsAreV125() {

@@ -5,6 +5,35 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.129.0 (135)
+- Taskbar rail background full height beside Library:
+  root cause was the shown/rail overlay window
+  missing the v114 full-display combo
+  (FLAG_LAYOUT_NO_LIMITS + cutout ALWAYS) — explicit
+  maximum-bounds height from v121 was clamped to the
+  inset frame, so the backdrop ended short. Shown/
+  rail windows now get IN_SCREEN|NO_LIMITS +
+  fitInsetsTypes=0 + cutout ALWAYS (same as Library/
+  capsule); backdrop anchored TopStart/TopEnd (side)
+  / BottomCenter (band), fillMaxHeight/Width. Dock
+  pill requiredSize pin, icon size, search position
+  untouched; winOffset/frameInsets compensation
+  keeps dock on exact home pixels. Trigger window
+  geometry unchanged.
+- App Library starts at top after update, by
+  construction: tile/category/search/folder grids
+  and sort ribbons now use non-saveable
+  remember{ LazyGridState() } / ScrollState(0)
+  (rememberLibraryGridState/ScrollState). v128
+  scrollToItem(0) raced the saveable restore +
+  async inventory (ran on empty grid, restored
+  index anchored when items landed). Nothing is
+  saved/restored now; in-session scrolling and
+  LibraryReset leave-to-top unchanged; category
+  change also resets top.
+- Capsule animation, visuals, defaults untouched.
+- Play pack/AAB updated to v129.
+
 ## 0.128.0 (134)
 - Revert to v125 code/visuals exactly (v126/v127 dock
   icon shrink and other changes gone), then only:

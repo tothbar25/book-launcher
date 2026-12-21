@@ -853,3 +853,15 @@ to v107 (verified before delivery).
   AAB + Play pack updated. Direct update over v127,
   cert identical (verified before delivery). Remaining
   Play blockers account-only (see docs/play/PLAY_RELEASE.md).
+
+- v129 (0.129.0/135): taskbar shown/rail overlay
+  windows gain the v114 full-display flag combo
+  (LAYOUT_NO_LIMITS + cutout ALWAYS) so the rail
+  background runs full display height/width beside
+  the Library; Library grids/ribbons use
+  non-saveable scroll state (no scroll position
+  saved or restored). No new permission/endpoint/
+  SDK/data/strings. Signed AAB + Play pack updated.
+  Direct update over v128, cert identical (verified
+  before delivery). Remaining Play blockers
+  account-only (see docs/play/PLAY_RELEASE.md).

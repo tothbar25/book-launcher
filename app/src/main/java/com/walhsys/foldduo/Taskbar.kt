@@ -222,6 +222,52 @@ fun taskbarBottomBandDp(bottomPadDp: Float): Int =
     kotlin.math.ceil(BOTTOM_BAND_TOP_DP +
         bottomPadDp.coerceAtLeast(0f)).toInt()
 
+/** v129 ROOT CAUSE (Barney video: taskbar rail
+ *  background still too short beside the Library,
+ *  dock pill itself fine after v128): v121 gave
+ *  the rail window explicit maximum-bounds height,
+ *  but this was the ONE overlay window that never
+ *  got the v114 full-display combination — it had
+ *  FLAG_LAYOUT_IN_SCREEN + fitInsetsTypes=0 only,
+ *  no FLAG_LAYOUT_NO_LIMITS and no cutout mode.
+ *  Without NO_LIMITS Android/Samsung clamps the
+ *  window frame to the inset display frame
+ *  (status/nav/cutout zones excluded), so the
+ *  requested full height was clipped short and
+ *  the rail backdrop (fillMaxHeight of that
+ *  window) ended before the physical edges. The
+ *  Library activity and capsule got the full
+ *  combo in v114; the taskbar shown/rail windows
+ *  now get exactly the same: explicit max-bounds
+ *  pixels (below) + IN_SCREEN|NO_LIMITS +
+ *  fitInsetsTypes=0 + cutout ALWAYS. Dock/search
+ *  pixels do not move: the composition already
+ *  pads by the measured window offset/gap
+ *  (winOffset/frameInsets), which simply becomes
+ *  0/0 once the window truly reaches the edges.
+ *  Trigger window geometry is settled and does
+ *  NOT get this (its strip must stay clamped
+ *  clear of the capsule/nav zones). Pure. */
+fun taskbarShownWindowFlags(base: Int): Int =
+    fullDisplayOverlayFlags(base)
+
+/** v129: shown-window size by construction —
+ *  side rail: rail width x FULL display height;
+ *  bottom rail: FULL display width x band height;
+ *  full shown window: full display. Never
+ *  MATCH_PARENT, never the inset frame. Pure. */
+fun taskbarShownWindowSizePx(railWindow: Boolean,
+                             dockPosition: String,
+                             fullWPx: Int, fullHPx: Int,
+                             railWPx: Int,
+                             bandPx: Int): Pair<Int, Int> =
+    when {
+        railWindow && dockPosition != "bottom" ->
+            railWPx to fullHPx
+        railWindow -> fullWPx to bandPx
+        else -> fullWPx to fullHPx
+    }
+
 /** v112 (capsule dead after taskbar triggered):
  *  side trigger strip top (dp). Centred as
  *  settled, but never covering the capsule
@@ -2476,12 +2522,20 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                               // recomposition per frame).
                               // Taskbar alone: fraction 0,
                               // exact dock copy, no bg.
+                              // v129: anchored to the
+                              // physical top edge (side)
+                              // / bottom edge (band) of
+                              // the now truly full-display
+                              // window, fillMaxHeight/
+                              // Width — edge to edge by
+                              // construction, dock pill
+                              // geometry untouched.
                               Box(Modifier
                                 .align(when (dockPos) {
                                     "left" ->
-                                        Alignment.CenterStart
+                                        Alignment.TopStart
                                     "right" ->
-                                        Alignment.CenterEnd
+                                        Alignment.TopEnd
                                     else ->
                                         Alignment.BottomCenter })
                                 .then(if (sideDock)
@@ -2875,16 +2929,23 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             ?: WindowManager.LayoutParams.MATCH_PARENT
         val fullH = maxBounds?.height()
             ?: WindowManager.LayoutParams.MATCH_PARENT
+        val (shownW, shownH) = taskbarShownWindowSizePx(
+            railWindow, railDockPos, fullW, fullH,
+            dp(SIDE_RAIL_WIDTH_DP.toInt()), dp(railBandDp))
         val params = if (shownWindow)
             WindowManager.LayoutParams(
-                if (railWindow && railDockPos != "bottom")
-                    dp(SIDE_RAIL_WIDTH_DP.toInt()) else fullW,
-                if (railWindow && railDockPos == "bottom")
-                    dp(railBandDp) else fullH,
+                shownW, shownH,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                // v129: full-display combo (see
+                // taskbarShownWindowFlags) — without
+                // NO_LIMITS the explicit full height
+                // was clamped to the inset frame and
+                // the rail background ended short.
+                taskbarShownWindowFlags(
+                    WindowManager.LayoutParams
+                        .FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams
+                        .FLAG_NOT_TOUCH_MODAL),
                 PixelFormat.TRANSLUCENT).apply {
                 gravity = when {
                     !railWindow -> Gravity.TOP or Gravity.LEFT
@@ -2917,6 +2978,15 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // pixels instead of one nav-bar higher.
         if (Build.VERSION.SDK_INT >= 30)
             params.fitInsetsTypes = 0
+        // v129: shown/rail windows also lay out into
+        // the display cutout (same as Library v114),
+        // so the rail background covers the cutout
+        // zone too instead of stopping short of it.
+        // Trigger strip keeps its settled clamping.
+        if (shownWindow)
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams
+                    .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         // v106: shown windows never resize (rail
         // and full-screen swap add/remove); no
         // window animation on add/remove either,

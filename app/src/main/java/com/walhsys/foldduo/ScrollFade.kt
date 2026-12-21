@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -200,3 +201,38 @@ fun Modifier.horizontalScrollWithEdgeFade(
     return horizontalScrollEdgeFade(state, fadeDp)
         .horizontalScroll(state)
 }
+
+/** v129 ROOT CAUSE (Barney: App Library STILL
+ *  scrolled to the bottom on first open after
+ *  updating, despite the v128 scrollToItem(0) on
+ *  first composition): rememberLazyGridState() is
+ *  rememberSaveable — the pre-update scroll index
+ *  is restored from the saved-instance-state
+ *  bundle into the fresh process. The v128 reset
+ *  raced that restore: the Library page composes
+ *  in the pager before the app inventory lands,
+ *  so scrollToItem(0) ran against an empty/few-
+ *  item grid and completed as a no-op, then the
+ *  restored first-visible index anchored the grid
+ *  once the real items arrived. No effect ordering
+ *  can win that race reliably.
+ *  Fix by construction: Library grids use a plain
+ *  remember (NOT saveable) LazyGridState. Nothing
+ *  is ever written to or restored from the bundle,
+ *  so a fresh process / fresh composition starts
+ *  at index 0 by construction, whenever items
+ *  land. In-session behaviour is unchanged: the
+ *  pager keeps the page composed while browsing,
+ *  and leaving the Library still resets to top
+ *  via LibraryReset. A fold/rotate recreation
+ *  also starts at top, consistent with that rule. */
+@Composable
+fun rememberLibraryGridState(): LazyGridState =
+    remember { LazyGridState() }
+
+/** v129: same non-saveable rule for the Library
+ *  sort ribbons (rememberScrollState is saveable
+ *  too and restored its pre-update offset). */
+@Composable
+fun rememberLibraryScrollState(): ScrollState =
+    remember { ScrollState(0) }

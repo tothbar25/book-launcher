@@ -86,14 +86,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -5361,7 +5359,7 @@ fun FolderOverlay(prefs: Prefs, apps: List<AppEntry>, currentUserPage: Int,
                 Text(tr("Empty folder"),
                     color = theme.homeDim, fontSize = 14.sp)
             } else {
-                val folderGridState = rememberLazyGridState()
+                val folderGridState = rememberLibraryGridState()
                 LazyVerticalGrid(columns = GridCells.Fixed(gridColumns),
                 state = folderGridState,
                 modifier = Modifier.weight(1f)
@@ -5438,14 +5436,14 @@ fun AppGrid(apps: List<AppEntry>, columns: Int, showLabels: Boolean, onLongPress
     // v14: long-press drags an icon OUT of the library onto a home page
     // or the dock (root ghost + central drop resolution). No-move
     // long-press still opens the app menu.
-    val gridState = rememberLazyGridState()
-    // v62 (Barney video): search results kept the previous
-    // query's scroll offset, so the top matches sat off-screen
-    // above a dimmed fade row and the list looked reordered.
-    // v128: same saved-state restore as the Library
-    // tile grid — a category/search grid must not
-    // reopen at the pre-update scroll offset.
-    LaunchedEffect(Unit) { gridState.scrollToItem(0) }
+    // v129: non-saveable state (see
+    // rememberLibraryGridState) — fresh composition
+    // starts at index 0 by construction; the v128
+    // scrollToItem(0)-on-first-composition raced the
+    // saveable restore + async inventory and lost.
+    // v62 resetScrollKey behaviour below unchanged
+    // (new query / category / Library leave -> top).
+    val gridState = rememberLibraryGridState()
     LaunchedEffect(resetScrollKey) {
         if (resetScrollKey != null) gridState.scrollToItem(0) }
     // v71 (Dávid): columns were derived from the Library
@@ -11091,7 +11089,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                 // with NO fade; fade the start only once the user
                 // has actually scrolled it away, and the end only
                 // while more sits beyond it.
-                val appsSortScroll = rememberScrollState()
+                val appsSortScroll = rememberLibraryScrollState()
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -11107,7 +11105,7 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             prefs.updateCategorySort(id); Haptics.toggle() }
                     }
                 }
-                val catsSortScroll = rememberScrollState()
+                val catsSortScroll = rememberLibraryScrollState()
                 if (openCategory == null) Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -11198,8 +11196,11 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                 onIconDrop = onIconDrop, onDragStart = onLibraryDragStart,
                                 onDragMove = onLibraryDragMove,
                                 forceFadeBottom = false,
-                                // v120: leaving resets scroll top.
-                                resetScrollKey = LibraryReset.tick,
+                                // v120: leaving resets scroll
+                                // top. v129: category change
+                                // also starts at top.
+                                resetScrollKey =
+                                    "$cat/${LibraryReset.tick}",
                             bottomPaddingDp = 72)
                         } else {
                             val customNames = prefs.customCategories
@@ -11243,24 +11244,24 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             // LibraryEdit.kt root cause). Order
                             // is local while editing/dragging
                             // and persists once on drop.
-                            val gridState = rememberLazyGridState()
+                            val gridState =
+                                rememberLibraryGridState()
                             // v120 (Barney): leaving the Library
                             // returns it to scroll top for the
                             // next open, like the category/edit/
                             // sort reset — the pager keeps this
                             // grid composed, so its scroll
                             // survived the page turn before.
-                            // v128 (Barney): after every
-                            // update the Library started
-                            // scrolled completely down —
-                            // rememberLazyGridState is
-                            // saveable, so the pre-update
-                            // scroll index was restored
-                            // into the fresh process.
-                            // First composition always
-                            // starts at the top.
-                            LaunchedEffect(Unit) {
-                                gridState.scrollToItem(0) }
+                            // v129 (Barney: still at the
+                            // bottom after updating in
+                            // v128): the grid state is
+                            // now non-saveable (see
+                            // rememberLibraryGridState),
+                            // so no pre-update scroll is
+                            // restored at all — first
+                            // open starts at index 0 by
+                            // construction, whenever the
+                            // inventory lands.
                             LaunchedEffect(LibraryReset.tick) {
                                 if (LibraryReset.tick > 0)
                                     gridState.scrollToItem(0) }

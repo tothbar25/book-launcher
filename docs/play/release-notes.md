@@ -1,19 +1,19 @@
-# Release notes v128 (0.128.0)
+# Release notes v129 (0.129.0)
 
 ## en-GB / en-US
-• Visuals back exactly as v125.
-• Taskbar dock background no longer stretches beside the
-App Library; icon size unchanged.
-• Live Capsule retracts with one smooth morph again.
-• App Library always starts at the top, including after
-an update.
-• No permission or layout change; everything is preserved.
+• Taskbar background beside the App Library now runs
+the full height of the screen, edge to edge. The dock
+itself is unchanged.
+• App Library always starts at the top, including on
+the first open after an update.
+• No permission, visual or layout change; everything
+is preserved.
 
 ## hu-HU
-• A látvány pontosan olyan, mint a v125-ben.
-• A tálca dokkjának háttere többé nem nyúlik meg az
-Alkalmazáskönyvtár mellett; az ikonméret változatlan.
-• Az Élő Kapszula újra egyetlen sima animációval húzódik vissza.
-• Az Alkalmazáskönyvtár mindig felülről indul, frissítés
-után is.
-• Nincs engedély- vagy elrendezésváltozás; minden megmarad.
+• A tálca háttere az Alkalmazáskönyvtár mellett most a
+képernyő teljes magasságában fut, széltől szélig. Maga
+a dokk változatlan.
+• Az Alkalmazáskönyvtár mindig felülről indul, a
+frissítés utáni első megnyitáskor is.
+• Nincs engedély-, látvány- vagy elrendezésváltozás;
+minden megmarad.

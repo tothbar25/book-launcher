@@ -486,6 +486,7 @@ fun launchApp(context: Context, app: AppEntry,
         AppLockGate.pendingApp = app; return
     }
     RecentApps.record(context, app.packageName)
+    IntentStore.recordLaunch(context, app)
     // v101: launching from the Library overlay
     // closes it, returning to the app underneath
     // stack once the launched app is left.
@@ -609,60 +610,73 @@ fun openDiscover(context: Context): Boolean {
 val isMainUser: (UserHandle) -> Boolean = { it == Process.myUserHandle() }
 
 /**
- * v12 smart dock fill: when fewer than 5 apps are pinned, fill the empty
- * slots with the most-used apps for the user's habits. Score = usage-stats
- * foreground time (last 7 days, if access granted) + recency + launches
- * from Boo(k) + a boost for apps usually opened around this time of day.
- * Excludes pinned apps and Boo(k) itself. Nothing leaves the device.
+ * Smart dock fill / Suggested ranking.
+ *
+ * v132: when the Intent Engine is active this delegates
+ * to its context-aware model (surface + time + sequence
+ * + decayed habits + feedback). Usage-stats scores are
+ * only queried when the user consented and the app-usage
+ * learning toggle is on. When the engine is off/paused,
+ * a deliberately plain most-used/recents fallback keeps
+ * the dock and Suggested surfaces useful without
+ * contextual learning. Pinned apps are always excluded
+ * here and never move.
  */
 fun smartDockFill(context: Context, apps: List<AppEntry>,
                   pinned: List<AppEntry>, maxFill: Int): List<AppEntry> {
-    if (maxFill <= 0) return emptyList()
+    if (maxFill <= 0 || apps.isEmpty()) return emptyList()
     val pinnedPkgs = pinned.map { it.packageName }.toSet()
+    val sp = context.getSharedPreferences(
+        "foldduo", Context.MODE_PRIVATE)
+    val usageAllowed = IntentStore.learningConsented(context) &&
+        sp.getBoolean("learnFromUsage", true)
+    var usageScores: Map<String, Double> = emptyMap()
+    if (usageAllowed) {
+        val cachedFill = UsageCache.fillScores?.takeIf {
+            System.currentTimeMillis() - UsageCache.fillAt < 15 * 60_000 }
+        if (cachedFill != null) {
+            usageScores = cachedFill
+        } else if (hasUsageAccess(context)) try {
+            val usm = context.getSystemService(
+                UsageStatsManager::class.java)
+            val end = System.currentTimeMillis()
+            val stats = usm?.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                end - 7L * 24 * 3600_000, end) ?: emptyList()
+            val maxTime = stats.maxOfOrNull {
+                it.totalTimeInForeground }?.coerceAtLeast(1L) ?: 1L
+            val computed = mutableMapOf<String, Double>()
+            for (st in stats) {
+                if (st.totalTimeInForeground <= 0) continue
+                var v = 60.0 * st.totalTimeInForeground / maxTime
+                val ageH = (end - st.lastTimeUsed) / 3600_000.0
+                if (ageH < 48) v += 18.0 * (1.0 - ageH / 48.0)
+                computed[st.packageName] = v
+            }
+            usageScores = computed
+            UsageCache.fillScores = computed
+            UsageCache.fillAt = System.currentTimeMillis()
+        } catch (e: Exception) { }
+    }
+    if (IntentStore.active(context)) {
+        return IntentStore.rankApps(context, apps,
+            excludedPackages = pinnedPkgs + context.packageName,
+            limit = maxFill, usageScores = usageScores)
+            .map { it.first }
+    }
+    // Engine off/paused/not yet consented: plain fallback,
+    // no time/surface/sequence inference.
     val scores = mutableMapOf<String, Double>()
     fun add(pkg: String, v: Double) {
         if (pkg == context.packageName || pkg in pinnedPkgs) return
         scores[pkg] = (scores[pkg] ?: 0.0) + v
     }
-    // Usage stats: foreground time + recency over the last week.
-    // v61 battery: 7-day query cached 15 min (ran every resume).
-    val cachedFill = UsageCache.fillScores?.takeIf {
-        System.currentTimeMillis() - UsageCache.fillAt < 15 * 60_000 }
-    if (cachedFill != null) {
-        for ((pkg, v) in cachedFill) add(pkg, v)
-    } else if (hasUsageAccess(context)) try {
-        val usm = context.getSystemService(UsageStatsManager::class.java)
-        val end = System.currentTimeMillis()
-        val stats = usm?.queryUsageStats(UsageStatsManager.INTERVAL_DAILY,
-            end - 7L * 24 * 3600_000, end) ?: emptyList()
-        val maxTime = stats.maxOfOrNull { it.totalTimeInForeground }?.coerceAtLeast(1L) ?: 1L
-        val usageScores = mutableMapOf<String, Double>()
-        for (st in stats) {
-            if (st.totalTimeInForeground <= 0) continue
-            var v = 60.0 * st.totalTimeInForeground / maxTime
-            val ageH = (end - st.lastTimeUsed) / 3600_000.0
-            if (ageH < 48) v += 18.0 * (1.0 - ageH / 48.0)
-            usageScores[st.packageName] = v
-            add(st.packageName, v)
-        }
-        UsageCache.fillScores = usageScores
-        UsageCache.fillAt = System.currentTimeMillis()
-    } catch (e: Exception) { }
-    // Launches from Boo(k) (works without usage access).
+    for ((pkg, v) in usageScores) add(pkg, v)
     val counts = RecentApps.counts(context, "launchCounts")
     val maxCount = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
     for ((pkg, c) in counts) add(pkg, 45.0 * c / maxCount)
-    // Same time of day (+-1h) habit boost.
-    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    val hours = RecentApps.counts(context, "launchHours")
-    for ((key, c) in hours) {
-        val at = key.lastIndexOf('@'); if (at <= 0) continue
-        val h = key.substring(at + 1).toIntOrNull() ?: continue
-        val dist = minOf(kotlin.math.abs(h - hour), 24 - kotlin.math.abs(h - hour))
-        if (dist <= 1) add(key.substring(0, at), 12.0 * c.coerceAtMost(6) / 6.0)
-    }
-    // Recency order as a tiebreak / cold-start filler.
-    RecentApps.localPackages.forEachIndexed { i, pkg -> add(pkg, (12 - i).coerceAtLeast(0) * 0.8) }
+    RecentApps.localPackages.forEachIndexed { i, pkg ->
+        add(pkg, (12 - i).coerceAtLeast(0) * 0.8) }
     val byPkg = apps.groupBy { it.packageName }
     return scores.entries.sortedByDescending { it.value }
         .mapNotNull { byPkg[it.key]?.firstOrNull() }
@@ -689,6 +703,8 @@ fun launchAppPopup(context: Context, app: AppEntry,
                    bounds: android.graphics.Rect? = null): Boolean {
     if (AppLockGate.shouldBlock(context, app)) {
         AppLockGate.pendingApp = app; return false }
+    RecentApps.record(context, app.packageName)
+    IntentStore.recordLaunch(context, app)
     val intent = context.packageManager
         .getLaunchIntentForPackage(app.packageName) ?: return false
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

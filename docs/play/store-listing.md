@@ -1,4 +1,4 @@
-# Store listing (v131)
+# Store listing (v132)
 
 - App name (30 chars max): `Boo(k) Launcher` (15)
 - Category: Personalization. Tags: launcher, home screen,
@@ -21,6 +21,10 @@ App Library on the right, with your clean home screen in
 between. Pages slide as a pair on the inner screen, exactly
 like turning the pages of a book.
 
+• Intent Engine — on-device suggestions that learn app order, time
+and which screen you use, separately for cover and inner screens,
+with reasons and Not now / Don't suggest controls. Nothing learned
+leaves your phone.
 • Live Capsule — notifications, media and calls live in a small
 capsule that expands when you tap it and retracts to an edge
 pancake over other apps. Inline reply, media controls and call

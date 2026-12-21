@@ -544,6 +544,10 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                         Text(tr("LEARNING"),
                             color = theme.onSheet.copy(alpha = .6f),
                             fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        SettingSwitch("Intent Engine",
+                            tr("Learns app order, time of day and which screen you use, separately for each screen, to rank the dock, For now and search. On-device only; pause, reset or turn it off in Settings."),
+                            prefs.intentEngineEnabled) {
+                            prefs.updateIntentEngineEnabled(it) }
                         Text(tr("Learn from outside the launcher ") +
                             tr("(on by default — turn any off here; on-device only, every learned interest labelled + removable in Settings \u2192 Discover interests):"),
                             color = theme.onSheet.copy(alpha = .75f),

@@ -1,0 +1,263 @@
+package com.walhsys.foldduo
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * v132 Intent Engine user controls and feedback.
+ * Stable Boo(k) chrome, contextual intelligence: the
+ * engine changes ranking/reasons, never the layout.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun IntentEngineSettings(prefs: Prefs) {
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    var snapshot by remember {
+        mutableStateOf<IntentStore.Snapshot?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+    val paused = prefs.intentPausedUntil >
+        System.currentTimeMillis()
+
+    LaunchedEffect(SuggestionRefresh.tick,
+        prefs.intentEngineEnabled, prefs.intentSensitivity,
+        prefs.hiddenApps) {
+        snapshot = withContext(Dispatchers.IO) {
+            val apps = refreshAppsIfStale(context)
+                .filter { appKey(it) !in prefs.hiddenApps }
+            IntentStore.snapshot(context, apps)
+        }
+    }
+
+    Text(tr("Boo(k) learns what you are likely to do next from app launches, time of day, app order and which screen you are using. Habits are learned separately for each screen, so cover-screen behaviour does not overwrite inner-screen behaviour."),
+        color = theme.onSheet.copy(alpha = .72f),
+        fontSize = 13.sp, lineHeight = 19.sp)
+    Text(tr("Everything stays on this phone. No account, no analytics upload and no cross-device sync yet. Search text, notification text, calendar titles and precise location are not stored by the Intent Engine."),
+        color = theme.onSheet.copy(alpha = .72f),
+        fontSize = 13.sp, lineHeight = 19.sp,
+        modifier = Modifier.padding(top = 8.dp))
+    Spacer(Modifier.height(8.dp))
+    SettingSwitch("Intent Engine",
+        "Context-aware dock, For now and search ranking.",
+        prefs.intentEngineEnabled) {
+        prefs.updateIntentEngineEnabled(it) }
+    if (prefs.intentEngineEnabled) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 6.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(tr(if (paused) "Learning paused"
+                        else "Learning active"),
+                    color = theme.onSheet, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold)
+                Text(tr(if (paused)
+                    "Suggestions use the plain fallback until learning resumes."
+                    else "Pause stops new learning and contextual ranking."),
+                    color = theme.onSheet.copy(alpha = .68f),
+                    fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            OutlinedButton(onClick = {
+                prefs.updateIntentPausedUntil(
+                    if (paused) 0L else System.currentTimeMillis() +
+                        7L * 24 * 3600_000L)
+            }, shape = RoundedCornerShape(50)) {
+                Text(tr(if (paused) "Resume" else "Pause for 7 days"),
+                    color = theme.onSheet)
+            }
+        }
+        SettingSwitch("Show suggestion reasons",
+            "Explain suggestions where there is room.",
+            prefs.intentShowReasons) {
+            prefs.updateIntentShowReasons(it) }
+        Text(tr("Suggestion strength"), color = theme.onSheet,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        FlowRow(horizontalArrangement =
+            androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalArrangement =
+            androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            listOf("gentle" to "Gentle",
+                "balanced" to "Balanced",
+                "strong" to "Strong").forEach { (id, label) ->
+                DuoChip(label, prefs.intentSensitivity == id) {
+                    prefs.updateIntentSensitivity(id) }
+            }
+        }
+        Text(tr("Gentle changes ranking less. Strong lets time, screen and app order matter more."),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 8.dp))
+    }
+
+    Spacer(Modifier.height(16.dp))
+    Text(tr("Learned patterns"), color = theme.onSheet,
+        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    val snap = snapshot
+    if (snap == null || !snap.hasProfile || snap.top.isEmpty()) {
+        Text(tr("Still learning. Suggestions improve as you open apps from Boo(k)."),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 6.dp))
+    } else {
+        Text(tr("Top suggestions for this screen and time:"),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        snap.top.take(6).forEach { (app, ranking) ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 5.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(app.label, color = theme.onSheet,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1)
+                    IntentStore.reasonText(ranking,
+                        snap.top.map { it.first })?.let { reason ->
+                        Text(reason,
+                            color = theme.onSheet.copy(alpha = .65f),
+                            fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                TextButton(onClick = {
+                    IntentStore.feedback(context,
+                        app.packageName, IntentFeedback.FORGET)
+                }) {
+                    Text(tr("Forget"), color = theme.onSheet,
+                        fontSize = 13.sp)
+                }
+            }
+        }
+    }
+    if (!snap?.suppressed.isNullOrEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        Text(tr("Not suggested"), color = theme.onSheet,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        snap!!.suppressed.forEach { app ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 5.dp)) {
+                Text(app.label, color = theme.onSheet,
+                    fontSize = 15.sp, modifier = Modifier.weight(1f),
+                    maxLines = 1)
+                TextButton(onClick = {
+                    IntentStore.feedback(context,
+                        app.packageName,
+                        IntentFeedback.ALLOW_AGAIN)
+                }) {
+                    Text(tr("Allow again"), color = theme.onSheet,
+                        fontSize = 13.sp)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    OutlinedButton(onClick = { confirmReset = true },
+        shape = RoundedCornerShape(50)) {
+        Text(tr("Reset Intent Engine"), color = theme.onSheet)
+    }
+    Text(tr("Reset clears only Intent Engine learning and feedback. Discover interests, layout and settings stay as they are."),
+        color = theme.onSheet.copy(alpha = .68f),
+        fontSize = 12.sp, lineHeight = 17.sp,
+        modifier = Modifier.padding(top = 8.dp))
+
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text(tr("Reset Intent Engine?")) },
+        text = { Text(tr("Boo(k) will forget learned app patterns and suggestion feedback on this phone. This cannot be undone.")) },
+        confirmButton = {
+            Button(onClick = {
+                confirmReset = false
+                IntentStore.reset(context)
+            }) { Text(tr("Reset")) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmReset = false }) {
+                Text(tr("Cancel")) }
+        })
+}
+
+@Composable
+fun IntentFeedbackDialog(app: AppEntry, apps: List<AppEntry>,
+                         onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    var ranking by remember(app.packageName) {
+        mutableStateOf<IntentRanking?>(null) }
+    var loaded by remember(app.packageName) {
+        mutableStateOf(false) }
+    LaunchedEffect(app.packageName, SuggestionRefresh.tick) {
+        ranking = withContext(Dispatchers.IO) {
+            IntentStore.rankingFor(context, app, apps) }
+        loaded = true
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(app.label) },
+        text = {
+            Column {
+                Text(tr("Why this?"),
+                    fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(if (!loaded) tr("Checking…")
+                    else IntentStore.reasonText(ranking, apps)
+                        ?: tr("This app is currently not suggested."),
+                    color = theme.onSheet.copy(alpha = .75f),
+                    lineHeight = 19.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(tr("Feedback is stored only on this phone and changes future ranking."),
+                    color = theme.onSheet.copy(alpha = .65f),
+                    fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        },
+        confirmButton = {
+            Column {
+                TextButton(onClick = {
+                    IntentStore.feedback(context, app.packageName,
+                        IntentFeedback.NOT_NOW)
+                    onDismiss()
+                }) { Text(tr("Not now")) }
+                TextButton(onClick = {
+                    IntentStore.feedback(context, app.packageName,
+                        IntentFeedback.DONT_SUGGEST)
+                    onDismiss()
+                }) { Text(tr("Don't suggest this")) }
+                TextButton(onClick = {
+                    IntentStore.feedback(context, app.packageName,
+                        IntentFeedback.ALLOW_AGAIN)
+                    onDismiss()
+                }) { Text(tr("Allow again")) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(tr("Close")) }
+        })
+}

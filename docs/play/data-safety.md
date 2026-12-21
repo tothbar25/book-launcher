@@ -1,4 +1,4 @@
-# Data safety form — exact answers (v131)
+# Data safety form — exact answers (v132)
 
 - Does your app collect or share any of the required user data
   types? **No data collected, no data shared** by the developer:
@@ -6,7 +6,7 @@
 - Data processed on-device only (not "collected" per Play's
   definition, as it never leaves the device): installed apps,
   app usage, notifications, contacts, files/media names,
-  calendar, coarse location, learned interests, layout/prefs.
+  calendar, coarse location, learned interests, Intent Engine aggregate weights/feedback, layout/prefs. No cross-device Intent Engine sync in v132.
 - User-initiated third-party requests (disclosed in the privacy
   policy; the developer receives none of it): Discover RSS
   feeds, Open-Meteo weather (coarse coordinates), the user's

@@ -28,7 +28,7 @@ degrades gracefully without it.
 |---|---|---|
 | QUERY_ALL_PACKAGES | Launcher core: list/categorise/launch apps, device search; v54 also discovers/reads user-chosen third-party icon packs (standard ADW/GO/Nova theme intents declared in `<queries>`) | App visibility declaration — eligible use case: launcher |
 | REQUEST_DELETE_PACKAGES | Long-press Uninstall (v93): ACTION_DELETE with system confirmation always shown | Sensitive-permission declaration — launcher app management; core launcher function, no silent deletion |
-| PACKAGE_USAGE_STATS | Recents, smart dock fill, Suggested ranking, usage learning | Usage-access declaration |
+| PACKAGE_USAGE_STATS | Recents, smart dock fill, For now ranking, usage learning | Usage-access declaration |
 | SYSTEM_ALERT_WINDOW | Live Capsule over other apps (user-enabled) | Overlay declaration — user-facing capsule |
 | Notification listener | Live Capsule + icon dots | Notification-listener declaration |
 | Accessibility service | Pull-down shade/QS + double-tap lock global actions only; `canRetrieveWindowContent=false` | Accessibility declaration + in-app prominent disclosure (wizard 'Gestures & recent apps' card, Settings privacy card, service description string) |
@@ -755,7 +755,7 @@ identical to v102 (verified before delivery).
 No new permission/endpoint/SDK/data. Library overlay
 wallpaper flag, handle gestures, continuous swipe,
 call-capsule pancake timing, Configure gating,
-Suggested drag, folder centre-drop are on-device
+For now drag, folder centre-drop are on-device
 behaviour only. Privacy policy unchanged.
 Direct-update gate: same package, versionCode 110 >
 v103 109, pinned keystore, cert identical to v103
@@ -764,7 +764,7 @@ v103 109, pinned keystore, cert identical to v103
 ## v105 (0.105.0, versionCode 111)
 No new permission/endpoint/SDK/data. Capsule bubbles,
 Library overlay backdrop/window geometry, back-key
-handling, swipe thresholds and Suggested label sizing
+handling, swipe thresholds and For now label sizing
 are on-device behaviour only. Privacy policy unchanged.
 Direct-update gate: same package, versionCode 111 >
 v104 110, pinned keystore, cert identical to v104
@@ -900,3 +900,22 @@ to v107 (verified before delivery).
   account-only (upload this AAB, enrol Play App
   Signing with this upload key, closed test,
   coffee merchant/products).
+
+## v132 Intent Engine
+
+- No new permission, endpoint, account, telemetry, SDK or
+  native library. Pure Kotlin deterministic core; Rust
+  extraction documented in `docs/INTENT_ENGINE.md`, not
+  shipped as native code in v132.
+- Learned profile: bounded decayed aggregate weights only;
+  no search/notification/calendar text or precise location.
+  Excluded from backup/device transfer and settings
+  export/import; crafted import keys dropped by denylist.
+- Usage-stats scores for ranking require wizard consent +
+  learnFromUsage toggle. Wizard, tutorial, Settings
+  Privacy & learning > Intent Engine, privacy policy
+  copies, data-safety/declarations/app-access/store
+  listing/release notes updated in same build.
+- Cross-device shared-brain sync does not exist in v132
+  and must not be claimed. Adding it later requires new
+  consent, privacy/data-safety/declaration review.

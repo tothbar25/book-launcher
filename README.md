@@ -20,7 +20,10 @@ slab-phone support throughout.
 - **App Library** — automatic categories with manual override and custom
   categories, hidden-apps vault, per-app lock, app shortcuts
 - **Widgets & folders** — drag-and-drop page edit, widget scaling,
-  squircle widget corners, Suggested apps widget
+  squircle widget corners, For now apps widget
+- **Intent Engine** — on-device, context-aware ranking for dock smart
+  fill, For now and search; cover/slab/inner habits learn separately,
+  with reasons, Not now / Don't suggest feedback, pause and reset
 - **Search** — predictive device search at the bottom everywhere, choice
   of web search provider, detected AI assistants list
 - **Customisation** — themes including Frosted Glass, Material You icons

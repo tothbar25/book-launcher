@@ -1,4 +1,4 @@
-# App access / reviewer instructions (v131)
+# App access / reviewer instructions (v132)
 
 No login, no account, no credentials needed. All functionality
 is available immediately; sensitive access is optional.
@@ -21,7 +21,7 @@ is available immediately; sensitive access is optional.
 5. Accessibility ("Boo(k) gestures"): only enables swipe-down
    shade/quick-settings and double-tap lock. It cannot read
    screen content. Declining it changes nothing else.
-6. Usage access: only improves dock recents/suggestions.
+6. Usage access: only improves dock recents/suggestions and Intent Engine ranking. Intent Engine controls: Settings → Privacy & learning → Intent Engine (pause/reset/reasons). Long-press a suggested app → Why this suggestion? for feedback.
 7. Coffee tip: Settings → About & access → Buy the dev a
    coffee. Charges through Google Play Billing once the
    products exist in Console; before that it states plainly

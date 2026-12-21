@@ -73,6 +73,11 @@ val BACKUP_EXCLUDED_KEYS = setOf(
     "outsideInterestInbox", "lastLearnScanMs",
     "lastUsageLearnMs", "mixNewsScore",
     "mixEntertainmentScore",
+    // v132 Intent Engine learned profile/feedback and
+    // transient pause state. Explicit engine choices
+    // (enabled/reasons/sensitivity) may travel; what it
+    // learned on this phone may not.
+    "intentProfileV132", "intentPausedUntil",
     // Device-measured geometry.
     "capsuleAnchorsPx", "capsuleFrames",
     "capsuleFrameTopDp", "capsuleFrameScreenWDp",
@@ -90,7 +95,7 @@ val BACKUP_EXCLUDED_KEYS = setOf(
 
 /** Prefixes excluded wholesale (widget ids, frames). */
 val BACKUP_EXCLUDED_PREFIXES = listOf(
-    "placedWidgets", "hiddenPin")
+    "placedWidgets", "hiddenPin", "intentProfile")
 
 fun backupKeyAllowed(key: String): Boolean =
     key.isNotEmpty() && key.length <= 80 &&

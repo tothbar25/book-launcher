@@ -618,6 +618,33 @@ class Prefs(context: Context) {
     fun updateLearnFromLocation(v: Boolean) {
         learnFromLocation = v
         sp.edit().putBoolean("learnFromLocation", v).apply() }
+    // v132 Intent Engine controls. The learned profile
+    // itself lives in IntentStore and never exports;
+    // these are only the user's explicit choices.
+    var intentEngineEnabled by mutableStateOf(
+        sp.getBoolean(IntentStore.ENABLED_KEY, true)); private set
+    fun updateIntentEngineEnabled(v: Boolean) {
+        intentEngineEnabled = v
+        sp.edit().putBoolean(IntentStore.ENABLED_KEY, v).apply()
+        SuggestionRefresh.tick++ }
+    var intentPausedUntil by mutableStateOf(
+        sp.getLong(IntentStore.PAUSED_UNTIL_KEY, 0L)); private set
+    fun updateIntentPausedUntil(v: Long) {
+        intentPausedUntil = v
+        sp.edit().putLong(IntentStore.PAUSED_UNTIL_KEY, v).apply()
+        SuggestionRefresh.tick++ }
+    var intentShowReasons by mutableStateOf(
+        sp.getBoolean(IntentStore.SHOW_REASONS_KEY, true)); private set
+    fun updateIntentShowReasons(v: Boolean) {
+        intentShowReasons = v
+        sp.edit().putBoolean(IntentStore.SHOW_REASONS_KEY, v).apply() }
+    var intentSensitivity by mutableStateOf(
+        sp.getString(IntentStore.SENSITIVITY_KEY, "balanced")
+            ?: "balanced"); private set
+    fun updateIntentSensitivity(v: String) {
+        intentSensitivity = v
+        sp.edit().putString(IntentStore.SENSITIVITY_KEY, v).apply()
+        SuggestionRefresh.tick++ }
     /** topic -> human source label ("BBC Sport app usage",
      *  "Notifications · Sky News", "Shared to Boo(k)"). */
     var outsideInterests by mutableStateOf<Map<String, String>>(
@@ -3523,7 +3550,7 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
                 // Long-press on a folder opens it (rename/dissolve inside).
                 LaunchedEffect(app.className) {
                     FolderUi.openId = app.className; menuApp = null }
-            } else AppMenu(app, prefs, currentUserPage, shownPinnedDock) { menuApp = null }
+            } else AppMenu(app, prefs, currentUserPage, shownPinnedDock, visibleApps) { menuApp = null }
         }
         FolderOverlay(prefs, visibleApps, currentUserPage,
             sideDock = sideDock, dockRight = dockPosition != "left",
@@ -8098,6 +8125,7 @@ fun UserPageContent(prefs: Prefs, apps: List<AppEntry>, pageIndex: Int,
  *  no polling. One icon per native cell; scale-up
  *  grows icons, count stays. Tap launches (edit mode
  *  overlay blocks taps, like every widget). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SuggestedWidgetContent(apps: List<AppEntry>,
                            nativeCols: Int, nativeRows: Int,
@@ -8107,7 +8135,13 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
     val theme = LocalDuoTheme.current
     var suggested by remember(apps) {
         mutableStateOf<List<AppEntry>>(emptyList()) }
-    LaunchedEffect(apps, SuggestionRefresh.tick) {
+    var topReason by remember(apps) {
+        mutableStateOf<String?>(null) }
+    var feedbackApp by remember {
+        mutableStateOf<AppEntry?>(null) }
+    val prefs = PrefsStore.get(context)
+    LaunchedEffect(apps, SuggestionRefresh.tick,
+        prefs.intentShowReasons) {
         suggested = withContext(Dispatchers.IO) {
             val ranked = smartDockFill(context, apps,
                 emptyList(), 24)
@@ -8117,6 +8151,12 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                     it.packageName == a.packageName } })
                 .take(24)
         }
+        topReason = if (!prefs.intentShowReasons ||
+            suggested.isEmpty()) null
+            else withContext(Dispatchers.IO) {
+                IntentStore.rankingFor(context,
+                    suggested.first(), apps)?.let {
+                    IntentStore.reasonText(it, apps) } }
     }
     val count = suggestedWidgetCount(nativeCols, nativeRows)
     val shown = suggested.take(count)
@@ -8152,6 +8192,9 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
         // drag (overlay-owned, no clickable here) is
         // untouched.
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            feedbackApp?.let { app ->
+                IntentFeedbackDialog(app, apps) {
+                    feedbackApp = null } }
             val fontScale = LocalDensity.current.fontScale
                 .coerceIn(0.5f, 3f)
             val innerW = if (maxWidth.value.isFinite())
@@ -8165,7 +8208,9 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
             val glyphDp = if (tight) 12f else 14f
             val headerH = if (showHeader) maxOf(glyphDp,
                 headerSp * 1.25f * fontScale) else 0f
-            val rowH = ((innerH - vPad * 2 - headerH) /
+            val reasonH = if (showHeader && nativeRows >= 3 &&
+                topReason != null) 16f else 0f
+            val rowH = ((innerH - vPad * 2 - headerH - reasonH) /
                 shownRows).coerceAtLeast(1f)
             val cellPadV = if (rowH < 48f) 1f else 2f
             val labelSp = if (!showHeader || rowH >= 40f)
@@ -8187,7 +8232,7 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                     DuoGlyph("sparkle", BookAiPurple,
                         glyphDp.dp)
                     Spacer(Modifier.width(5.dp))
-                    Text(tr("Suggested"),
+                    Text(tr("For now"),
                         color = theme.onSheet,
                         fontSize = headerSp.sp,
                         lineHeight = (headerSp * 1.25f).sp,
@@ -8195,10 +8240,18 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
+                if (showHeader && nativeRows >= 3 &&
+                    topReason != null) Text(topReason!!,
+                    color = theme.onSheet.copy(alpha = .62f),
+                    fontSize = 11.sp, lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        start = glyphDp.dp + 5.dp, bottom = 2.dp))
                 if (shown.isEmpty()) Box(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center) {
-                    Text(tr("Suggested"),
+                    Text(tr("For now"),
                         color = theme.onSheet.copy(alpha = .6f),
                         fontSize = headerSp.sp,
                         lineHeight = (headerSp * 1.25f).sp,
@@ -8235,10 +8288,15 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                                         // that should move the
                                         // widget like any other.
                                         .then(if (editMode) Modifier
-                                            else Modifier.clickable {
-                                                launchApp(context, app,
-                                                    sugHost, sugBounds)
-                                            })
+                                            else Modifier.combinedClickable(
+                                                onClick = {
+                                                    launchApp(context, app,
+                                                        sugHost, sugBounds)
+                                                },
+                                                onLongClick = {
+                                                    Haptics.pickup()
+                                                    feedbackApp = app
+                                                }))
                                         .padding(
                                             vertical = cellPadV.dp,
                                             horizontal = 2.dp)) {
@@ -8435,7 +8493,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 ?.loadLabel(context.packageManager)?.toString()
         } catch (e: Exception) { null }
             ?: if (isSuggestedWidget(placed.widgetId))
-                tr("Suggested") else "Widget"
+                tr("For now") else "Widget"
         moveDragging = true
         // v102 (Barney): dragging dismisses the edit
         // panel for every widget — built-in Suggested
@@ -9569,7 +9627,8 @@ fun WidgetPickerDialog(onPick: (AppWidgetProviderInfo) -> Unit,
                     // v101 (Barney): built-in Suggested
                     // apps widget, first in the picker.
                     if (q.isEmpty() ||
-                        tr("Suggested").lowercase().contains(q) ||
+                        tr("For now").lowercase().contains(q) ||
+                        "for now".contains(q) ||
                         "suggested".contains(q)) item(
                         key = "book-suggested") {
                         Row(verticalAlignment =
@@ -9590,7 +9649,7 @@ fun WidgetPickerDialog(onPick: (AppWidgetProviderInfo) -> Unit,
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(tr("Suggested"),
+                                Text(tr("For now"),
                                     color = theme.onSheet,
                                     fontSize = 16.sp,
                                     fontWeight =
@@ -10127,7 +10186,9 @@ fun SmallRoundButton(label: String, onClick: () -> Unit) {
 
 @Composable
 fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
-            dock: List<AppEntry> = emptyList(), onDismiss: () -> Unit) {
+            dock: List<AppEntry> = emptyList(),
+            apps: List<AppEntry> = emptyList(),
+            onDismiss: () -> Unit) {
     // v14 modern app menu (was a plain AlertDialog with outlined buttons
     // — "looks outdated", Barnabas): translucent card, icon header,
     // shortcut rows, grouped actions with glyphs.
@@ -10135,6 +10196,7 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
     val theme = LocalDuoTheme.current
     val pinnedHere = prefs.pinnedApps.firstOrNull { it.key == appKey(app) }
     var moveCategoryOpen by remember { mutableStateOf(false) }
+    var intentFeedbackOpen by remember { mutableStateOf(false) }
     val inDock = dock.any { appKey(it) == appKey(app) }
     // App shortcuts (only queryable as default launcher; empty otherwise).
     val shortcuts = remember(app.packageName) {
@@ -10314,6 +10376,10 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                 Box(Modifier.fillMaxWidth().height(1.dp)
                     .background(theme.onSheet.copy(alpha = .10f)))
                 Spacer(Modifier.height(8.dp))
+                MenuRow("ai", "Why this?",
+                    subtitle = "Not now, don't suggest, allow again") {
+                    intentFeedbackOpen = true
+                }
                 // v63: override the automatic Library category.
                 MenuRow("layout", "Move to category",
                     subtitle = if (appKey(app) in prefs.categoryOverrides)
@@ -10369,6 +10435,9 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
     }
     if (moveCategoryOpen) MoveToCategoryDialog(app, prefs) {
         moveCategoryOpen = false; onDismiss() }
+    if (intentFeedbackOpen) IntentFeedbackDialog(
+        app, apps.ifEmpty { listOf(app) }) {
+        intentFeedbackOpen = false; onDismiss() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -10577,7 +10646,7 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
                 }
                 Spacer(Modifier.width(6.dp))
             }
-            Text(if (custom != null) category else tr(category),
+            Text(if (custom != null) category else if (category == "Suggested") tr("For now") else tr(category),
                 color = custom?.let { customCategoryColourOrNull(it) }
                     ?: LocalDuoTheme.current.libraryLabelColor,
                 fontSize = 15.sp,
@@ -10924,8 +10993,8 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                         RecentApps.localPackages).distinct() }
         }
         val launchCounts = remember(apps, prefs.categorySort,
-            prefs.categoryOrderSort) {
-            RecentApps.counts(libCtx0, "launchCounts") }
+            prefs.categoryOrderSort, SuggestionRefresh.tick) {
+            IntentStore.searchBoosts(libCtx0, apps) }
         fun sortApps(list: List<AppEntry>): List<AppEntry> =
             when (prefs.categorySort) {
                 "recent" -> list.sortedWith(compareBy(
@@ -11187,6 +11256,32 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                     modifier = Modifier.padding(
                                         start = 16.dp, top = 4.dp,
                                         bottom = 8.dp))
+                            }
+                            if (cat == "Suggested" &&
+                                prefs.intentShowReasons &&
+                                suggested.isNotEmpty()) {
+                                var reason by remember(suggested,
+                                    SuggestionRefresh.tick) {
+                                    mutableStateOf<String?>(null) }
+                                LaunchedEffect(suggested,
+                                    SuggestionRefresh.tick) {
+                                    reason = withContext(Dispatchers.IO) {
+                                        IntentStore.rankingFor(
+                                            libContext,
+                                            suggested.first(), apps)
+                                            ?.let { IntentStore
+                                                .reasonText(it, apps) } }
+                                }
+                                reason?.let {
+                                    Text(it,
+                                        color = LocalDuoTheme.current
+                                            .libraryDimColor,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp, bottom = 6.dp))
+                                }
                             }
                             AppGrid(if (cat == "Suggested") suggested
                                     else grouped[cat] ?: emptyList(),
@@ -12296,9 +12391,11 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                             fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
                     } else {
                         var categoryFilter by remember { mutableStateOf<String?>(null) }
-                        val searchUsage = remember(apps) {
-                            RecentApps.counts(context, "launchCounts") }
-                        val ranked = remember(apps, q, categoryFilter) {
+                        val searchUsage = remember(apps,
+                            SuggestionRefresh.tick) {
+                            IntentStore.searchBoosts(context, apps) }
+                        val ranked = remember(apps, q, categoryFilter,
+                            searchUsage) {
                             searchApps(apps, query, categoryFilter,
                                 usage = searchUsage)
                         }
@@ -12336,7 +12433,7 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 // leaving a random 2nd row with 1 app.
                                 val suggestedCols = ((searchWidthDp.value - 60) / 92).toInt().coerceIn(4, 8)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(tr("Suggested"), color = theme.onSheet.copy(alpha = .75f),
+                                    Text(tr("For now"), color = theme.onSheet.copy(alpha = .75f),
                                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f))
                                     if (suggested.size > suggestedCols)
@@ -12348,6 +12445,34 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                                     theme.onSheet.copy(alpha = .8f), 16.dp)
                                             }
                                         }
+                                }
+                                if (PrefsStore.get(context)
+                                        .intentShowReasons &&
+                                    suggested.isNotEmpty()) {
+                                    var reason by remember(suggested,
+                                        SuggestionRefresh.tick) {
+                                        mutableStateOf<String?>(null) }
+                                    LaunchedEffect(suggested,
+                                        SuggestionRefresh.tick) {
+                                        reason = withContext(
+                                            Dispatchers.IO) {
+                                            IntentStore.rankingFor(
+                                                searchContext,
+                                                suggested.first(), apps)
+                                                ?.let { IntentStore
+                                                    .reasonText(it, apps) } }
+                                    }
+                                    reason?.let {
+                                        Text(it,
+                                            color = theme.onSheet
+                                                .copy(alpha = .58f),
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow =
+                                                TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .padding(bottom = 4.dp))
+                                    }
                                 }
                                 if (recentSearches.isNotEmpty()) {
                                     // v57 (Barney): Clear recents in
@@ -13855,6 +13980,10 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 shape = RoundedCornerShape(50)) { Text(tr("Try it now")) }
         }
 
+        if (section == "privacy" && sub == "intent")
+            SettingsCard("ai", "Intent Engine") {
+            IntentEngineSettings(prefs)
+        }
         if (section == "privacy" && sub == "learning")
             SettingsCard("news", "Learning & interests") {
             Button(onClick = onInterests, shape = RoundedCornerShape(50)) {

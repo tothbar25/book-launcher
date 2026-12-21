@@ -1,4 +1,4 @@
-# Play Console declarations — exact answers (v131)
+# Play Console declarations — exact answers (v132)
 
 App: Boo(k) Launcher, `com.walhsys.foldduo`. It is a home-screen
 launcher; every sensitive access below is optional, explained in
@@ -21,7 +21,7 @@ core launcher (home, dock, App Library) works with none granted.
   deleted silently. Core launcher app-management function.
 
 ## Usage access — PACKAGE_USAGE_STATS
-- Why: recent/suggested apps in the dock and Suggested widget,
+- Why: recent/suggested apps in the dock and For now widget, Intent Engine ranking,
   and optional on-device learning for Discover topics. Granted
   by the user in Special app access; without it recents fall
   back to apps launched from Boo(k). On-device only.

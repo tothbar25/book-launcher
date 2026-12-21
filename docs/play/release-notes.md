@@ -1,22 +1,21 @@
-# Release notes v131 (0.131.0)
+# Release notes v132 (0.132.0)
 
 ## en-GB / en-US
-• Proper Google Play signing: this bundle is signed
-with Boo(k)'s dedicated Play upload key (the previous
-bundle was rejected for debug signing).
-• No feature, permission or layout change; your
-settings and layout are preserved.
-• Note: the Play version cannot update a sideloaded
-copy without uninstalling first — export your
-settings in Boo(k) before switching.
+• New Intent Engine: dock, For now and search learn
+what you are likely to do next from app order, time
+and which screen you use — separately per screen.
+• Long-press a suggestion for Why this?,
+Not now, or Don't suggest this. Pause, reset and
+strength controls are in Privacy & learning.
+• On-device only: no account, analytics upload or
+cross-device sync. No new permission.
 
 ## hu-HU
-• Valódi Google Play aláírás: ez a csomag a Boo(k)
-külön Play feltöltőkulcsával van aláírva (az előző
-csomagot debug aláírás miatt elutasították).
-• Nincs funkció-, engedély- vagy elrendezésváltozás;
-beállításaid és elrendezésed megmaradnak.
-• Megjegyzés: a Play-változat nem tudja frissíteni az
-oldalról telepített példányt előzetes eltávolítás
-nélkül — váltás előtt exportáld a beállításaidat a
-Boo(k)-ban.
+• Új Szándékmotor: a dokk, a Javasolt felület és a
+keresés az alkalmazássorrendből, napszakból és
+használt képernyőből tanul, képernyőnként külön.
+• Hosszan nyomj egy javaslatot: Miért ez a javaslat?,
+Most nem, vagy Ne javasold ezt. Szünet, visszaállítás
+és erősség az Adatvédelem és tanulás alatt.
+• Csak eszközön: nincs fiók, elemzési feltöltés vagy
+eszközök közötti szinkron. Nincs új engedély.

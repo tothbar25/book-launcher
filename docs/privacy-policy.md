@@ -1,6 +1,6 @@
 # Boo(k) Launcher — Privacy Policy
 
-Last updated: 20 December 2026. Applies to Boo(k) Launcher
+Last updated: 21 December 2026. Applies to Boo(k) Launcher
 (`com.walhsys.foldduo`), including Boo(k) Search and Boo(k) Settings.
 
 Contact: tothbar25@gmail.com, or through the project's public issue
@@ -17,6 +17,21 @@ coarse location, usage habits and learned interests — is processed
 operate no servers that receive your personal data. There is no
 diagnostics log: Boo(k) keeps no record of window geometry,
 permission state or weather lookups.
+
+## Intent Engine
+
+Boo(k)'s Intent Engine ranks dock smart fill, Suggested apps and
+search results on your device. It stores only bounded, decayed
+aggregate weights derived from app launches, app order, time of day,
+weekday/weekend, recency and which screen/surface you are using.
+Habits for slab, cover and inner screens are kept separate. It does
+not store search text, notification text, calendar titles, precise
+location, page content or a raw event log. There is no account, no
+analytics upload and no cross-device sync in this version. You can
+pause it, turn it off, forget individual apps, allow suppressed apps
+again, or reset it in Settings → Privacy & learning → Intent Engine.
+Its profile is excluded from backup, device transfer and Boo(k)
+settings export/import.
 
 ## Data processed on your device
 

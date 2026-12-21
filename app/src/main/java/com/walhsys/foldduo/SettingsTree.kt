@@ -151,6 +151,9 @@ val settingsTree: List<SettingsTop> = listOf(
         "Learning toggles and your data",
         "privacy learning interests personalisation data permissions tracking",
         listOf(
+            SettingsLeaf("intent", "ai", "Intent Engine",
+                "Suggestions, reasons, controls",
+                "intent engine suggestions reasons habits context pause reset forget analytics"),
             SettingsLeaf("learning", "sparkle", "Learning & interests",
                 "What Boo(k) learns from",
                 "learning interests personalisation usage notifications search installed calendar location"),
@@ -218,6 +221,7 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
         "wallpaper" -> "appearance" to "wallpaper"
         "language" -> "appearance" to "language"
         "privacy" -> "privacy" to null
+        "intent" -> "privacy" to "intent"
         "locked" -> "privacy" to "locked"
         "coffee", "support" -> "about" to "support"
         "about" -> "about" to null

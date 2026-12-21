@@ -5,6 +5,41 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.132.0 (138)
+- Intent Engine foundation: pure deterministic core
+  (`IntentEngine.kt`) + Android adapter (`IntentStore.kt`)
+  + controls/feedback UI (`IntentUi.kt`). Decayed aggregate
+  profile; global preferences separate from slab/cover/
+  inner-portrait/inner-book/inner-full surface habits;
+  time bucket, weekday/weekend, previous-app transitions,
+  recency, category affinity, confidence and reason codes.
+- Integrated into dock smart fill, For now widget,
+  App Library For now and search ordering. Pinned dock
+  apps never move; hidden apps remain excluded; cold start
+  seeds once from existing aggregate launch counts/hours
+  only within consent. Usage-stats scores now require
+  consent + learnFromUsage toggle.
+- Feedback: long-press suggested app -> Why this
+  suggestion? -> Not now (this surface, 7 days),
+  Don't suggest this, Allow again. Settings > Privacy &
+  learning > Intent Engine: master switch, pause 7 days,
+  reasons toggle, Gentle/Balanced/Strong, learned patterns
+  with Forget, not-suggested list, separate reset.
+- Privacy: no new permission, endpoint, account, telemetry
+  or sync. Profile stores only bounded decayed weights;
+  no search/notification/calendar text or precise location.
+  Excluded from backup/device transfer and settings
+  export/import (crafted imports dropped, tested).
+- Architecture: core has no Android/UI/network types and
+  versioned serialisation so it can later be extracted to
+  a shared Rust crate for browser/WalhSys. Rust native code
+  deliberately not added in v132; decision and KMP
+  comparison in docs/INTENT_ENGINE.md.
+- Wizard disclosure, tutorial step, EN/HU changelog,
+  19-language strings, Play pack updated. Direct update
+  over v131, same sideload certificate; Play AAB via
+  bundlePlayRelease/upload key.
+
 ## 0.131.0 (137)
 - Proper Play signing: Play rejected the debug-signed
   AAB, so a dedicated upload keystore was created

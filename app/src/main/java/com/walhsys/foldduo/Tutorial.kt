@@ -51,6 +51,8 @@ private val tutorialSteps = listOf(
         "Boo(k) learns which apps you are likely to want from app order, time of day and which screen you are using. Cover and inner screens learn separately.\n\nOpen an app menu and choose Why this? to see the reason, say Not now, or stop suggesting it. Pause, reset and suggestion strength live in Settings, Privacy & learning, Intent Engine. Everything learned stays on this phone."),
     TutorialStep("Live Capsule", "island", "capsule", "Live Capsule",
         "Notifications pop up as a capsule. Tap to expand, tap the header to open, and use its buttons to reply or end a call. It shrinks to the screen edge after three seconds — tap the edge to bring it back."),
+    TutorialStep("Live Capsule", "ai", "capsuleIntent", "Capsule suggestions",
+        "When the capsule is expanded, one For now suggestion can appear under your notifications — an app Boo(k) thinks you will want next. Tap it to open the app, tap Why this? for the reason, or dismiss it with the cross. It never expands the capsule by itself, and you can turn it off in Settings, Privacy & learning, Intent Engine."),
     TutorialStep("Live Capsule", "island", "actions", "Capsule buttons",
         "Expanded capsule buttons act without opening the app:\n\n1. Reply opens a text field inside the capsule — type and Send.\n2. End call and Decline work straight from the capsule.\n3. Mark as read clears the capsule.\n4. The cross dismisses the capsule and the notification from the shade (ongoing calls and media stay)."),
     TutorialStep("Organising", "arrange", "edit", "Page edit",

@@ -646,6 +646,13 @@ class Prefs(context: Context) {
         intentSensitivity = v
         sp.edit().putString(IntentStore.SENSITIVITY_KEY, v).apply()
         SuggestionRefresh.tick++ }
+    // v145: smart card in the expanded capsule.
+    var intentCapsuleEnabled by mutableStateOf(
+        sp.getBoolean(IntentStore.CAPSULE_KEY, true)); private set
+    fun updateIntentCapsuleEnabled(v: Boolean) {
+        intentCapsuleEnabled = v
+        sp.edit().putBoolean(IntentStore.CAPSULE_KEY, v).apply()
+        SuggestionRefresh.tick++ }
     /** topic -> human source label ("BBC Sport app usage",
      *  "Notifications · Sky News", "Shared to Boo(k)"). */
     var outsideInterests by mutableStateOf<Map<String, String>>(
@@ -4002,7 +4009,11 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                 // Both layers stay composed through the
                 // transition, so the appearing animation
                 // cannot replay on top of the squash.
-                animateAppear = !pancaked)
+                animateAppear = capsuleAppearAnimated(
+                    homeSurface = true,
+                    pancaked = pancaked,
+                    overlayAppear = false,
+                    suppressAppear = false))
         }
         }
         // v135 undo pill below the bubble.
@@ -4016,14 +4027,15 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier, animateAppear: Boolean = true, visualExpanded: Boolean? = null, onMorphRunningChange: (Boolean) -> Unit = {},
-    // v144: non-null ONLY in the overlay — the
-    // single progress value (0 expanded, 1 mini,
-    // 2 pancake) from OverlayCapsuleMorph. Null
-    // on home: every home driver below is then
-    // exactly the proven v143 path. Fixed per
-    // call site, never flips for an instance.
-    overlayProgress: Float? = null,
-    onExpandedMeasuredHeightDp: ((Float) -> Unit)? = null) {
+    // v145: THE one capsule composable, hosted
+    // identically on home and in the overlay
+    // window (Barney: copy the launcher animation).
+    // homeSurface only arms the return-to-launcher
+    // summonScale below; every other driver —
+    // appear, morph transition, content — is the
+    // same code on both surfaces. Fixed per call
+    // site, never flips for an instance.
+    homeSurface: Boolean = true) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
     // pure rendering of it. Composing/disposing — app switch,
@@ -4044,12 +4056,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // an expand until an unsquash settles, so the
     // inner morph and the pancake squash never
     // run at the same time. Null = follow mode.
-    val expanded = if (overlayProgress != null)
-        capsuleOverlayContentAt(overlayProgress) ==
-            CapsuleOverlayContent.Expanded &&
-            events.isNotEmpty()
-        else (visualExpanded ?: modeExpanded) &&
-            events.isNotEmpty()
+    val expanded = (visualExpanded ?: modeExpanded) &&
+        events.isNotEmpty()
     val event = IslandState.selectedEvent()
     // v105: effective dock position for the expanded
     // bubbles' dock-rail clearance (geometry in
@@ -4072,17 +4080,14 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // edges so the pancake squash can sequence
     // after it and the overlay window can shrink
     // in the morph-end beat, not on a later timer.
-    // v144: home only — the overlay has no
-    // transition object at all, its one Animatable
-    // lives in OverlayCapsuleMorph.
-    val morphTransition = if (overlayProgress == null)
-        androidx.compose.animation.core
-            .updateTransition(expanded,
-                label = "capsuleMorph")
-        else null
-    LaunchedEffect(morphTransition?.isRunning) {
-        morphTransition?.let {
-            onMorphRunningChange(it.isRunning) } }
+    // v145: same transition object on home and
+    // overlay; its isRunning edges sequence the
+    // pancake squash and the overlay window shrink.
+    val morphTransition = androidx.compose.animation.core
+        .updateTransition(expanded,
+            label = "capsuleMorph")
+    LaunchedEffect(morphTransition.isRunning) {
+        onMorphRunningChange(morphTransition.isRunning) }
     // v38 (Barney): returning to the launcher brings the
     // capsule OUT with an animation (it was squashed to its
     // edge pancake over the other app) — spring from the
@@ -4100,7 +4105,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         // simply stays full — no visible change. Critically
         // damped: the underdamped spring read as vibration.
         // v45: never stack this on the Library squash.
-        if (overlayProgress == null && returning &&
+        if (homeSurface && returning &&
             IslandState.pancakeReturnPending.value &&
             !IslandState.libraryForeground.value &&
             IslandState.events.value.isNotEmpty()) {
@@ -4142,14 +4147,10 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             delay(1000); mediaTick++ }
     }
 
-    // v144: the two content branches, shared by
-    // both surfaces. Home renders them through
-    // the proven AnimatedContent morph below;
-    // the overlay renders exactly one of them
-    // under its single progress driver
-    // (OverlayCapsuleMorph) — no AnimatedContent,
-    // SizeTransform, crossfade, AnimatedVisibility
-    // or summonScale exists in the overlay path.
+    // v145: the two content branches, rendered
+    // through the proven AnimatedContent morph
+    // below on BOTH surfaces — home and overlay
+    // run this exact code.
     val capsuleContent:
         @Composable (Boolean) -> Unit =
         { isExpanded ->
@@ -4350,29 +4351,23 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                     ev, islandLeft,
                                     mediaTick, liveGroup = true) }
                             content },
-                        onMeasuredHeightDp =
-                            onExpandedMeasuredHeightDp,
                         normalContent = normalEvent?.let { ev ->
                             val content:
                                 @Composable () -> Unit = {
                                 CapsuleBubbleCard(normalGroup,
                                     ev, islandLeft,
                                     mediaTick, liveGroup = false) }
-                            content })
+                            content },
+                        // v145: Intent smart card under
+                        // the notification bubbles, inside
+                        // the same scrollable column —
+                        // notifications stay primary, the
+                        // card never expands the capsule
+                        // by itself and never squashes.
+                        footerContent = {
+                            CapsuleIntentCard(prefs, events) })
                 }
         }
-    if (overlayProgress != null) {
-        // v144 overlay: container size/radius/
-        // alpha/squash are the wrapper's, driven
-        // by the one progress; content swaps once
-        // at the axis midpoint. modifier carries
-        // the natural endpoint size from the
-        // wrapper, anchored at the settled edge.
-        if (event != null) Box(modifier,
-            contentAlignment = if (islandLeft)
-                Alignment.TopStart else Alignment.TopEnd) {
-            capsuleContent(expanded) }
-    } else {
     // v35 (Barney): bubble APPEARING animation — scales up
     // from the dock-side top corner in whichever state the
     // user chose (minimised pop-up or auto-extended).
@@ -4422,7 +4417,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // shrink key off the real morph, and a
             // refresh/raise recomposition with an
             // unchanged target replays nothing.
-            morphTransition!!.AnimatedContent(
+            morphTransition.AnimatedContent(
                 // v101 (Barney video): closing flew in a
                 // top curve. AnimatedContent defaults to
                 // centre alignment, so the shrinking card
@@ -4483,7 +4478,6 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 }
             }
         }
-    }
 }
 
 /** v105: one expanded bubble's card row — its

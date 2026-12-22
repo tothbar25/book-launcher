@@ -128,7 +128,7 @@ object PrefsGuard {
     private val booleans = setOf(
         "appearanceExplicitV16","bookDivider","bookDividerV23","bookMode",
         "capsuleAutoExpand","discoverPageV3","dockOnRight","dockRecents","dockSmartFill",
-        "entertainmentRedditOn","entertainmentYoutubeOn","gesturePromptShown","intentEngineEnabled","intentShowReasons",
+        "entertainmentRedditOn","entertainmentYoutubeOn","gesturePromptShown","intentEngineEnabled","intentShowReasons","intentCapsuleEnabled",
         "hapticFeedback","hiddenBiometric","islandOn","islandOverlay","islandOverlayV35",
         "learnFromCalendar","learnFromInstalled","learnFromLocation",
         "learnFromNotifications","learnFromSearch","learnFromUsage",

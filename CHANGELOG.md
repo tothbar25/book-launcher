@@ -5,6 +5,89 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.145.0 (151)
+- Capsule: Barney explicit instruction — "Just
+  copy from the launcher's capsule animation
+  those are good." The v144 one-progress overlay
+  axis (OverlayCapsuleMorph, capsuleOverlay*
+  geometry, overlayProgress branch in SideIsland
+  with home drivers switched off, half-unit
+  appear offset) is DELETED. Overlay now hosts
+  the identical home stack: CapsulePancakeTransition
+  (one squash Animatable 300ms, both layers)
+  wrapping SideIsland (AnimatedVisibility appear
+  280ms, summonScale armed only on home return
+  via homeSurface, morphTransition
+  updateTransition + AnimatedContent clipped
+  SizeTransform 260ms, swap end/start, no
+  crossfade), same IslandState, same widthIn cap,
+  capsuleAppearAnimated shared arming. Window
+  fixed during morph, one shrink on driver
+  completion (morph falling edge / squash
+  onSettled), squash re-arms hold from real
+  start, 760ms safety only. Refresh/raise/
+  calibration/rotation replay nothing (same
+  composition, suppressAppear on raise, surface
+  tick recomposes side/anchor only).
+- Rotation with taskbar out (Barney video
+  22 Dec 21:00): portrait bottom dock -> landscape
+  side dock/search/handle misplaced + ghost rail
+  -> portrait bottom dock overlaying list then
+  retracting to handle. Root cause: full shown
+  window explicit portrait px never rebuilt
+  (only composition dockPos flipped), rail key
+  dockPos/band without surface bounds, trigger
+  resized in place via updateViewLayout
+  (frame-animated ghost), Library activity
+  recreated on rotation (slide replay, stale
+  exclusion), auto-hide expiring mid-rotation.
+  Fix: geometry keys incl. surface bounds for
+  full/rail/trigger windows; key change rebuilds
+  fresh (old alpha-0 first, exactly one copy,
+  slide settled at rest, trigger centred on
+  dock); slide-out settles cleanly on rotation,
+  submenu closes, auto-hide restarts; Library
+  configChanges + onConfigurationChanged
+  re-applies window exclusion, slide/scroll
+  preserved; capsule surface tick.
+- Expanded height (Barney screenshot 22 Dec:
+  YT Music card compressed, Muse card thin
+  strip): v144 container imposed estimated/
+  measured endpoint height on the two-bubble
+  column, coercing bubble two. Home stack has
+  no such constraint (full-screen overlay
+  window, width cap only); shared
+  CapsuleExpandedBubbles now also scrolls
+  internally when both bubbles exceed max
+  height (enabled only on overflow, swipe-cycle
+  untouched when it fits) — full-height cards,
+  home and overlay identical.
+- Intent Engine in capsule: one For now/
+  Continue smart card under notification bubbles
+  in expanded capsule (shared SideIsland, home +
+  overlay identical, inside scrollable column).
+  Existing IntentStore ranking/feedback/settings
+  reused; evidence threshold (reason != NEW,
+  evidence >= 2, confidence >= .25), Finance/
+  Health/locked/hidden/in-capsule excluded,
+  notifications primary, no auto-expand, no
+  minimised indicator/clutter, inline Why this?/
+  Not now/Don't suggest (overlay-safe, no
+  dialog), tap opens via launchApp. New
+  intentCapsuleEnabled toggle (Settings Intent
+  Engine, Backup LANGUAGE_LEARNING; profile
+  still excluded export/backup), tutorial step,
+  new strings x19. Dock/Library/search surfaces
+  unchanged (already Intent-ranked).
+- Preserved: no dock while search, built-in
+  status bar, capsule swipe only pancakes, no
+  split screen, direct install-over, v142 exact
+  home geometry, v140 edge slide, Dávid slab
+  height, defaults/visuals/Intent unchanged, no
+  new permission/endpoint/telemetry.
+
+- Parked as the next named brick (not in v145, to avoid destabilising the capsule/rotation fixes): natural-language intent search — describe what you are looking for across apps/actions/settings/categories/For now/web provider, with synonyms/use-case phrases, typo tolerance, explained matches and on-device learning from the chosen result, no raw-query telemetry; browser search parity to be cross-checked when that brick is built.
+
 ## 0.144.0 (150)
 - Capsule overlay CLEAN REWORK, fourth failure
   (Barney video 22 Dec): extended cards retract,

@@ -19,6 +19,7 @@ object IntentStore {
     const val PAUSED_UNTIL_KEY = "intentPausedUntil"
     const val SHOW_REASONS_KEY = "intentShowReasons"
     const val SENSITIVITY_KEY = "intentSensitivity"
+    const val CAPSULE_KEY = "intentCapsuleEnabled"
 
     private val lock = Any()
     private var cached: IntentProfile? = null

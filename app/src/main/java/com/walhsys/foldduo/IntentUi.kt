@@ -1,5 +1,7 @@
 package com.walhsys.foldduo
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -92,6 +94,10 @@ fun IntentEngineSettings(prefs: Prefs) {
                     color = theme.onSheet)
             }
         }
+        SettingSwitch("For now in the capsule",
+            "Show one smart suggestion under expanded notifications. Notifications stay first; it never expands the capsule by itself.",
+            prefs.intentCapsuleEnabled) {
+            prefs.updateIntentCapsuleEnabled(it) }
         SettingSwitch("Show suggestion reasons",
             "Explain suggestions where there is room.",
             prefs.intentShowReasons) {
@@ -260,4 +266,166 @@ fun IntentFeedbackDialog(app: AppEntry, apps: List<AppEntry>,
             TextButton(onClick = onDismiss) {
                 Text(tr("Close")) }
         })
+}
+
+/** v145: capsule smart-card eligibility. Sensitive
+ *  categories, locked/hidden apps and apps already
+ *  in the capsule as notifications never appear;
+ *  a suggestion needs real evidence, not the
+ *  still-learning fallback. Pure, tested. */
+fun capsuleIntentEligible(category: String,
+                          locked: Boolean,
+                          hidden: Boolean,
+                          inCapsule: Boolean): Boolean =
+    !locked && !hidden && !inCapsule &&
+        category != "Finance" && category != "Health"
+fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
+    ranking.reason != IntentReason.NEW &&
+        ranking.evidence >= 2.0 &&
+        ranking.confidence >= 0.25
+
+/** v145 (Barney): Intent Engine in the expanded
+ *  capsule — one For now / Continue smart card
+ *  under the notification bubbles, identical home
+ *  and overlay (same SideIsland). Notifications
+ *  stay primary; the card never auto-expands the
+ *  capsule, adds no minimised clutter, and only
+ *  appears with real evidence while the engine is
+ *  on, unpaused and the capsule toggle is on.
+ *  Tap opens the app; Why this? expands inline
+ *  (no dialog — this also runs in the overlay
+ *  window) with the existing Not now / Don't
+ *  suggest feedback, stored only on-device by
+ *  IntentStore. No new permission or telemetry. */
+@Composable
+fun CapsuleIntentCard(prefs: Prefs,
+                      events: List<IslandEvent>) {
+    if (!prefs.intentEngineEnabled ||
+            !prefs.intentCapsuleEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis()) return
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    val capsulePkgs = events.map { it.pkg }.toSet()
+    var pick by remember {
+        mutableStateOf<Pair<AppEntry, IntentRanking>?>(null) }
+    var pickApps by remember {
+        mutableStateOf<List<AppEntry>>(emptyList()) }
+    var dismissedPkg by remember {
+        mutableStateOf<String?>(null) }
+    var whyOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(SuggestionRefresh.tick, capsulePkgs,
+            prefs.intentSensitivity, prefs.hiddenApps) {
+        val loaded = withContext(Dispatchers.IO) {
+            if (!IntentStore.active(context)) null
+            else {
+                val apps = refreshAppsIfStale(context)
+                    .filter { app ->
+                        capsuleIntentEligible(
+                            app.category,
+                            AppLockGate.isLocked(context, app),
+                            appKey(app) in prefs.hiddenApps,
+                            app.packageName in capsulePkgs) &&
+                            app.packageName !=
+                                context.packageName }
+                val ranked = IntentStore.rankApps(
+                    context, apps,
+                    excludedPackages = capsulePkgs +
+                        context.packageName, limit = 8)
+                ranked.firstOrNull {
+                    capsuleIntentRelevant(it.second) }
+                    ?.let { it to apps }
+            }
+        }
+        pick = loaded?.first
+        pickApps = loaded?.second ?: emptyList()
+    }
+    val (app, ranking) = pick ?: return
+    if (app.packageName == dismissedPkg) return
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = theme.islandBg,
+        shadowElevation = 10.dp,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 2.dp)) {
+        Column(Modifier.padding(
+                horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)
+                    .clickable {
+                        IslandState.minimise()
+                        launchApp(context, app) }) {
+                    Row(verticalAlignment =
+                            Alignment.CenterVertically) {
+                        AppIcon(app, showLabel = false,
+                            onLongPress = {},
+                            iconSize = 40f,
+                            dragManaged = true,
+                            suggested = true,
+                            a11yEnabled = false)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(tr("For now") + " · " +
+                                    tr("Continue"),
+                                color = theme.onIsland
+                                    .copy(alpha = .65f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold)
+                            Text(app.label,
+                                color = theme.onIsland,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1)
+                            if (prefs.intentShowReasons)
+                                IntentStore.reasonText(
+                                    ranking, pickApps)
+                                    ?.let { reason ->
+                                    Text(reason,
+                                        color = theme.onIsland
+                                            .copy(alpha = .65f),
+                                        fontSize = 12.sp,
+                                        maxLines = 1) }
+                        }
+                    }
+                }
+                TextButton(onClick = {
+                    whyOpen = !whyOpen }) {
+                    Text(tr("Why this?"),
+                        color = theme.onIsland,
+                        fontSize = 12.sp) }
+                TextButton(onClick = {
+                    dismissedPkg = app.packageName
+                    IntentStore.feedback(context,
+                        app.packageName,
+                        IntentFeedback.NOT_NOW) }) {
+                    Text("✕", color = theme.onIsland,
+                        fontSize = 14.sp) }
+            }
+            if (whyOpen) {
+                Text(IntentStore.reasonText(ranking, pickApps)
+                        ?: tr("This app is currently not suggested."),
+                    color = theme.onIsland.copy(alpha = .75f),
+                    fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+                Row {
+                    TextButton(onClick = {
+                        dismissedPkg = app.packageName
+                        IntentStore.feedback(context,
+                            app.packageName,
+                            IntentFeedback.NOT_NOW) }) {
+                        Text(tr("Not now"),
+                            color = theme.onIsland,
+                            fontSize = 12.sp) }
+                    TextButton(onClick = {
+                        dismissedPkg = app.packageName
+                        IntentStore.feedback(context,
+                            app.packageName,
+                            IntentFeedback.DONT_SUGGEST) }) {
+                        Text(tr("Don't suggest this"),
+                            color = theme.onIsland,
+                            fontSize = 12.sp) }
+                }
+            }
+        }
+    }
 }

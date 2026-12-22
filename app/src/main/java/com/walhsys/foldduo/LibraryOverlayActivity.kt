@@ -271,6 +271,62 @@ fun libraryRetractSideInsetsDp(dockPosition: String,
  *  and its search pill. Launching an app finishes
  *  this overlay (see launchApp). */
 class LibraryOverlayActivity : ComponentActivity() {
+    // v145: bumped on fold/rotate (configChanges in
+    // the manifest, so this activity is NOT recreated
+    // — the slide Animatable and scroll state survive
+    // and nothing replays). Read in composition so
+    // dock side / insets recompute for the new
+    // orientation; window geometry re-applied below.
+    private var configTick by mutableStateOf(0)
+    override fun onConfigurationChanged(
+            newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        configTick++
+        applyLibraryWindowGeometry()
+    }
+    /** v145: Library window size/gravity for the
+     *  CURRENT effective dock position and surface —
+     *  same maths as onCreate originally, re-applied
+     *  on rotation and when the taskbar publishes a
+     *  new bottom band, so the sheet always excludes
+     *  exactly the rail/band the taskbar occupies in
+     *  this orientation (no ghost rail, no overlap). */
+    private fun applyLibraryWindowGeometry() {
+        val prefs = PrefsStore.get(this)
+        val dockPos0 = effectiveDockPosition(
+            this, prefs.dockPosition)
+        try {
+            val bounds = windowManager
+                .maximumWindowMetrics.bounds
+            val density0 = resources.displayMetrics.density
+            val (winW, winH) =
+                libraryOverlayWindowSizePx(
+                    dockPos0, bounds.width(),
+                    bounds.height(),
+                    (SIDE_RAIL_WIDTH_DP * density0)
+                        .toInt(),
+                    (LibraryOverlayState.bottomBandDp *
+                        density0).toInt())
+            window.addFlags(fullDisplayOverlayFlags(0))
+            window.attributes = window.attributes.apply {
+                width = winW
+                height = winH
+                x = 0; y = 0
+                flags = fullDisplayOverlayFlags(flags)
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                gravity = when (dockPos0) {
+                    "right" -> android.view.Gravity.LEFT or
+                        android.view.Gravity.TOP
+                    "left" -> android.view.Gravity.RIGHT or
+                        android.view.Gravity.TOP
+                    else -> android.view.Gravity.TOP or
+                        android.view.Gravity.START }
+            }
+        } catch (e: Exception) { }
+    }
     // v103: how the bar is left when this overlay
     // goes away without an explicit leave() — app
     // launch finishes us directly, so hide the bar.
@@ -335,62 +391,7 @@ class LibraryOverlayActivity : ComponentActivity() {
         // taskbar window beneath shows through and
         // stays touchable in the rail; the Library
         // sheet slides in beside it.
-        val dockPos0 = effectiveDockPosition(
-            this, prefs.dockPosition)
-        try {
-            // v113 (Barney: taskbar background goes
-            // under the navigation bar but the
-            // Library's doesn't): currentWindowMetrics
-            // bounds exclude the nav bar, so the sheet
-            // stopped above it with a black strip
-            // below, while the taskbar overlay
-            // (fitInsetsTypes=0) extends under it.
-            // Size from MAXIMUM bounds (full display);
-            // content keeps navigationBarsPadding,
-            // only the sheet background extends.
-            val bounds = windowManager
-                .maximumWindowMetrics.bounds
-            val density0 = resources.displayMetrics.density
-            val (winW, winH) =
-                libraryOverlayWindowSizePx(
-                    dockPos0, bounds.width(),
-                    bounds.height(),
-                    (SIDE_RAIL_WIDTH_DP * density0)
-                        .toInt(),
-                    (LibraryOverlayState.bottomBandDp *
-                        density0).toInt())
-            // v114 (Barney 0/2 v113: sheet still
-            // not under nav): sizing from maximum
-            // bounds alone was clamped by the
-            // activity window's inset fitting.
-            // Full-display combination, same as
-            // capsule/taskbar overlays:
-            // LAYOUT_IN_SCREEN|LAYOUT_NO_LIMITS,
-            // fitInsetsTypes=0, cutout always,
-            // gravity TOP, explicit max height.
-            window.addFlags(fullDisplayOverlayFlags(0))
-            window.attributes = window.attributes.apply {
-                width = winW
-                height = winH
-                x = 0; y = 0
-                flags = fullDisplayOverlayFlags(flags)
-                fitInsetsTypes = 0
-                layoutInDisplayCutoutMode =
-                    android.view.WindowManager.LayoutParams
-                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                // v105: physical LEFT/RIGHT, not
-                // START/END — dock side is physical
-                // and RTL must not mirror the rail
-                // exclusion onto the wrong edge.
-                gravity = when (dockPos0) {
-                    "right" -> android.view.Gravity.LEFT or
-                        android.view.Gravity.TOP
-                    "left" -> android.view.Gravity.RIGHT or
-                        android.view.Gravity.TOP
-                    else -> android.view.Gravity.TOP or
-                        android.view.Gravity.START }
-            }
-        } catch (e: Exception) { }
+        applyLibraryWindowGeometry()
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val dynamicScheme = resolveMaterialYouScheme(
@@ -446,6 +447,14 @@ class LibraryOverlayActivity : ComponentActivity() {
                         prefs.hiddenApps) {
                         apps.filter {
                             appKey(it) in prefs.hiddenApps } }
+                    // v145: read so rotation recomposes
+                    // dock side/insets; band republishing
+                    // (taskbar rebuild) re-applies the
+                    // window exclusion in the same beat.
+                    val tick = configTick
+                    LaunchedEffect(tick,
+                            LibraryOverlayState.bottomBandDp) {
+                        applyLibraryWindowGeometry() }
                     val dockPos = effectiveDockPosition(
                         this@LibraryOverlayActivity,
                         prefs.dockPosition)

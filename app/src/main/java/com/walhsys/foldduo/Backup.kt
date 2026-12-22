@@ -271,6 +271,8 @@ val BACKUP_EXPORT_KEYS: Map<String, BackupSection> =
         BackupSection.LANGUAGE_LEARNING,
     "intentShowReasons" to
         BackupSection.LANGUAGE_LEARNING,
+    "intentCapsuleEnabled" to
+        BackupSection.LANGUAGE_LEARNING,
     "languageChoiceV58" to
         BackupSection.LANGUAGE_LEARNING,
     "learnFromCalendar" to

@@ -186,6 +186,49 @@ fun taskbarSlideInitial(shown: Boolean,
     if (shown || libraryOpen || railWindow) 0f
     else 1f
 
+/** v145 (Barney video 22 Dec: rotate with the
+ *  taskbar out — landscape dock/search/handle
+ *  misplaced with a ghost rail, rotate back and
+ *  the bottom dock overlays the list then
+ *  retracts leaving the handle): ROOT CAUSE was
+ *  stale explicit window geometry. The full shown
+ *  window is built at explicit maximum-bounds
+ *  pixels (portrait W x H, gravity TOP|LEFT) and
+ *  was NEVER rebuilt on rotation — only the
+ *  composition's dockPos flipped, inside a
+ *  portrait-sized window in landscape (and a
+ *  landscape-height window back in portrait, dock
+ *  floating over the list). The rail key was
+ *  dockPos/band only, so a same-side rotation kept
+ *  a stale full-height/width rail. The trigger
+ *  window was resized in place via
+ *  updateViewLayout, which Android frame-animates
+ *  as a slide/squash ghost. Fix: every taskbar
+ *  window carries a geometry key including the
+ *  surface bounds; a key change rebuilds that
+ *  window fresh at the new geometry (old hidden
+ *  first, exactly one copy, slide settled at rest
+ *  when shown) instead of resizing or keeping
+ *  stale pixels. Pure keys, unit-tested. */
+fun taskbarShownGeometryKey(railOnly: Boolean,
+                            dockPos: String,
+                            fullWPx: Int, fullHPx: Int,
+                            bandDp: Int): String =
+    "shown/$railOnly/$dockPos/${fullWPx}x$fullHPx/$bandDp"
+fun taskbarTriggerGeometryKey(handleEdge: String,
+                              handleSize: String,
+                              surfaceWPx: Int,
+                              surfaceHPx: Int): String =
+    "trigger/$handleEdge/$handleSize/" +
+        "${surfaceWPx}x$surfaceHPx"
+/** Slide state on a rotation rebuild: shown or
+ *  Library alongside settles at rest (0, no
+ *  re-slide, no ghost); a slide-out in flight is
+ *  completed by the caller, never rebuilt. Pure. */
+fun taskbarSlideInitialOnRebuild(shown: Boolean,
+                                 libraryOpen: Boolean): Float =
+    if (shown || libraryOpen) 0f else 1f
+
 /** v105: trigger strip touchable only when it can
  *  summon. While the bar alone is shown it stays
  *  touchable (alpha 0) so the summon swipe can
@@ -513,6 +556,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private var fullRoot: ComposeView? = null
     private var railRoot: ComposeView? = null
     private var railGeometryKey: String? = null
+    // v145: geometry keys for full + trigger
+    // windows (see taskbarShownGeometryKey).
+    private var fullGeometryKey: String? = null
+    private var triggerGeometryKey: String? = null
     private val shownRoot: ComposeView?
         get() = if (shownRailOnly) railRoot ?: fullRoot
             else fullRoot ?: railRoot
@@ -677,7 +724,23 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // v95: fold/rotate can move the actual dock
         // (inner portrait bottom <-> side); the
         // trigger window and shown bar follow live.
+        // v145: rotation while out rebuilds every
+        // window at the new geometry in this same
+        // beat (layoutWindow geometry keys) — no
+        // stale portrait window in landscape, no
+        // ghost rail, one dock copy. A slide-out in
+        // flight settles cleanly (window removed,
+        // handle correct for the new orientation);
+        // an open submenu's icon bounds are stale,
+        // so it closes. Auto-hide restarts so the
+        // bar cannot retract mid-rotation.
         refreshSurface()
+        menuApp = null; dragHint = null
+        if (windowShown && !shown) {
+            handler.removeCallbacks(removeShownWindow)
+            removeShownWindow.run() }
+        layoutWindow()
+        if (shown && !libraryOpen) restartAutoHide()
         handler.post { layoutWindow() }
     }
 
@@ -1134,6 +1197,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                 catch (e: Exception) { } } }
         fullRoot = null; railRoot = null
         railGeometryKey = null
+        fullGeometryKey = null
     }
 
     /** v106: bottom frame pad the composition
@@ -1189,21 +1253,42 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val exclusionDp = libraryBottomExclusionDp(bandDp)
         if (LibraryOverlayState.bottomBandDp != exclusionDp)
             LibraryOverlayState.bottomBandDp = exclusionDp
+        // v145: geometry key includes surface
+        // bounds — rotation/fold while shown (or
+        // Library alongside) rebuilds the shown
+        // window fresh at the new geometry, old
+        // hidden first so exactly one dock copy is
+        // ever visible, slide settled at rest.
+        val maxBounds = try {
+            wm.maximumWindowMetrics.bounds
+        } catch (e: Exception) { null }
+        val key = taskbarShownGeometryKey(railOnly,
+            dockPos, maxBounds?.width() ?: 0,
+            maxBounds?.height() ?: 0, bandDp)
         if (railOnly) {
-            val key = "$dockPos/$bandDp"
             if (railRoot == null ||
                     railGeometryKey != key) {
                 val old = railRoot
+                old?.alpha = 0f
                 railRoot = null
-                buildRailWindow(dockPos, bandDp)
+                buildRailWindow(dockPos, bandDp, key)
                 old?.let { try { wm.removeView(it) }
                     catch (e: Exception) { } }
             }
             fullRoot?.let { try { wm.removeView(it) }
                 catch (e: Exception) { } }
-            fullRoot = null
+            fullRoot = null; fullGeometryKey = null
         } else {
-            if (fullRoot == null) buildShownWindow()
+            if (fullRoot == null ||
+                    fullGeometryKey != key) {
+                val old = fullRoot
+                old?.alpha = 0f
+                fullRoot = null
+                fullGeometryKey = key
+                buildShownWindow()
+                old?.let { try { wm.removeView(it) }
+                    catch (e: Exception) { } }
+            }
             railRoot?.let { try { wm.removeView(it) }
                 catch (e: Exception) { } }
             railRoot = null; railGeometryKey = null
@@ -1259,9 +1344,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val prefs = PrefsStore.get(this)
         val dockPos = effectiveDockPos(prefs)
         layoutShownWindow(dockPos)
-        val view = triggerRoot ?: return
-        val params = view.layoutParams as? WindowManager.LayoutParams
-            ?: return
+        if (triggerRoot == null) return
         // v135: handle edge may differ from the dock
         // (conflict helper); shown bar follows dockPos.
         val handleEdge = taskbarHandleEdge(
@@ -1269,6 +1352,37 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val handleGeom = taskbarHandleGeometry(
             handleEdge, prefs.taskbarHandleSize)
         val side = handleEdge != "bottom"
+        // v145: trigger geometry key (edge/size/
+        // surface bounds). Rotation, fold or a
+        // handle setting change rebuilds the trigger
+        // window fresh — old hidden first, exactly
+        // one handle, centred on the dock for the
+        // new orientation — instead of resizing it
+        // in place (frame-animated ghost slide) or
+        // leaving it on the old edge. Params below
+        // are applied to the fresh window in this
+        // same synchronous layout, before any frame.
+        val triggerBounds = try {
+            wm.maximumWindowMetrics.bounds
+        } catch (e: Exception) { null }
+        val triggerKey = taskbarTriggerGeometryKey(
+            handleEdge, prefs.taskbarHandleSize,
+            triggerBounds?.width() ?: 0,
+            triggerBounds?.height() ?: 0)
+        if (triggerGeometryKey != null &&
+                triggerGeometryKey != triggerKey) {
+            val old = triggerRoot
+            old?.alpha = 0f
+            triggerRoot = null
+            buildWindow(false, railWindow = false,
+                layoutAfter = false)
+            old?.let { try { wm.removeView(it) }
+                catch (e: Exception) { } }
+        }
+        triggerGeometryKey = triggerKey
+        val view = triggerRoot ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams
+            ?: return
         val onLauncher = IslandState.launcherForeground.value ||
             !allowedOnThisScreen()
         // v75: never on the launcher beside the dock.
@@ -1621,8 +1735,9 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     /** v106: rail/band window at exact geometry
      *  (see taskbarBottomBandDp). */
     private fun buildRailWindow(dockPos: String,
-                                bandDp: Int) {
-        railGeometryKey = "$dockPos/$bandDp"
+                                bandDp: Int,
+                                key: String? = null) {
+        railGeometryKey = key ?: "$dockPos/$bandDp"
         buildWindow(true, railWindow = true,
             railDockPos = dockPos, railBandDp = bandDp)
     }
@@ -1630,11 +1745,14 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private fun buildWindow(shownWindow: Boolean,
                             railWindow: Boolean,
                             railDockPos: String = "bottom",
-                            railBandDp: Int = 118) {
+                            railBandDp: Int = 118,
+                            layoutAfter: Boolean = true) {
         val prefs = PrefsStore.get(this)
         // v140: capture slide start NOW, before
         // updateShown flips shown (see slideAnim).
         val slideInitialAtBuild = if (shownWindow)
+            // v145: rotation rebuild while shown
+            // settles at rest — same reading.
             taskbarSlideInitial(shown, libraryOpen,
                 railWindow) else 0f
         // v105: shown window root consumes Back
@@ -3293,6 +3411,19 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // so the dock never squashes or slides
         // when the Library opens beside it.
         params.windowAnimations = 0
+        // v145: record the geometry this window was
+        // built at, so layoutWindow's key check does
+        // not immediately rebuild a fresh summon
+        // (which would settle the slide at rest and
+        // kill the v140 edge slide-in).
+        if (shownWindow && !railWindow)
+            fullGeometryKey = taskbarShownGeometryKey(
+                railOnly = false,
+                dockPos = effectiveDockPos(prefs),
+                fullWPx = maxBounds?.width() ?: 0,
+                fullHPx = maxBounds?.height() ?: 0,
+                bandDp = taskbarBottomBandDp(
+                    bottomFramePadDp(prefs)))
         when {
             railWindow -> railRoot = view
             shownWindow -> fullRoot = view
@@ -3313,7 +3444,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         // Library/search activities are already
         // below overlay windows.
         if (added) IslandOverlayService.raiseNow(this)
-        if (!shownWindow) layoutWindow()
+        if (!shownWindow && layoutAfter) layoutWindow()
     }
 
     companion object {

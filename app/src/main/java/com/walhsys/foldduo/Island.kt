@@ -21,6 +21,8 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -1923,186 +1925,40 @@ fun capsuleMorphContentSwapDelayMs(
     if (initialExpanded && !targetExpanded)
         morphMs else 0
 
-/** v144 CLEAN REWORK (Barney video 22 Dec, fourth
- *  failure of the same overlay symptom — patching
- *  stops): v143 still ran TWO animations back to
- *  back over other apps. The expanded<->minimised
- *  morph was SideIsland's AnimatedContent +
- *  SizeTransform (260ms, delayed 1ms fade swap at
- *  morph end) and minimised<->pancake was a
- *  SEPARATE Animatable in CapsulePancakeTransition
- *  (300ms), sequenced after the morph by
- *  morphRunning/onSquashStart — and when the
- *  pop-up deadline had already expired during the
- *  expanded phase, the minimised pill landed and
- *  immediately animated again into the pancake:
- *  cards retract, then pill animates separately.
- *  Stacked on top: AnimatedVisibility appear
- *  fade/scale, summonScale, the container width
- *  flip on morphRunning's falling edge, the
- *  window shrink, calibration and raise retries.
- *
- *  The overlay capsule is now ONE animation: a
- *  single progress Animatable on one axis —
- *  0 expanded, 1 minimised, 2 pancake — drives
- *  container width/height, corner radius, content
- *  alpha, the content swap thresholds (exactly
- *  one content composed at any progress, never
- *  co-drawn), pancake squash scaleX and centre
- *  translation. Every path (auto, tap-outside,
- *  swipe, summon, interrupt, reverse) only
- *  changes the target of that one Animatable,
- *  retargeted from its current value; expanded
- *  -> pancake passes through minimised geometry
- *  in the same tween with no dwell and no second
- *  play. The overlay window stays fixed during
- *  the morph and shrinks exactly once, when the
- *  progress completes. No AnimatedContent,
- *  SizeTransform, crossfade or nested
- *  animate*AsState exists in the overlay morph.
- *  Home keeps its proven path unchanged
- *  (CapsulePancakeTransition + SideIsland morph);
- *  SideIsland is parameterised so the overlay
- *  renders the same content branches under this
- *  driver with its own drivers switched off.
- *  Pure, unit-tested. */
-const val CAPSULE_PROGRESS_EXPANDED = 0f
-const val CAPSULE_PROGRESS_MINI = 1f
-const val CAPSULE_PROGRESS_PANCAKE = 2f
-/** One tween, 300ms per axis unit: expanded->mini
- *  300ms, mini->pancake 300ms, expanded->pancake
- *  600ms in the same single animation. */
-const val CAPSULE_OVERLAY_MS_PER_UNIT = 300
-
-enum class CapsuleOverlayContent {
-    Expanded, Minimised, Pancake }
-
-/** The one target the single Animatable aims at.
- *  Pancaked wins over expanded (a swipe-out flips
- *  mode minimised in the same beat; ringing calls
- *  never pancake — IslandState decides, this only
- *  maps the decided state). Pure. */
-fun capsuleOverlayProgressTarget(pancaked: Boolean,
-                                 expanded: Boolean): Float =
-    when {
-        pancaked -> CAPSULE_PROGRESS_PANCAKE
-        expanded -> CAPSULE_PROGRESS_EXPANDED
-        else -> CAPSULE_PROGRESS_MINI }
-
-/** Exactly one content at any progress; swaps at
- *  the axis midpoints, inside the same tween.
- *  Pure. */
-fun capsuleOverlayContentAt(progress: Float):
-        CapsuleOverlayContent = when {
-    progress < 0.5f -> CapsuleOverlayContent.Expanded
-    progress < 1.5f -> CapsuleOverlayContent.Minimised
-    else -> CapsuleOverlayContent.Pancake }
-
-/** Duration of the one tween from the current
- *  progress to the target — an interrupt/reverse
- *  is proportionally shorter, never a restart.
- *  Pure. */
-fun capsuleOverlayMorphDurationMs(from: Float,
-                                  to: Float): Int =
-    (kotlin.math.abs(to - from) *
-        CAPSULE_OVERLAY_MS_PER_UNIT).toInt()
-        .coerceAtLeast(1)
-
-/** Settled endpoint sizes (dp) the container
- *  interpolates between. Expanded width is the
- *  shared container cap; expanded height is the
- *  measured card column (estimated until first
- *  measured, frozen during a morph so the
- *  endpoint can never jump mid-tween). */
-data class CapsuleOverlayEndpoints(
-    val expandedWidthDp: Float,
-    val expandedHeightDp: Float,
-    val miniWidthDp: Float,
-    val miniHeightDp: Float = 44f,
-    val pancakeWidthDp: Float = 36f,
-    val pancakeHeightDp: Float = PANCAKE_TAP_HEIGHT_DP)
-
-data class CapsuleOverlayGeometry(
-    val widthDp: Float,
-    val heightDp: Float,
-    val cornerRadiusDp: Float,
-    val contentAlpha: Float,
-    val scaleX: Float,
-    val translationYDp: Float)
-
-private fun capsuleLerp(a: Float, b: Float,
-                        t: Float): Float =
-    a + (b - a) * t.coerceIn(0f, 1f)
-
-/** THE geometry of the overlay morph: every
- *  visual property is a pure function of the one
- *  progress value. Width/height/radius piecewise
- *  between the three settled endpoints; alpha
- *  dips only at the two swap thresholds (1 at
- *  every settled state, never a co-drawn
- *  crossfade); squash scaleX and centre
- *  translation apply on the minimised<->pancake
- *  segment only, edge-anchored, landing exactly
- *  on the settled handle (centre offset
- *  PANCAKE_CENTRE_OFFSET_DP, scale 1). Pure. */
-fun capsuleOverlayGeometryAt(
-        progress: Float,
-        ends: CapsuleOverlayEndpoints):
-        CapsuleOverlayGeometry {
-    val p = progress.coerceIn(
-        CAPSULE_PROGRESS_EXPANDED,
-        CAPSULE_PROGRESS_PANCAKE)
-    val seg = if (p < 1f) p else p - 1f
-    val width = if (p < 1f) capsuleLerp(
-            ends.expandedWidthDp, ends.miniWidthDp, seg)
-        else capsuleLerp(
-            ends.miniWidthDp, ends.pancakeWidthDp, seg)
-    val height = if (p < 1f) capsuleLerp(
-            ends.expandedHeightDp, ends.miniHeightDp, seg)
-        else capsuleLerp(
-            ends.miniHeightDp, ends.pancakeHeightDp, seg)
-    // Expanded bubble radius 24, mini pill half its
-    // 44dp height, pancake handle 8.
-    val radius = if (p < 1f) capsuleLerp(24f, 22f, seg)
-        else capsuleLerp(22f, 8f, seg)
-    // Alpha: 1 at settled states, dipping to 0.6
-    // exactly at each content-swap threshold so
-    // the single swap reads as part of the morph.
-    val distToSwap = minOf(
-        kotlin.math.abs(p - 0.5f),
-        kotlin.math.abs(p - 1.5f))
-    val alpha = 0.6f + 0.4f *
-        (distToSwap / 0.5f).coerceIn(0f, 1f)
-    // Squash: minimised content compresses towards
-    // the edge to 0.6 at the swap, the handle
-    // unsquashes 0.6 -> 1 into its settled shape.
-    // Never a blob, never vanishing: combined with
-    // the alpha floor the capsule is visible at
-    // every progress, both directions.
-    val scaleX = when {
-        p < 1f -> 1f
-        p < 1.5f -> capsuleLerp(1f, 0.6f, (p - 1f) * 2f)
-        else -> capsuleLerp(0.6f, 1f, (p - 1.5f) * 2f) }
-    // Centre stays on the minimised bubble centre:
-    // translation grows to the settled pancake
-    // offset across the whole second segment.
-    val translationY = if (p <= 1f) 0f
-        else PANCAKE_CENTRE_OFFSET_DP * seg
-    return CapsuleOverlayGeometry(
-        width, height, radius, alpha, scaleX,
-        translationY)
-}
-
-/** Estimated expanded column height before it has
- *  been measured on this surface: one card row
- *  per non-empty bubble group plus the gap. Only
- *  the first expand's endpoint; measured height
- *  replaces it once settled. Pure. */
-fun capsuleExpandedHeightEstimateDp(
-        bubbleGroups: Int): Float =
-    if (bubbleGroups <= 0) 124f
-    else bubbleGroups * 124f +
-        (bubbleGroups - 1) * CAPSULE_BUBBLE_GAP_DP
+/** v145 (Barney, explicit: "Just copy from the
+ *  launcher's capsule animation those are good"):
+ *  the v144 one-progress overlay axis is REMOVED.
+ *  It was an overlay-only invention diverging from
+ *  home — its own container width/height/radius/
+ *  alpha/squash geometry, content swaps at axis
+ *  midpoints and a half-unit appear offset — and
+ *  retracts still double-played over other apps.
+ *  The overlay now hosts the IDENTICAL home stack,
+ *  same composables, same drivers, same state:
+ *  CapsulePancakeTransition (one squash Animatable,
+ *  300ms tween, both layers, edge-anchored) wrapping
+ *  SideIsland (AnimatedVisibility appear fade/scale,
+ *  summonScale Animatable armed only on home return,
+ *  morphTransition updateTransition + AnimatedContent
+ *  clipped SizeTransform 260ms, swap at morph end on
+ *  retract / start on expand, no crossfade). There
+ *  is no overlayProgress branch and no second
+ *  implementation to drift. The only overlay-only
+ *  piece left is window management (fixed window
+ *  during the morph, one shrink after it settles),
+ *  which never animates content. Pure helpers for
+ *  that sequencing are below / in IslandOverlay. */
+/** Appear driver arming, shared reading: home
+ *  animates appear unless pancaked; overlay only
+ *  for a genuine new pop-up (never crossing from
+ *  the launcher, never on raise/refresh/rotation,
+ *  never into the pancake). Pure. */
+fun capsuleAppearAnimated(homeSurface: Boolean,
+                          pancaked: Boolean,
+                          overlayAppear: Boolean,
+                          suppressAppear: Boolean): Boolean =
+    if (homeSurface) !pancaked
+    else overlayAppear && !suppressAppear && !pancaked
 
 /** v105 expanded bubbles shell: live bubble on top,
  *  normal bubble below, visually separate rounded
@@ -2130,31 +1986,41 @@ fun CapsuleExpandedBubbles(
         normalModifier: Modifier = Modifier,
         liveContent: (@Composable () -> Unit)? = null,
         normalContent: (@Composable () -> Unit)? = null,
-        // v144: overlay single-driver endpoint —
-        // measured column height (dp). Home passes
-        // nothing and is unchanged.
-        onMeasuredHeightDp: ((Float) -> Unit)? = null) {
+        // v145: optional footer (Intent smart card)
+        // inside the same scrollable column, after
+        // the notification bubbles.
+        footerContent: (@Composable () -> Unit)? = null) {
     val theme = LocalDuoTheme.current
-    val densityForMeasure =
-        androidx.compose.ui.platform
-            .LocalDensity.current.density
     val geo = capsuleExpandedGeometry(
         dockPosition, screenWidthDp)
+    // v145 (Barney screenshot 22 Dec: expanded
+    // overlay capsule squashed vertically, YouTube
+    // Music card compressed, Muse card clipped to
+    // a thin strip): the v144 overlay container
+    // imposed its estimated/measured endpoint
+    // height on this column, coercing the second
+    // bubble. The home stack (now shared verbatim
+    // with the overlay) imposes no such height —
+    // and this shared column now also scrolls
+    // internally when both bubbles together exceed
+    // the max height, so every card always renders
+    // at full natural height on BOTH surfaces,
+    // never squashed or clipped. Scroll enables
+    // only when content actually overflows, so
+    // the vertical swipe-to-cycle gesture is
+    // untouched whenever everything fits.
+    val expandedScroll = rememberScrollState()
     Column(
         verticalArrangement = Arrangement.spacedBy(
             CAPSULE_BUBBLE_GAP_DP.dp),
         horizontalAlignment = if (islandLeft)
             Alignment.Start else Alignment.End,
         modifier = Modifier.fillMaxWidth()
-            .then(if (onMeasuredHeightDp == null)
-                Modifier else Modifier.onSizeChanged {
-                    val d = densityForMeasure
-                    if (d > 0f && it.height > 0)
-                        onMeasuredHeightDp(
-                            it.height / d) })
             .heightIn(max =
             capsuleExpandedMaxHeightDp(dockPosition,
-                screenHeightDp, topDp).dp)) {
+                screenHeightDp, topDp).dp)
+            .verticalScroll(expandedScroll,
+                enabled = expandedScroll.maxValue > 0)) {
         listOf(liveContent to liveModifier,
             normalContent to normalModifier)
             .forEach { (content, bubbleModifier) ->
@@ -2181,6 +2047,15 @@ fun CapsuleExpandedBubbles(
                         content() }
                 }
             }
+        if (footerContent != null) Box(
+            Modifier.padding(
+                start = if (islandLeft)
+                    geo.dockSideMarginDp.dp else 0.dp,
+                end = if (!islandLeft)
+                    geo.dockSideMarginDp.dp else 0.dp)
+                .widthIn(min = geo.minWidthDp.dp,
+                    max = geo.maxWidthDp.dp)) {
+            footerContent() }
     }
 }
 

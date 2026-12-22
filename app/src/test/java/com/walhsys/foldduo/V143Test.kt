@@ -106,7 +106,7 @@ class V143Test {
     }
 
     @Test fun versionAndChangelog() {
-        assertEquals(150, CURRENT_VERSION_CODE)
+        assertTrue(CURRENT_VERSION_CODE >= 150)
         assertTrue(changelogEntries.any {
             it.code == 149 &&
                 it.version == "0.143.0" })

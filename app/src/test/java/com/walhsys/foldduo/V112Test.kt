@@ -39,22 +39,21 @@ class V112Test {
   assertEquals(-200, capsuleCalibratedYPx(0, -9999))
  }
  @Test fun sharedAnchorTargets() {
-  val anchor = 46; val lift = 33 // 12dp at ~2.75
-  assertEquals(0, capsuleWindowTargetTopPx(true, 1, anchor, lift))
-  assertEquals(anchor, capsuleWindowTargetTopPx(false, 1, anchor, lift))
-  assertEquals(anchor - lift,
-   capsuleWindowTargetTopPx(false, 2, anchor, lift))
-  // Pancake centre (target + 36dp window half)
-  // matches minimised bubble centre (anchor +
-  // 22dp) within the settled 2dp.
-  val density = 2.75f
-  val pancakeCentreDp =
-   capsuleWindowTargetTopPx(false, 2, anchor, lift) / density + 36f
-  val miniCentreDp = anchor / density + 22f
-  assertTrue(kotlin.math.abs(pancakeCentreDp - miniCentreDp) <= 2.1f)
+  // v141: minimised and pancake share the anchor
+  // top exactly (no 12dp lift jump); the sliver
+  // centre is centred inside the container
+  // (PANCAKE_CENTRE_OFFSET_DP), home and overlay.
+  val anchor = 46
+  assertEquals(0, capsuleWindowTargetTopPx(true, 1, anchor))
+  assertEquals(anchor, capsuleWindowTargetTopPx(false, 1, anchor))
+  assertEquals(anchor,
+   capsuleWindowTargetTopPx(false, 2, anchor))
+  // Sliver centre = anchor + 36 + offset = bubble
+  // centre anchor + 22, exact.
+  assertEquals(22f, 36f + PANCAKE_CENTRE_OFFSET_DP)
   // Never negative target (capsule never clipped
   // above the screen by the target itself).
-  assertEquals(0, capsuleWindowTargetTopPx(false, 2, 10, 33))
+  assertEquals(0, capsuleWindowTargetTopPx(false, 2, -10))
  }
  // Bug 1: window ownership — superseded v116:
  // capsule raised fresh above taskbar windows,
@@ -67,11 +66,12 @@ class V112Test {
  }
  @Test fun sideTriggerClearsPancakeZone() {
   // Outer landscape ~412dp tall, anchor ~17dp:
-  // zone bottom 77, centred top 158 already clear.
+  // zone bottom 89 (v141 anchor+72), centred top
+  // 158 already clear.
   assertEquals(158, taskbarSideTriggerTopDp(412, 96, capsuleZoneBottomDp(17)))
-  // Anchor 108 (status + max offset): zone 168,
-  // centred 158 would overlap; shift to 176.
-  assertEquals(176, taskbarSideTriggerTopDp(412, 96, capsuleZoneBottomDp(108)))
+  // Anchor 108 (status + max offset): zone 180,
+  // centred 158 would overlap; shift to 188.
+  assertEquals(188, taskbarSideTriggerTopDp(412, 96, capsuleZoneBottomDp(108)))
   // Tall inner portrait: exact centred position.
   assertEquals((800 - 96) / 2,
    taskbarSideTriggerTopDp(800, 96, capsuleZoneBottomDp(108)))
@@ -79,9 +79,9 @@ class V112Test {
   // the zone allows it.
   val top = taskbarSideTriggerTopDp(412, 96, capsuleZoneBottomDp(108))
   assertTrue(top + 96 <= 412 - 8)
-  // Zone maths: anchor clamped 16..140, +60.
-  assertEquals(76, capsuleZoneBottomDp(0))
-  assertEquals(200, capsuleZoneBottomDp(999))
+  // Zone maths: anchor clamped 16..140, +72.
+  assertEquals(88, capsuleZoneBottomDp(0))
+  assertEquals(212, capsuleZoneBottomDp(999))
  }
  // Bug 3: bottom Library black band.
  @Test fun libraryBackdropCoversGapStrip() {

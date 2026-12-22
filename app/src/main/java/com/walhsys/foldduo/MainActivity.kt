@@ -3881,10 +3881,11 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // v69: minimised container wide enough for the
     // bubble it centres (2 icons + call timer was
     // clipped to "0" by the 92dp rail).
-    val orderedMini = listOfNotNull(events.firstOrNull {
-            it.key == IslandState.selectedKey.value }) +
-        events.filter { it.key !=
-            IslandState.selectedKey.value }
+    // v141: one canonical order (Island.kt).
+    val orderedMini = capsuleCanonicalOrder(events,
+        IslandState.selectedKey.value,
+        IslandState.lastLiveKey.value,
+        IslandState.lastNormalKey.value)
     val miniAppCounts = miniCapsuleApps(
         orderedMini.map { it.pkg })
     val shownMini = miniAppCounts.take(2).map { (pkg, _) ->
@@ -4210,11 +4211,16 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     // v77: one icon per app in the
                     // minimised bubble (no duplicate
                     // Clock icons); count badge instead.
-                    val ordered = listOfNotNull(
-                        events.firstOrNull { it.key ==
-                            IslandState.selectedKey.value }) +
-                        events.filter { it.key !=
-                            IslandState.selectedKey.value }
+                    // v141: one canonical order —
+                    // live displayed, normal
+                    // displayed, then the rest;
+                    // identical slots expanded,
+                    // minimised and pancake.
+                    val ordered = capsuleCanonicalOrder(
+                        events,
+                        IslandState.selectedKey.value,
+                        IslandState.lastLiveKey.value,
+                        IslandState.lastNormalKey.value)
                     val appCounts = miniCapsuleApps(
                         ordered.map { it.pkg })
                     val shown = appCounts.take(2).map { (pkg, _) ->

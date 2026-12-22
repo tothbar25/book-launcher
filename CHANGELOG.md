@@ -5,6 +5,56 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.141.0 (147)
+- Capsule retract audit (Barney video 22 Dec
+  16:56, extended Samsung Capture + Muse):
+  icons swapped order extended->minimised, pill
+  jumped, minimised->pancake compressed to a
+  tiny grey blob and vanished with no handle.
+  Root causes, all paths (auto 3s, tap-outside,
+  swipe-out, interrupt/reverse):
+  1. Minimised order was selected-event-first
+     (three duplicate copies) while expanded is
+     live-top/normal-below — selecting the normal
+     card flipped the icons mid-morph and could
+     change the shown set/bubble width. One
+     canonical order now (capsuleCanonicalOrder:
+     live displayed, normal displayed, rest in
+     group order) feeds bubble, launcher
+     container and overlay window; selection
+     changes only a slot's card, never slot order.
+  2. v140 squared pancake alphas + scaleX to
+     0.28 dipped visibility below the settled
+     handle (incoming 0.075 effective at mid-
+     morph) — blob, then apparent vanish. Curves
+     now overlap with no dip (handle full by
+     p=0.55, capsule opaque to 0.45, gone by
+     0.9, squash stops at half width); settled
+     handle geometry/alpha unchanged.
+  3. Pancake window lifted 12dp the instant the
+     phase flipped (pill jumped up) while home
+     had no lift (sliver rested 14dp low). Sliver
+     centre now sits on the bubble centre inside
+     the container, window top = anchor for
+     minimised and pancake alike, home=overlay.
+     Capsule zone bottom follows the window
+     (anchor+72) so the taskbar trigger clears it.
+  4. Direct expanded->pancake (swipe-out, auto
+     live retract) was excluded from the v140
+     window hold, collapsing full-screen->36dp
+     frame one; hold now covers every shrink
+     path, growth/interrupt stays immediate.
+     Container width interpolates with the same
+     progress from expanded or minimised geometry;
+     expand mid-unsquash retargets the progress
+     instead of snapping it.
+- Swipe still only pancakes, ringing stays full,
+  ongoing-call/home-never-auto-pancakes, Undo
+  pill, capsule-above-taskbar, taskbar slide and
+  exact dock height unchanged. No new
+  permission/endpoint/telemetry, no visual/
+  default/gesture/Intent change.
+
 ## 0.140.0 (146)
 - Taskbar dock slides out from its edge instead
   of popping up (Barney video 22 Dec, over Muse).

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 146
+const val CURRENT_VERSION_CODE = 147
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.141.0", 147,
+        "Capsule retracts without swapping or vanishing",
+        "• The Live Capsule retract is fixed end to end. The minimised icons now keep exactly the order of the extended cards — live activity first, then normal notifications — instead of swapping places as the capsule shrinks, and the pill no longer jumps sideways.\n• Minimising to the edge handle is one smooth morph anchored to the edge: it lands on a visible, tappable handle at the same height as the minimised capsule, instead of compressing into a small grey blob and disappearing. This covers every way it retracts — automatically after a few seconds, tapping outside, swiping it out, and interrupting or reversing the morph halfway.\n• Swiping still only minimises to the edge, never dismisses; a ringing call still stays full, and the capsule still never auto-minimises on the home screen.\n• Installs straight over v140. No new permission, endpoint or data sharing, and no visual, default, gesture or Intent Engine change.",
+        "A kapszula helycsere és eltűnés nélkül húzódik vissza",
+        "• Az Élő Kapszula visszahúzódása végre rendben van. A minimális ikonok mostantól pontosan a kinyitott kártyák sorrendjét tartják — először az élő tevékenység, aztán a normál értesítések —, ahelyett hogy zsugorodás közben helyet cserélnének, és a kapszula sem ugrik többé oldalra.\n• A szélső fogantyúba minimálisba tétel egy sima, a széléhez rögzített átalakulás: látható, koppintható fogantyún érkezik, ugyanabban a magasságban, mint a minimális kapszula, ahelyett hogy kis szürke foltba nyomódna és eltűnne. Ez minden visszahúzódási módra érvényes — automatikusan néhány másodperc után, kívülre koppintva, kihúzva, és az átalakulást félúton megszakítva vagy visszafordítva is.\n• A kihúzás továbbra is csak a szélére minimálisba tesz, sosem vet el; a csörgő hívás továbbra is teljes marad, és a kapszula a kezdőképernyőn továbbra sem minimálisba magától.\n• Egyenesen a v140 fölé települ. Nincs új engedély, végpont vagy adatmegosztás, és nincs látvány-, alapértelmezés-, gesztus- vagy Szándékmotor-változás."),
     ChangelogEntry("0.140.0", 146,
         "Taskbar slides in, capsule morphs smoothly",
         "\u2022 The taskbar dock now slides out from its edge \u2014 left, right or bottom \u2014 instead of popping up fully formed over other apps, and slides back the same way. It lands on exactly the same pixels as before; only the arrival changes. Interrupting it mid-slide reverses cleanly from where it is.\n\u2022 The Live Capsule morph is polished both ways: extended to minimised, minimised to the edge handle, and back. The capsule window now holds its size until the morph finishes instead of shrinking and jumping on the first frame, and the crossfade stays inside the morph bounds, so there is no snap, arc or ghosting. Icons, counts, the call timer and +N never clip or jump.\n\u2022 The taskbar dock now lands at exactly the height you set on the home screen \u2014 on some phones it opened higher over other apps than at home. It now anchors to the measured home dock position, the same reference its handle already used.\n\u2022 Installs straight over v139. No new permission, endpoint or data sharing, and no visual, default, gesture or Intent Engine change.",

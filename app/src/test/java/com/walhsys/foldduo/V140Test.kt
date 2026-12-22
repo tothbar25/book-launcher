@@ -74,12 +74,16 @@ class V140Test {
     }
 
     @Test fun pancakeAlphasNeverGhostTogether() {
+        // v141 supersedes v140's squared curves
+        // (visibility dip -> blob -> vanish, Barney
+        // video): handle full by p=0.55, capsule
+        // opaque to p=0.45, gone by p=0.9. See
+        // V141Test for the no-dip proof.
         assertEquals(1f, capsulePancakeOutAlpha(0f))
         assertEquals(0f, capsulePancakeInAlpha(0f))
         assertEquals(0f, capsulePancakeOutAlpha(1f))
         assertEquals(1f, capsulePancakeInAlpha(1f))
-        // Mid-flight neither is at full strength.
-        assertTrue(capsulePancakeOutAlpha(0.5f) < 0.8f)
-        assertTrue(capsulePancakeInAlpha(0.5f) < 0.3f)
+        assertEquals(1f, capsulePancakeInAlpha(0.55f))
+        assertEquals(1f, capsulePancakeOutAlpha(0.45f))
     }
 }

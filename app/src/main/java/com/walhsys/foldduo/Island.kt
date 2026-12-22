@@ -766,20 +766,26 @@ const val CAPSULE_CALIBRATION_MAX_ATTEMPTS = 2
 
 /** Intended physical window-top for a phase:
  *  expanded full-screen window top = screen top
- *  (anchor is internal padding); minimised =
- *  anchor; pancake = anchor lifted by half the
- *  extra touch height so its centre matches the
- *  minimised bubble centre (12dp lift, 72dp
- *  window, 40dp sliver centred). Phase 0 hidden
- *  is never calibrated (1x1 non-touchable). */
+ *  (anchor is internal padding); minimised AND
+ *  pancake = the anchor itself. v141: the pancake
+ *  window used to lift 12dp above the anchor so
+ *  its 72dp window centred the sliver on the
+ *  bubble centre — but the lift landed the
+ *  instant the phase flipped, jumping the still-
+ *  visible squashing pill up 12dp, and in-launcher
+ *  (no window, no lift) the sliver rested 14dp
+ *  below the bubble centre. Now the sliver is
+ *  centred on the bubble centre inside the
+ *  transition container itself
+ *  (PANCAKE_CENTRE_OFFSET_DP), identical home and
+ *  overlay, morph and rest, and the window top
+ *  never moves between minimised and pancake.
+ *  Phase 0 hidden is never calibrated (1x1
+ *  non-touchable). */
 fun capsuleWindowTargetTopPx(expanded: Boolean,
                              phase: Int,
-                             anchorPx: Int,
-                             pancakeLiftPx: Int): Int = when {
-    expanded -> 0
-    phase == 2 -> (anchorPx - pancakeLiftPx)
-        .coerceAtLeast(0)
-    else -> anchorPx.coerceAtLeast(0) }
+                             anchorPx: Int): Int =
+    if (expanded) 0 else anchorPx.coerceAtLeast(0)
 
 /** Next total correction, or null to stop
  *  (already on target, attempts exhausted, or
@@ -898,12 +904,13 @@ fun capsuleRaiseNeeded(taskbarWindowAdded: Boolean,
 
 /** v112: capsule zone bottom (dp from screen
  *  top) the side taskbar trigger must clear:
- *  pancake window bottom = anchor - 12dp lift +
- *  72dp height. Anchor is the recorded home top
+ *  pancake window bottom = anchor (v141, no
+ *  lift) + 72dp height. Anchor is the recorded
+ *  home top
  *  (clamped as in the overlay); fallback before
  *  home is shown is status bar + max home offset. */
 fun capsuleZoneBottomDp(anchorDp: Int): Int =
-    anchorDp.coerceIn(16, 140) + 60
+    anchorDp.coerceIn(16, 140) + 72
 
 /** v110 (Barney outer screenshots 15:19, expanded
  *  bubbles over Downloads exactly 110px — one
@@ -1651,6 +1658,44 @@ fun capsuleGroupIndex(group: List<IslandEvent>,
                       displayed: IslandEvent?): Int =
     if (displayed == null) 0 else group.indexOfFirst {
         it.key == displayed.key }.coerceAtLeast(0)
+
+/** v141 (Barney video 22 Dec: extended two-card
+ *  capsule retracts and the minimised icons swap
+ *  places — Samsung Capture / Muse flip — and the
+ *  pill jumps): ONE canonical ordering for every
+ *  capsule state. Expanded shows live bubble on
+ *  top, normal below, each displaying its group's
+ *  card; minimised/pancake must read the same
+ *  order left-to-right. The old minimised order
+ *  put the globally selected event first (three
+ *  duplicate copies: launcher container, bubble,
+ *  overlay window), so selecting/tapping the
+ *  normal card — or a new normal notification
+ *  stealing selection — flipped the icons against
+ *  the expanded top-to-bottom order during the
+ *  morph, and the shown set (hence bubble width)
+ *  could differ from the two displayed cards.
+ *  Canonical: live displayed, then normal
+ *  displayed, then the rest in group order
+ *  (live group, then normal group, events order
+ *  inside each). Selection changes only which
+ *  card a slot shows, never the slot order.
+ *  Pure. */
+fun capsuleCanonicalOrder(events: List<IslandEvent>,
+                          selectedKey: String?,
+                          lastLiveKey: String?,
+                          lastNormalKey: String?):
+        List<IslandEvent> {
+    val (live, normal) = capsuleBubbleGroups(events)
+    val displayed = listOfNotNull(
+        capsuleGroupDisplayed(live, selectedKey,
+            lastLiveKey),
+        capsuleGroupDisplayed(normal, selectedKey,
+            lastNormalKey))
+    val shownKeys = displayed.map { it.key }.toSet()
+    return displayed + (live + normal).filter {
+        it.key !in shownKeys }
+}
 
 /** Gap between the live and normal expanded bubbles. */
 const val CAPSULE_BUBBLE_GAP_DP = 10f

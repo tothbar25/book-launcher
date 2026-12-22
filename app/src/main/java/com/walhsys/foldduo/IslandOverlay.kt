@@ -116,14 +116,42 @@ const val CAPSULE_WINDOW_HOLD_MS = 340L
 fun capsuleWindowHoldActive(nowMs: Long,
                             holdUntilMs: Long): Boolean =
     nowMs < holdUntilMs
-/** v140: crossfade curves for capsule<->pancake,
- *  one progress: outgoing stays readable longer,
- *  incoming arrives late — no translucent ghost
- *  pair at mid-flight. Pure. */
+/** v141 (Barney video 22 Dec: minimised->pancake
+ *  compresses into a tiny grey blob, then vanishes
+ *  — no visible handle remains): v140's squared
+ *  alphas dipped total visibility below the
+ *  settled handle. Outgoing alpha 1-p^2 with
+ *  scaleX to 0.28 left a small translucent blob;
+ *  incoming p^2 times the settled 0.30 fill was
+ *  0.075 at mid-morph and only reached the faint
+ *  settled sliver at p=1, so the eye lost the
+ *  handle entirely. Curves now overlap with no
+ *  dip: the handle reaches full settled strength
+ *  by p=0.55, the capsule stays opaque until
+ *  p=0.45 and is gone by p=0.9, and the squash
+ *  stops at half width (never a blob). Combined
+ *  visibility never falls below the settled
+ *  handle at any progress, either direction.
+ *  Settled handle geometry/alpha unchanged
+ *  (8x40dp, taskbar-trigger alphas). Pure. */
 fun capsulePancakeOutAlpha(p: Float): Float =
-    1f - p.coerceIn(0f, 1f).let { it * it }
+    ((0.9f - p.coerceIn(0f, 1f)) / 0.45f)
+        .coerceIn(0f, 1f)
 fun capsulePancakeInAlpha(p: Float): Float =
-    p.coerceIn(0f, 1f).let { it * it }
+    (p.coerceIn(0f, 1f) / 0.55f).coerceIn(0f, 1f)
+/** v141: capsule squash during pancake morph,
+ *  edge-anchored, half width at most. Pure. */
+fun capsulePancakeScaleX(p: Float): Float =
+    1f - 0.5f * p.coerceIn(0f, 1f)
+/** v141: sliver centre sits on the minimised
+ *  bubble centre (container top + 22dp) in every
+ *  state and surface. EdgePancake centres the
+ *  40dp sliver in its 72dp strip (centre +36);
+ *  this constant translation puts the centre at
+ *  +22, so the morph never drifts vertically and
+ *  home/overlay rest at the identical pixels
+ *  (see capsuleWindowTargetTopPx). Pure. */
+const val PANCAKE_CENTRE_OFFSET_DP = -14f
 
 class IslandOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
@@ -302,10 +330,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  the window grows inward from the dock edge). */
     private fun miniContainerDp(): Float {
         val events = IslandState.events.value
-        val ordered = listOfNotNull(events.firstOrNull {
-                it.key == IslandState.selectedKey.value }) +
-            events.filter { it.key !=
-                IslandState.selectedKey.value }
+        // v141: one canonical order (Island.kt) —
+        // window, container and bubble all size and
+        // show the same two slots.
+        val ordered = capsuleCanonicalOrder(events,
+            IslandState.selectedKey.value,
+            IslandState.lastLiveKey.value,
+            IslandState.lastNormalKey.value)
         val appCounts = miniCapsuleApps(
             ordered.map { it.pkg })
         val shown = appCounts.take(2).map { (pkg, _) ->
@@ -525,7 +556,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                  anchorPx: Int): Int =
         capsuleCalibratedYPx(
             capsuleWindowTargetTopPx(expanded, phase,
-                anchorPx, dp(12)),
+                anchorPx),
             calibrationCorrection(expanded, phase))
 
     /** v112: measure after layout and correct at
@@ -591,8 +622,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
         val prefs = PrefsStore.get(this)
         val target = capsuleWindowTargetTopPx(
-            expanded, phase, capsuleWindowYPx(prefs),
-            dp(12))
+            expanded, phase, capsuleWindowYPx(prefs))
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         val current = calibrationCorrection(
@@ -1090,8 +1120,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v140: detect shrink transitions and hold
         // the larger window until the morph ends.
         val nowHoldMs = System.currentTimeMillis()
+        // v141: hold covers EVERY shrink path —
+        // expanded->minimised, expanded->pancake
+        // direct (swipe-out / auto live retract,
+        // previously excluded, so the window
+        // collapsed full-screen -> 36dp on frame
+        // one and crushed the morph into a blob),
+        // and minimised->pancake. Interrupt/reverse
+        // (summon, re-expand) grows immediately;
+        // the hold only delays shrinking.
         if (lastExpandedForHold && !expanded &&
-                phase == 1) {
+                phase != 0) {
             expandedHoldUntilMs =
                 nowHoldMs + CAPSULE_WINDOW_HOLD_MS
             handler.removeCallbacks(morphHoldRefresh)
@@ -1107,7 +1146,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 CAPSULE_WINDOW_HOLD_MS + 20L)
         }
         lastExpandedForHold = expanded
-        val holdExpanded = phase == 1 &&
+        val holdExpanded = phase != 0 &&
             capsuleWindowHoldActive(nowHoldMs,
                 expandedHoldUntilMs)
         val holdMini = phase == 2 &&
@@ -1283,7 +1322,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     capsuleWindowHoldActive(
                         System.currentTimeMillis(),
                         expandedHoldUntilMs)) &&
-                    overlayPhase == 1,
+                    overlayPhase != 0,
                 overlayPhase, capsuleWindowYPx(prefs))
             if (dockRight != lastDockRight || params.y != y ||
                 params.gravity != gravity) {
@@ -1476,10 +1515,17 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     val progress = remember {
         Animatable(if (pancaked) 1f else 0f) }
     val animatorScale = rememberAnimatorDurationScale()
+    val density = androidx.compose.ui.platform
+        .LocalDensity.current.density
+    // v141: ONE progress, every path retargets it
+    // from its current value — retract, summon,
+    // swipe-out, auto-retract, and interrupt/reverse
+    // mid-morph (tap to expand while unsquashing
+    // used to snapTo(0), jumping alpha/scale).
+    // Expanded simply targets 0 like a summon.
     LaunchedEffect(pancaked, expanded) {
-        if (expanded) progress.snapTo(0f)
-        else progress.animateTo(
-            if (pancaked) 1f else 0f,
+        progress.animateTo(
+            if (pancaked && !expanded) 1f else 0f,
             tween(a11yAnimationDurationMs(300, animatorScale),
                 easing = FastOutSlowInEasing))
     }
@@ -1505,14 +1551,22 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     // v105: expanded width must fit dock-rail margin
     // (92) + card max (340) or the dock-clear card
     // gets squeezed by this box (was 380).
+    // v112: pancake rest width = the full 36dp
+    // touch strip, so EdgePancake is entirely
+    // inside this box's hit bounds (at 26dp it
+    // overflowed 10dp and Compose hit-testing
+    // could miss the overflow part). Visual
+    // sliver unchanged (edge-aligned).
+    // v141: width interpolates with the same
+    // progress from whichever geometry the morph
+    // starts in — expanded container (direct
+    // expanded->pancake retract) or minimised
+    // container — edge-anchored throughout, so
+    // the container never jumps at the
+    // containerExpanded hold release.
     val widthDp = if (containerExpanded)
-        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
-        // v112: pancake rest width = the full 36dp
-        // touch strip, so EdgePancake is entirely
-        // inside this box's hit bounds (at 26dp it
-        // overflowed 10dp and Compose hit-testing
-        // could miss the overflow part). Visual
-        // sliver unchanged (edge-aligned).
+        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP +
+            (36f - CAPSULE_EXPANDED_CONTAINER_WIDTH_DP) * p
         else miniWidthDp + (36f - miniWidthDp) * p
     Box(Modifier.width(widthDp.dp)
             .then(if (containerExpanded) Modifier
@@ -1526,7 +1580,7 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // pancake strip and ate the summon tap.
         if (p < 0.99f) Box(Modifier.graphicsLayer {
                 alpha = capsulePancakeOutAlpha(p)
-                scaleX = 1f - 0.72f * p
+                scaleX = capsulePancakeScaleX(p)
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0f else 1f, 0.5f)
             }) { capsule() }
@@ -1538,6 +1592,12 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         if (p > 0.01f) Box(Modifier.graphicsLayer {
                 alpha = capsulePancakeInAlpha(p)
                 scaleX = 0.35f + 0.65f * p
+                // v141: sliver centre on the bubble
+                // centre at every progress (see
+                // PANCAKE_CENTRE_OFFSET_DP) — no
+                // vertical drift/jump, home or overlay.
+                translationY = PANCAKE_CENTRE_OFFSET_DP *
+                    density
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0f else 1f, 0.5f)
             }) { EdgePancake(islandLeft, onSummon) }

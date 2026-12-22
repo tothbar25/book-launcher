@@ -1,19 +1,19 @@
-# Boo(k) Launcher — Google Play release pack (v140)
+# Boo(k) Launcher — Google Play release pack (v141)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
 the bottom with exact steps. Updated 22 Dec 2026 for
-`com.walhsys.foldduo` 0.140.0 (versionCode 146).
+`com.walhsys.foldduo` 0.141.0 (versionCode 147).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v140.aab`
+- [x] Signed AAB: `out/book-launcher-v141.aab`
   (bundlePlayRelease, dedicated Play upload key —
   see signing note below). Play rejected the earlier
   debug-signed bundle; this one is not debug-signed.
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v140.apk`,
-  direct update over v139 (same package/pinned cert,
-  versionCode 146).
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v141.apk`,
+  direct update over v140 (same package/pinned cert,
+  versionCode 147).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: no native
   libraries at all (pure Kotlin/Compose), so 64-bit requirement
   is met by construction.
@@ -103,7 +103,7 @@ Aug 2021, so it is not available here.
    Console listing contact details. Only after the URL is live
    should a later build add an in-app link to it.
 4. **Upload the AAB** to a testing track first (Internal testing
-   recommended): `out/book-launcher-v140.aab` (upload-key
+   recommended): `out/book-launcher-v141.aab` (upload-key
    signed, not debug-signed). Enrol in Play App Signing and
    register the `book-upload` key as the upload key (above).
    Note: Play Console setup was completed 11/11 on

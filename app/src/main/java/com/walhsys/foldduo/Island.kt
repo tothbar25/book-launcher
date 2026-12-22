@@ -764,28 +764,30 @@ const val CAPSULE_CALIBRATION_MAX_PX = 200
 const val CAPSULE_CALIBRATION_TOLERANCE_PX = 2
 const val CAPSULE_CALIBRATION_MAX_ATTEMPTS = 2
 
-/** Intended physical window-top for a phase:
- *  expanded full-screen window top = screen top
- *  (anchor is internal padding); minimised AND
- *  pancake = the anchor itself. v141: the pancake
- *  window used to lift 12dp above the anchor so
- *  its 72dp window centred the sliver on the
- *  bubble centre — but the lift landed the
- *  instant the phase flipped, jumping the still-
- *  visible squashing pill up 12dp, and in-launcher
- *  (no window, no lift) the sliver rested 14dp
- *  below the bubble centre. Now the sliver is
- *  centred on the bubble centre inside the
- *  transition container itself
- *  (PANCAKE_CENTRE_OFFSET_DP), identical home and
- *  overlay, morph and rest, and the window top
- *  never moves between minimised and pancake.
- *  Phase 0 hidden is never calibrated (1x1
- *  non-touchable). */
+/** Intended physical window-top for a phase.
+ *  v142 clean rework (Barney 22 Dec: same retract
+ *  bugs ONLY in the overlay, home fine — second
+ *  failure, stop patching): the overlay window
+ *  top is the physical screen top in EVERY phase
+ *  and the home anchor is constant internal top
+ *  padding, exactly like home (edge-to-edge root
+ *  + status/top padding that never flips).
+ *  Before, expanded was Y=0+padding while
+ *  minimised/pancake were Y=anchor+no padding,
+ *  and the padding flip (Compose) and window
+ *  resize/Y move (WindowManager) are inherently
+ *  asynchronous — one frame always rendered with
+ *  the wrong combination: bubble jumped by the
+ *  anchor or clipped inside the 60dp mini
+ *  window. Window height now carries the anchor
+ *  (anchor+60 mini, anchor+72 pancake, full
+ *  expanded) and shrinking/growing the window at
+ *  morph end cannot move edge/top-anchored
+ *  content. Phase 0 hidden is never calibrated
+ *  (1x1 non-touchable). Pure. */
 fun capsuleWindowTargetTopPx(expanded: Boolean,
                              phase: Int,
-                             anchorPx: Int): Int =
-    if (expanded) 0 else anchorPx.coerceAtLeast(0)
+                             anchorPx: Int): Int = 0
 
 /** Next total correction, or null to stop
  *  (already on target, attempts exhausted, or
@@ -1974,7 +1976,12 @@ object IslandState {
             nowMs < undoDismissUntilMs.value
     fun clearUndoDismiss() {
         undoDismissEvent.value = null
-        undoDismissUntilMs.value = 0L }
+        undoDismissUntilMs.value = 0L
+        // v142: overlay window was widened for the
+        // pill; notify so the geometry driver shrinks
+        // it back instead of leaving an invisible
+        // wide window eating taps until next refresh.
+        notifyChanged() }
     fun undoPancakeDismiss(): Boolean {
         val event = undoDismissEvent.value ?: return false
         clearUndoDismiss()

@@ -1537,6 +1537,75 @@ fun taskbarPadsDp(recordedTopDp: Float,
         (recordedBottomDp - windowBottomGapDp)
             .coerceAtLeast(0f)
 
+/** v142: THE shared dock/taskbar coordinate frame,
+ *  explicit. Home's rail lives in a box padded by
+ *  statusBars (top) + navigationBars (bottom)
+ *  inside the edge-to-edge activity, and the dock
+ *  centre home records is positionInRoot — a
+ *  PHYSICAL dp from the physical screen top,
+ *  status pad included. The taskbar window is
+ *  full-display; it pads its content by
+ *  taskbarPadsDp(recorded, windowOffset) so its
+ *  rail frame origin sits at the same physical
+ *  place: originTop = windowTopOffset + topPad
+ *  = max(windowTopOffset, recordedTop), and
+ *  originBottom likewise from the physical
+ *  bottom. Frame height = physical height -
+ *  originTop - originBottom, identical to home's
+ *  padded box height. Every dock/search/trigger
+ *  position is then derived in this one frame:
+ *  centre = originTop + 72 + dockH/2 + travel *
+ *  (bias+1)/2, search bottom offset =
+ *  originBottom + SIDE_PILL_BOTTOM_DP + posture.
+ *  Pure. */
+fun taskbarFrameOriginDp(recordedTopDp: Float,
+        recordedBottomDp: Float,
+        windowTopOffsetDp: Float,
+        windowBottomGapDp: Float): Pair<Float, Float> =
+    maxOf(windowTopOffsetDp, recordedTopDp)
+        .coerceAtLeast(0f) to
+        maxOf(windowBottomGapDp, recordedBottomDp)
+            .coerceAtLeast(0f)
+
+/** v142: a recorded home frame/centre belongs to
+ *  this surface when the shape matches and the
+ *  dims are exact or near (activity vs service
+ *  Configuration basis/rounding need not agree to
+ *  the dp — the v140 width-only centre match vs
+ *  exact-W+H trigger/frame match meant the three
+ *  dependents could disagree about whether the
+ *  same recording applied). Swapped (other
+ *  orientation) and far surfaces never match.
+ *  One predicate for frame, dock copy and
+ *  trigger. Pure. */
+fun dockSurfaceMatches(recordedWDp: Int,
+        recordedHDp: Int, configWDp: Int,
+        configHDp: Int): Boolean {
+    if (recordedWDp <= 0 || recordedHDp <= 0 ||
+        configWDp <= 0 || configHDp <= 0) return false
+    if (recordedWDp.compareTo(recordedHDp) !=
+        configWDp.compareTo(configHDp)) return false
+    return kotlin.math.abs(recordedWDp - configWDp) +
+        kotlin.math.abs(recordedHDp - configHDp) <= 96
+}
+
+/** v142: side-dock centre in PHYSICAL dp (from
+ *  the physical screen top) for a rail frame at
+ *  [frameOriginTopDp] with height
+ *  [frameHeightDp] — the exact expression home's
+ *  BiasAlignment rail resolves to, and the one
+ *  the taskbar copy must land on. Pure. */
+fun sideDockCentrePhysicalDp(frameOriginTopDp: Float,
+        frameHeightDp: Float, bottomReserveDp: Float,
+        dockHeightDp: Float, bias: Float): Float {
+    val travel = (frameHeightDp - 72f -
+        bottomReserveDp - dockHeightDp)
+        .coerceAtLeast(0f)
+    return frameOriginTopDp + 72f +
+        dockHeightDp / 2f +
+        travel * (bias.coerceIn(-1f, 1f) + 1f) / 2f
+}
+
 /** v88 (Barney): foldable users choose where the
  *  taskbar lives — both screens, inner only, or
  *  outer only. Slab (not foldable) always allowed.
@@ -1980,47 +2049,54 @@ fun sideDockTriggerCentreDp(surfaceHeightDp: Int,
         bottomReserveDp = bottomReserveDp,
         dockHeightDp = dockHeightDp)
 }
-/** v140 (David slab screenshots: taskbar dock
- *  opens ~8% of screen height higher than the
- *  home dock he set): the trigger already anchors
- *  to the MEASURED home dock centre (v123), but
- *  the dock copy itself re-derived its position
- *  from bias inside a differently-measured
- *  container (activity padded frame vs overlay
- *  full-display window + recorded frame pads;
- *  service/activity config heights need not
- *  agree), so the two containers drifted. Fix:
- *  one shared geometry source — the measured
- *  centre. This returns the BiasAlignment bias
- *  that puts the taskbar dock centre exactly on
- *  the measured home centre (bias changes since
- *  the measurement applied with true travel, as
- *  the trigger does), given the taskbar rail's
- *  actual inner height. Null = no usable
- *  measurement, caller falls back to the bias.
- *  Pure, inverse of sideDockCentreDp. */
+/** v140 (David slab: taskbar dock opened higher
+ *  than home) anchored the dock copy to the
+ *  measured home centre — but v142 root cause
+ *  (Barney Fold screenshots 22 Dec: home dock top
+ *  ~13% of height, taskbar copy ~18%, search pill
+ *  unmoved): the measured centre is PHYSICAL
+ *  (positionInRoot, status pad included), while
+ *  the v140 solver treated it as frame-relative
+ *  and the caller then added the frame top pad
+ *  on top of it — the status pad counted twice,
+ *  pushing only the dock (search is bottom-
+ *  anchored) down by exactly that pad. The v140
+ *  test encoded the same wrong frame, so it
+ *  passed. Fix: one shared frame (see
+ *  taskbarFrameOriginDp) — the solver subtracts
+ *  the frame origin, travel uses the real frame
+ *  height and the FULL bottom reserve (search
+ *  reserve + posture inset, which v140 omitted
+ *  from the maths while including it in the
+ *  padding), and the caller derives the frame
+ *  from physical bounds, not first-composition
+ *  rootSize. Returns the BiasAlignment bias that
+ *  puts the taskbar dock centre exactly on the
+ *  measured home centre (bias changes since the
+ *  measurement applied with true travel, as the
+ *  trigger does). Null = no usable measurement,
+ *  caller falls back to the bias. Pure, inverse
+ *  of sideDockCentrePhysicalDp. */
 fun taskbarDockBiasForMeasuredCentre(
         measuredCentreDp: Float,
         measuredBias: Float,
         currentBias: Float,
-        paddedHeightDp: Float,
-        bottomReserveDp: Int,
+        frameOriginTopDp: Float,
+        frameHeightDp: Float,
+        bottomReserveDp: Float,
         dockHeightDp: Float): Float? {
     if (measuredCentreDp < 0f ||
         measuredBias.isNaN() ||
         dockHeightDp <= 0f) return null
-    val target = sideDockTriggerCentreDp(
-        paddedHeightDp.toInt(), currentBias,
-        bottomReserveDp = bottomReserveDp,
-        dockHeightDp = dockHeightDp,
-        measuredCentreDp = measuredCentreDp,
-        measuredBias = measuredBias)
-    val inner = paddedHeightDp - 72f -
-        bottomReserveDp
-    val travel = inner - dockHeightDp
+    val travel = frameHeightDp - 72f -
+        bottomReserveDp - dockHeightDp
     if (travel <= 0f) return null
-    val bias = 2f * ((target - 72f) -
-        dockHeightDp / 2f) / travel - 1f
+    val target = measuredCentreDp +
+        (sideDockBiasClamped(currentBias) -
+            sideDockBiasClamped(measuredBias)) *
+            travel / 2f
+    val bias = 2f * ((target - frameOriginTopDp -
+        72f) - dockHeightDp / 2f) / travel - 1f
     return bias.coerceIn(-1f, 1f)
 }
 

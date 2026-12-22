@@ -72,8 +72,14 @@ fun exclusionLedger(rects: List<ExclusionRectDp>,
 
 /** Capsule exclusion rects by overlay phase.
  *  0 hidden / keyboard reply: none (clear).
- *  2 pancake: the 36x72dp strip itself.
- *  1 minimised: the bubble window itself (60dp tall).
+ *  v142: the overlay window top is the physical
+ *  screen top in every phase and the capsule sits
+ *  anchorTopDp inside it, so every rect is offset
+ *  by the anchor — the bubble/handle area only,
+ *  never the invisible strip above it.
+ *  2 pancake: the 36x72dp strip at the anchor.
+ *  1 minimised: the bubble area (60dp) at the
+ *  anchor.
  *  1 expanded: ONLY the edge handle strip at the
  *  capsule anchor — never the full-display window
  *  (v134 and earlier requested the whole window,
@@ -90,8 +96,11 @@ fun capsuleExclusionRects(phase: Int,
         windowWidthDp <= 0f || windowHeightDp <= 0f)
         return emptyList()
     val rect = when {
-        phase == 2 -> ExclusionRectDp(0f, 0f,
-            windowWidthDp, windowHeightDp)
+        phase == 2 -> {
+            val top = anchorTopDp.coerceIn(0f,
+                (windowHeightDp - 72f).coerceAtLeast(0f))
+            ExclusionRectDp(0f, top,
+                windowWidthDp, top + 72f) }
         expanded -> {
             val stripW = minOf(36f, windowWidthDp)
             val top = anchorTopDp.coerceIn(0f,
@@ -101,8 +110,11 @@ fun capsuleExclusionRects(phase: Int,
             else ExclusionRectDp(windowWidthDp - stripW,
                 top, windowWidthDp, top + 72f)
         }
-        else -> ExclusionRectDp(0f, 0f,
-            windowWidthDp, windowHeightDp)
+        else -> {
+            val top = anchorTopDp.coerceIn(0f,
+                (windowHeightDp - 60f).coerceAtLeast(0f))
+            ExclusionRectDp(0f, top,
+                windowWidthDp, top + 60f) }
     }
     return exclusionLedger(listOf(rect),
         windowWidthDp, windowHeightDp)

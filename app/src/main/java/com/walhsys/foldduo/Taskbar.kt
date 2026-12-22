@@ -1375,30 +1375,73 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                     // whose full-rail travel overshot a
                     // moved dock by roughly 2x.
                     val config = resources.configuration
+                    // v142: same shared frame as the
+                    // dock copy/search (see
+                    // taskbarFrameOriginDp): one
+                    // surface predicate, bias-delta
+                    // travel from the FRAME height
+                    // (not physical/config height)
+                    // with the full bottom reserve,
+                    // and the unmeasured fallback
+                    // centre converted to physical
+                    // by adding the frame origin —
+                    // it previously sat one status
+                    // pad high.
                     val measuredValid =
                         prefs.dockCentreDp >= 0f &&
-                        prefs.dockCentreScreenWDp ==
-                            config.screenWidthDp &&
-                        prefs.dockCentreScreenHDp ==
-                            config.screenHeightDp
-                    val dockCentreDp = sideDockTriggerCentreDp(
+                        dockSurfaceMatches(
+                            prefs.dockCentreScreenWDp,
+                            prefs.dockCentreScreenHDp,
+                            config.screenWidthDp,
+                            config.screenHeightDp)
+                    val frameRecorded =
+                        prefs.dockFrameTopDp >= 0f &&
+                        dockSurfaceMatches(
+                            prefs.dockFrameScreenWDp,
+                            prefs.dockFrameScreenHDp,
+                            config.screenWidthDp,
+                            config.screenHeightDp)
+                    val frameOriginTopDp =
+                        if (frameRecorded)
+                            prefs.dockFrameTopDp else 0f
+                    val frameOriginBottomDp =
+                        if (frameRecorded)
+                            prefs.dockFrameBottomDp else 0f
+                    val frameHeightDp = (surfaceHDp -
+                        frameOriginTopDp -
+                        frameOriginBottomDp)
+                        .coerceAtLeast(1f)
+                    val triggerBottomReserveDp =
+                        sideSearchReserveDp(
+                            prefs.searchButtonStyle) +
+                            postureSafeBottomInsetDp(
+                                FoldPostureState.posture,
+                                prefs.foldPostureAvoid,
+                                surfaceHDp.toFloat())
+                    val dockCentreDp =
                         if (measuredValid)
-                            config.screenHeightDp
-                        else surfaceHDp,
-                        sideDockBiasForSurface(
-                            prefs.sideDockBias,
-                            config.screenHeightDp),
-                        bottomReserveDp =
-                            sideSearchReserveDp(
-                                prefs.searchButtonStyle),
-                        dockHeightDp = if (measuredValid)
-                            prefs.dockCentreHeightDp
-                        else 400f,
-                        measuredCentreDp = if (measuredValid)
-                            prefs.dockCentreDp else -1f,
-                        measuredBias = if (measuredValid)
-                            prefs.dockCentreBias
-                        else Float.NaN)
+                            sideDockTriggerCentreDp(
+                                frameHeightDp.toInt(),
+                                sideDockBiasForSurface(
+                                    prefs.sideDockBias,
+                                    surfaceHDp),
+                                bottomReserveDp =
+                                    triggerBottomReserveDp
+                                        .toInt(),
+                                dockHeightDp =
+                                    prefs.dockCentreHeightDp,
+                                measuredCentreDp =
+                                    prefs.dockCentreDp,
+                                measuredBias =
+                                    prefs.dockCentreBias)
+                        else sideDockCentrePhysicalDp(
+                            frameOriginTopDp,
+                            frameHeightDp,
+                            triggerBottomReserveDp,
+                            400f,
+                            sideDockBiasForSurface(
+                                prefs.sideDockBias,
+                                surfaceHDp))
                     // Dock-centred only when the handle
                     // is on the dock edge (settled v118/
                     // v123 position); a moved handle
@@ -2612,16 +2655,27 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // metrics insets minus offset.
                             var winOffset by remember {
                                 mutableStateOf(0f to 0f) }
+                            // v142: ONE shared frame for
+                            // dock copy, search pill and
+                            // trigger (see
+                            // taskbarFrameOriginDp).
+                            // Recorded frame/centre use
+                            // the same surface predicate;
+                            // frame height comes from
+                            // physical bounds, never
+                            // first-composition rootSize
+                            // (0 on frame one, so v140's
+                            // bias fell back then jumped
+                            // mid-slide).
                             val recorded = prefs.dockFrameTopDp >= 0f &&
-                                prefs.dockFrameScreenWDp ==
-                                    config.screenWidthDp &&
-                                prefs.dockFrameScreenHDp ==
-                                    config.screenHeightDp
-                            val frameInsets = if (recorded)
-                                taskbarPadsDp(prefs.dockFrameTopDp,
-                                    prefs.dockFrameBottomDp,
-                                    winOffset.first,
-                                    winOffset.second)
+                                dockSurfaceMatches(
+                                    prefs.dockFrameScreenWDp,
+                                    prefs.dockFrameScreenHDp,
+                                    config.screenWidthDp,
+                                    config.screenHeightDp)
+                            val frameSource = if (recorded)
+                                prefs.dockFrameTopDp to
+                                    prefs.dockFrameBottomDp
                             else {
                                 val ins = if (Build.VERSION.SDK_INT >= 30)
                                     wm.currentWindowMetrics.windowInsets
@@ -2630,11 +2684,61 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                 .Type.systemBars())
                                 else android.graphics.Insets.NONE
                                 val d = resources.displayMetrics.density
-                                taskbarPadsDp(ins.top / d,
-                                    ins.bottom / d,
+                                (ins.top / d) to (ins.bottom / d)
+                            }
+                            val frameInsets = taskbarPadsDp(
+                                frameSource.first,
+                                frameSource.second,
+                                winOffset.first,
+                                winOffset.second)
+                            val frameOrigin =
+                                taskbarFrameOriginDp(
+                                    frameSource.first,
+                                    frameSource.second,
                                     winOffset.first,
                                     winOffset.second)
-                            }
+                            val physicalHeightDp = try {
+                                wm.maximumWindowMetrics.bounds
+                                    .height() /
+                                    resources.displayMetrics.density
+                            } catch (e: Exception) {
+                                config.screenHeightDp.toFloat() }
+                            val frameHeightDp =
+                                (physicalHeightDp -
+                                    frameOrigin.first -
+                                    frameOrigin.second)
+                                    .coerceAtLeast(0f)
+                            val postureInsetDp =
+                                postureSafeBottomInsetDp(
+                                    rememberFoldPosture(),
+                                    prefs.foldPostureAvoid,
+                                    config.screenHeightDp
+                                        .toFloat())
+                            val sideBottomReserveDp =
+                                sideSearchReserveDp(
+                                    prefs.searchButtonStyle) +
+                                    postureInsetDp
+                            val measuredCentreValid =
+                                prefs.dockCentreDp >= 0f &&
+                                dockSurfaceMatches(
+                                    prefs.dockCentreScreenWDp,
+                                    prefs.dockCentreScreenHDp,
+                                    config.screenWidthDp,
+                                    config.screenHeightDp)
+                            val taskbarDockBias =
+                                taskbarDockBiasForMeasuredCentre(
+                                    if (measuredCentreValid)
+                                        prefs.dockCentreDp
+                                    else -1f,
+                                    prefs.dockCentreBias,
+                                    prefs.sideDockBias,
+                                    frameOrigin.first,
+                                    frameHeightDp,
+                                    sideBottomReserveDp,
+                                    prefs.dockCentreHeightDp)
+                                    ?: sideDockBiasForSurface(
+                                        prefs.sideDockBias,
+                                        physicalHeightDp.toInt())
                             Box(Modifier.fillMaxSize()
                                 .onGloballyPositioned {
                                     if (it.size != rootSize)
@@ -2793,58 +2897,26 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             else Alignment.CenterEnd)) {
                                         Box(Modifier.fillMaxSize()
                                             .padding(top = 72.dp,
-                                                bottom = (sideSearchReserveDp(
-                                                    prefs.searchButtonStyle) +
-                                                    postureSafeBottomInsetDp(
-                                                        rememberFoldPosture(),
-                                                        prefs.foldPostureAvoid,
-                                                        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat())).dp),
+                                                bottom = sideBottomReserveDp.dp),
                                             contentAlignment =
                                                 androidx.compose.ui
                                                     .BiasAlignment(0f,
-                                                        // v123: same
-                                                        // per-surface
-                                                        // clamp home
-                                                        // uses, so the
-                                                        // copy and the
-                                                        // trigger agree
-                                                        // on the dock
-                                                        // centre.
-                                                        // v140: anchor
-                                                        // to the
+                                                        // v142: bias
+                                                        // solved in
+                                                        // the shared
+                                                        // physical
+                                                        // frame above
+                                                        // (origin +
+                                                        // frame height
+                                                        // + full
+                                                        // reserve), so
+                                                        // the copy
+                                                        // lands on the
                                                         // measured home
-                                                        // dock centre
-                                                        // (David: copy
-                                                        // opened higher
-                                                        // than home).
-                                                        taskbarDockBiasForMeasuredCentre(
-                                                            // Same surface
-                                                            // only (width
-                                                            // match; height
-                                                            // accounting
-                                                            // differs
-                                                            // activity vs
-                                                            // service).
-                                                            if (prefs.dockCentreScreenWDp ==
-                                                                    config.screenWidthDp)
-                                                                prefs.dockCentreDp
-                                                            else -1f,
-                                                            prefs.dockCentreBias,
-                                                            prefs.sideDockBias,
-                                                            (rootSize.height /
-                                                                resources.displayMetrics.density) -
-                                                                frameInsets.first -
-                                                                frameInsets.second,
-                                                            sideSearchReserveDp(
-                                                                prefs.searchButtonStyle),
-                                                            prefs.dockCentreHeightDp)
-                                                            ?: sideDockBiasForSurface(
-                                                                prefs.sideDockBias,
-                                                                androidx.compose.ui
-                                                                    .platform
-                                                                    .LocalConfiguration
-                                                                    .current
-                                                                    .screenHeightDp))) {
+                                                        // centre, not
+                                                        // one status pad
+                                                        // below it.
+                                                        taskbarDockBias)) {
                                             TaskbarDock()
                                         }
                                         if (prefs.searchButtonStyle == "separate")
@@ -2852,10 +2924,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                             Alignment.BottomCenter)
                                             .padding(bottom =
                                                 (SIDE_PILL_BOTTOM_DP +
-                                                postureSafeBottomInsetDp(
-                                                    rememberFoldPosture(),
-                                                    prefs.foldPostureAvoid,
-                                                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.toFloat())).dp)) {
+                                                postureInsetDp).dp)) {
                                             TaskbarSearch()
                                         }
                                     }

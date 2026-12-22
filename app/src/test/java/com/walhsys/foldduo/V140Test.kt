@@ -50,26 +50,30 @@ class V140Test {
     }
 
     @Test fun taskbarDockAnchorsToMeasuredCentre() {
-        // David slab: home centre measured, taskbar
-        // rail inner height differs from home's —
-        // derived bias must land centre exactly.
-        val padded = 760f; val reserve = 24
-        val dockH = 340f; val centre = 520f
+        // v142 frame correction: measured centre is
+        // PHYSICAL (status pad included); the solver
+        // subtracts the frame origin. David slab:
+        // origin 28, frame height 760, reserve 24.
+        val origin = 28f; val frameH = 760f
+        val reserve = 24f; val dockH = 340f
+        val centre = sideDockCentrePhysicalDp(
+            origin, frameH, reserve, dockH, 0.4f)
         val bias = taskbarDockBiasForMeasuredCentre(
-            centre, 0.4f, 0.4f, padded, reserve, dockH)!!
-        val inner = padded - 72f - reserve
-        val landed = 72f + dockH / 2f +
-            (inner - dockH) * (bias + 1f) / 2f
-        assertEquals(centre, landed, 0.01f)
+            centre, 0.4f, 0.4f, origin, frameH,
+            reserve, dockH)!!
+        assertEquals(centre, sideDockCentrePhysicalDp(
+            origin, frameH, reserve, dockH, bias),
+            0.01f)
         // Bias moved since measurement: centre
         // shifts by true travel, trigger agrees.
         val moved = taskbarDockBiasForMeasuredCentre(
-            centre, 0.4f, 0.6f, padded, reserve, dockH)!!
+            centre, 0.4f, 0.6f, origin, frameH,
+            reserve, dockH)!!
         assertTrue(moved > bias)
         // No measurement = fallback.
         assertEquals(null,
             taskbarDockBiasForMeasuredCentre(
-                -1f, Float.NaN, 0.4f, padded,
+                -1f, Float.NaN, 0.4f, origin, frameH,
                 reserve, dockH))
     }
 

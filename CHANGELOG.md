@@ -5,6 +5,92 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.142.0 (148)
+- Capsule overlay clean rework + taskbar exact
+  height (Barney 22 Dec 18:02/18:03: same
+  retract animation bugs ONLY in overlay over
+  other apps, home okay — second failure, stop
+  patching shared morph theories; taskbar now
+  LOWER than dock, home dock top ~13% vs overlay
+  Files ~18% in his screenshots, search unmoved).
+  Overlay root cause vs launcher: home is one
+  persistent composition in a fixed edge-to-edge
+  root with constant top padding; the overlay had
+  THREE racing window-geometry drivers —
+  onExpandedChange resize/postDelayed-shrink
+  (also fired on first composition and every
+  fresh raiseAboveTaskbar window), setPhase
+  size/Y/flags re-sync whose hold arming depended
+  on observing expanded before the flip
+  (lastExpandedForHold stale if refresh first saw
+  minimised), and refresh() Y re-anchor plus
+  calibration retries moving Y every 40ms
+  including mid-morph. Expanded also carried the
+  anchor as internal padding at Y=0 while
+  minimised/pancake carried it as window Y with
+  no padding, so shrink/grow needed a Compose
+  padding flip and a WindowManager resize in the
+  same frame — impossible; the losing frame
+  jumped by the anchor or clipped in the 60dp
+  mini window. Overlay also lacked home's
+  widthIn(max=expanded container) cap.
+  Rework: ONE pure geometry state machine
+  (CapsuleWindowGeometry) stepped only from
+  setPhase; onExpandedChange no longer touches
+  the window, refresh no longer re-anchors,
+  calibration settled-only and only on settled
+  geometry change. Window top always physical
+  top, anchor constant internal padding like
+  home, height carries anchor (anchor+60 mini,
+  anchor+72 pancake, full expanded); growth
+  immediate, every shrink (expanded->mini,
+  mini->pancake, expanded->pancake, auto/
+  tap-outside/swipe, interrupt/reverse to a
+  smaller visual) holds larger geometry until
+  morph end then one shrink; fresh windows built
+  at current applied geometry, raise above
+  taskbar deferred until morph settles so a fresh
+  composition never snaps progress/container;
+  animateAppear never over pancake morph;
+  exclusion rects anchor-offset, edge-strip only
+  while full-display hold. Tap-outside catcher,
+  reply keyboard focus, Undo pill sizing,
+  capsule-above-taskbar, ringing-full,
+  home-never-auto-pancake, swipe-only-pancakes
+  preserved.
+- Taskbar root cause: measured dock centre is
+  PHYSICAL (positionInRoot in status/nav-padded
+  home root, status pad included) but the v140
+  solver treated it as frame-relative and the
+  caller added the frame top pad again — status
+  pad double-counted, dock pushed down by exactly
+  that pad while bottom-anchored search stayed
+  (matches screenshots); v140 test encoded the
+  wrong frame. Also: posture inset in padding but
+  omitted from bias maths, padded height from
+  first-composition rootSize (0 -> fallback bias
+  then jump mid-slide), width-only centre match
+  vs exact-W+H frame/trigger match. Fix: one
+  shared explicit frame (taskbarFrameOriginDp:
+  origin = window offset + pads = recorded
+  status/nav, frame height = physical - origins,
+  identical to home padded box); solver subtracts
+  origin, travel uses frame height + full reserve
+  (search + posture); frame height from physical
+  bounds deterministically; one surface predicate
+  (dockSurfaceMatches, exact/near same-shape,
+  never swapped) for frame, dock copy and trigger;
+  trigger bias-delta travel from frame height and
+  unmeasured fallback centre converted to physical
+  (was one status pad high). Regression tests with
+  Fold-like and slab-like numbers prove centre,
+  top and search bottom equal home, clamped or
+  full-display window alike. V140 dock slide final
+  position unchanged in intent, now exact.
+- No dock while search active, status bar, no
+  split screen, defaults/Intent/visuals unchanged.
+  No new permission/endpoint/telemetry.
+
 ## 0.141.0 (147)
 - Capsule retract audit (Barney video 22 Dec
   16:56, extended Samsung Capture + Muse):

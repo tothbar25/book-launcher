@@ -39,14 +39,16 @@ class V112Test {
   assertEquals(-200, capsuleCalibratedYPx(0, -9999))
  }
  @Test fun sharedAnchorTargets() {
-  // v141: minimised and pancake share the anchor
-  // top exactly (no 12dp lift jump); the sliver
-  // centre is centred inside the container
+  // v142: window top is the physical top in
+  // EVERY phase; the anchor is constant internal
+  // padding (like home), so no padding/Y flip can
+  // jump or clip the morph. Sliver centre is
+  // centred inside the container
   // (PANCAKE_CENTRE_OFFSET_DP), home and overlay.
   val anchor = 46
   assertEquals(0, capsuleWindowTargetTopPx(true, 1, anchor))
-  assertEquals(anchor, capsuleWindowTargetTopPx(false, 1, anchor))
-  assertEquals(anchor,
+  assertEquals(0, capsuleWindowTargetTopPx(false, 1, anchor))
+  assertEquals(0,
    capsuleWindowTargetTopPx(false, 2, anchor))
   // Sliver centre = anchor + 36 + offset = bubble
   // centre anchor + 22, exact.

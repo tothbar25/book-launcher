@@ -5,6 +5,58 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.144.0 (150)
+- Capsule overlay CLEAN REWORK, fourth failure
+  (Barney video 22 Dec): extended cards retract,
+  then the minimised pill animates again
+  separately — two animations. Root cause: two
+  sequenced drivers over other apps —
+  SideIsland's AnimatedContent + SizeTransform
+  morph (260ms, delayed fade swap) THEN
+  CapsulePancakeTransition's squash Animatable
+  (300ms), sequenced by morphRunning/
+  onSquashStart; with the pop-up deadline
+  already expired the pill landed and
+  immediately animated again into the pancake.
+  Stacked: AnimatedVisibility appear fade/scale,
+  summonScale, container flip on morph end,
+  window shrink, calibration, raise retries.
+- Overlay capsule is now ONE animation: a
+  single progress Animatable on one axis
+  (0 expanded, 1 minimised, 2 pancake) drives
+  container width/height, corner radius,
+  content alpha, swap thresholds (exactly one
+  content composed, never co-drawn), pancake
+  squash scaleX and centre translation
+  (capsuleOverlayGeometryAt, pure/tested).
+  Auto/tap-outside/swipe/summon/interrupt/
+  reverse only retarget the same Animatable
+  from its current value; expanded->pancake is
+  one 600ms tween through minimised geometry,
+  no dwell, no second play. No AnimatedContent/
+  SizeTransform/crossfade/nested animate*AsState
+  in the overlay morph; appear is the same
+  progress starting a half-unit out.
+- Window fixed during the morph, exactly one
+  shrink when the progress completes
+  (morphSettled for mini and pancake; 760ms
+  safety hold only, longer than the longest
+  tween). Endpoints frozen during a morph
+  (measured expanded height applies once
+  settled), anchored settled edge both dock
+  sides, canonical icon order unchanged.
+- Home capsule path unchanged (proven):
+  CapsulePancakeTransition + SideIsland morph
+  untouched; SideIsland parameterised with
+  overlayProgress so the overlay renders the
+  same content branches with its drivers off.
+  Swipe only pancakes, ringing stays full, home
+  never auto-pancake, Undo/dismiss unchanged,
+  capsule above taskbar/Library, v142 taskbar
+  exact geometry + v140 slide, Dávid height,
+  no dock while search, built-in status bar,
+  no split screen, defaults/Intent unchanged.
+
 ## 0.143.0 (149)
 - Capsule retract double animation, third failure
   (Barney video 22 Dec over Files, v142):

@@ -73,53 +73,27 @@ class V143Test {
             s, t + CAPSULE_MORPH_TWEEN_MS))
     }
 
-    @Test fun sequencedSquashRearmsWindowHold() {
-        val t = 80_000L
-        // Swipe-out interrupts the retract morph:
-        // visual flips to Pancake, hold armed, but
-        // the squash waits for the morph (260ms).
+    @Test fun singleTweenHoldCoversWholeMorph() {
+        // v144: no sequenced squash any more — the
+        // overlay is one progress tween (expanded->
+        // pancake 600ms) and the safety hold covers
+        // it whole; completion shrinks exactly once
+        // (pinned in V144Test).
+        val t = 60_000L
         var s = capsuleWindowGeometryInitial(
             CapsuleWindowKind.Expanded)
         s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t)
+            s, CapsuleWindowKind.Pancake, t,
+            holdMs = 760L)
         assertEquals(CapsuleWindowKind.Expanded,
             s.applied)
-        // Squash actually starts at morph end:
-        // hold re-arms from there, so the window
-        // cannot shrink mid-squash (300ms).
+        assertTrue(s.holdActive(t + 600))
         s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake,
-            t + CAPSULE_MORPH_TWEEN_MS,
-            extendHold = true)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(
-            t + CAPSULE_MORPH_TWEEN_MS + 300))
-        // After the re-armed hold, one shrink.
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake,
-            t + CAPSULE_MORPH_TWEEN_MS +
-                CAPSULE_WINDOW_HOLD_MS + 1)
+            s, CapsuleWindowKind.Pancake, t + 600,
+            holdMs = 760L, morphSettled = true)
         assertEquals(CapsuleWindowKind.Pancake,
             s.applied)
         assertTrue(s.settled)
-    }
-
-    @Test fun morphSettledNeverShrinksPancakeHold() {
-        // Service only passes morphSettled for a
-        // Mini visual; the pure step with the flag
-        // unset keeps the pancake hold intact even
-        // when a sequenced morph just ended.
-        val t = 90_000L
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t + 260)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + 261))
     }
 
     @Test fun pancakeAlphasAndOrderUnchanged() {
@@ -132,7 +106,7 @@ class V143Test {
     }
 
     @Test fun versionAndChangelog() {
-        assertEquals(149, CURRENT_VERSION_CODE)
+        assertEquals(150, CURRENT_VERSION_CODE)
         assertTrue(changelogEntries.any {
             it.code == 149 &&
                 it.version == "0.143.0" })

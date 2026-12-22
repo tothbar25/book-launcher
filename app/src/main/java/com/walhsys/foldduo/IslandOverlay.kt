@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -252,16 +253,11 @@ fun capsuleWindowGeometryStep(
         visual: CapsuleWindowKind,
         nowMs: Long,
         holdMs: Long = CAPSULE_WINDOW_HOLD_MS,
-        // v143: the inner morph itself reported it
-        // finished (expanded->mini) — shrink in that
-        // same beat instead of a second settle step
-        // on the hold timer 80ms later.
-        morphSettled: Boolean = false,
-        // v143: the pancake squash was sequenced
-        // after an interrupted morph and only starts
-        // now — re-arm the hold from squash start so
-        // the window never shrinks mid-squash.
-        extendHold: Boolean = false):
+        // v144: the single progress reported it
+        // completed — shrink in that same beat,
+        // exactly once, instead of a second settle
+        // step on a timer.
+        morphSettled: Boolean = false):
         CapsuleWindowGeometry {
     // Hidden: nothing visible to morph (last event
     // gone / launcher foreground) — shrink at once
@@ -283,7 +279,6 @@ fun capsuleWindowGeometryStep(
     if (morphSettled)
         return CapsuleWindowGeometry(visual, visual, 0L)
     val holdUntil = when {
-        extendHold -> nowMs + holdMs
         visual != state.visual -> nowMs + holdMs
         nowMs < state.holdUntilMs -> state.holdUntilMs
         else -> 0L }
@@ -340,14 +335,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // morph as a second settle step. Cleared on
     // configuration change with the corrections.
     private val calibratedKeys = mutableSetOf<String>()
-    // v143: inner morph running edges from
-    // SideIsland. Only a falling edge after a
-    // rising edge may shrink the window at morph
-    // end (setPhase at retract start, before the
-    // morph composition runs, must not).
-    private var morphWasRunning = false
+    // v144: the single overlay progress reported
+    // it completed — the one moment the held
+    // window may shrink (exactly once, in
+    // setPhase). No morph-running edges, no
+    // squash sequencing: there is one animation.
     private var morphSettledPending = false
-    private var squashHoldExtendPending = false
     // v112 closed-loop self-calibration (see
     // capsuleCalibrationCorrectionPx): measured
     // correction per phase+surface, applied to
@@ -1062,12 +1055,28 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 contentAlignment = if (islandLeft)
                                     Alignment.TopStart
                                 else Alignment.TopEnd) {
-                            CapsulePancakeTransition(
+                            // v144: ONE animation over
+                            // other apps — a single
+                            // progress Animatable
+                            // (OverlayCapsuleMorph)
+                            // drives expanded <->
+                            // minimised <-> pancake.
+                            // The home capsule keeps
+                            // its proven path; this
+                            // surface no longer
+                            // sequences a morph and a
+                            // squash.
+                            OverlayCapsuleMorph(
                                 pancaked = overlayPhase == 2,
                                 islandLeft = islandLeft,
                                 miniWidthDp = miniContainerDp(),
                                 expanded = IslandState.mode.value ==
                                     CapsuleMode.Expanded,
+                                animateAppear =
+                                    IslandState
+                                        .overlayAppearAnimated.value &&
+                                        !suppressAppear &&
+                                        overlayPhase != 2,
                                 onSummon = {
                                     // v108 (Barney: pancake
                                     // would not come out at
@@ -1082,69 +1091,33 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     leaveLauncherAtMs = 0L
                                     setPhase(1)
                                     IslandState.summonOverlay() },
-                                // v143: squash sequenced
-                                // after an interrupted
-                                // morph starts now —
-                                // re-arm the window hold
-                                // from here (setPhase).
-                                onSquashStart = {
-                                    squashHoldExtendPending =
+                                // v144: progress completed
+                                // — the fixed window may
+                                // shrink exactly once.
+                                onSettled = {
+                                    morphSettledPending =
                                         true
                                     handler.post {
                                         refresh() } })
-                                { showExpanded,
-                                  onMorphRunning ->
-                                Box {
-                                    SideIsland(prefs, islandLeft = islandLeft,
-                                        visualExpanded =
-                                            showExpanded,
-                                        onMorphRunningChange =
-                                            { running ->
-                                            if (running)
-                                                morphWasRunning =
-                                                    true
-                                            else if (
-                                                morphWasRunning) {
-                                                morphWasRunning =
-                                                    false
-                                                morphSettledPending =
-                                                    true
-                                                handler.post {
-                                                    refresh() }
-                                            } },
-                                        // v142: same expanded
-                                        // container cap home
-                                        // applies (v128) — the
-                                        // overlay lacked it, so
-                                        // its morph container
-                                        // differed from home.
-                                        modifier = Modifier.widthIn(
-                                            max =
-                                            CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
-                                        // Never replay the
-                                        // appearing animation
-                                        // over the pancake
-                                        // morph (home:
-                                        // animateAppear =
-                                        // !pancaked).
-                                        animateAppear =
-                                            IslandState
-                                                .overlayAppearAnimated.value &&
-                                                !suppressAppear &&
-                                                overlayPhase != 2,
-                                        // v142: window geometry
-                                        // is owned solely by
-                                        // the setPhase driver.
-                                        // This hook used to
-                                        // resize/shrink the
-                                        // window on its own
-                                        // timers (and fired on
-                                        // first composition /
-                                        // fresh windows) —
-                                        // one of the three
-                                        // racing drivers.
-                                        onExpandedChange = { })
-                                }
+                                { progress, onMeasured ->
+                                SideIsland(prefs,
+                                    islandLeft = islandLeft,
+                                    overlayProgress = progress,
+                                    onExpandedMeasuredHeightDp =
+                                        onMeasured,
+                                    modifier =
+                                        Modifier.fillMaxSize(),
+                                    // Appear is the same
+                                    // one progress (initial
+                                    // offset in the
+                                    // wrapper); SideIsland's
+                                    // own appear driver is
+                                    // home-only now.
+                                    animateAppear = false,
+                                    // v142: window geometry
+                                    // is owned solely by
+                                    // the setPhase driver.
+                                    onExpandedChange = { })
                             }
                             }
                             }
@@ -1291,19 +1264,25 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         val visual = capsuleWindowKind(phase, expanded)
         val now = System.currentTimeMillis()
-        // v143: morph-end shrink only for
-        // expanded->mini; a pancake visual still
-        // needs its squash hold (the morph that
-        // just ended was sequenced before it).
+        // v144: the one progress completed — shrink
+        // the fixed window exactly once, now, for
+        // any settled visual (mini or pancake).
         val morphSettled = morphSettledPending &&
-            visual == CapsuleWindowKind.Mini
+            visual != CapsuleWindowKind.Hidden
         morphSettledPending = false
-        val extendHold = squashHoldExtendPending
-        squashHoldExtendPending = false
         windowGeometry = capsuleWindowGeometryStep(
             windowGeometry, visual, now,
-            morphSettled = morphSettled,
-            extendHold = extendHold)
+            // Safety hold only: longer than the
+            // longest single tween (expanded->
+            // pancake, 600ms), so the timer can
+            // never shrink mid-morph; normally the
+            // completion callback above shrinks
+            // first and the timer refresh is a
+            // geometry no-op. It exists so a
+            // disposed composition can never leave
+            // a held full-size window behind.
+            holdMs = 760L,
+            morphSettled = morphSettled)
         // Shrink held for the morph: one refresh at
         // hold end applies the settled geometry.
         handler.removeCallbacks(morphHoldRefresh)
@@ -1551,7 +1530,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
 /** v45 (Barney: double animation, clearly — fix it
  *  everywhere, not just the Library): ONE Animatable
  *  progress drives the whole capsule<->pancake change
- *  in BOTH the launcher and the overlay. The old
+ *  in the launcher. v144: the OVERLAY no longer
+ *  uses this — it has its own single-axis driver
+ *  (OverlayCapsuleMorph above) because sequencing
+ *  this squash after SideIsland's morph was the
+ *  two-animations bug. Home is unchanged. The old
  *  AnimatedContent crossfade + SizeTransform, stacked
  *  with SideIsland's appearing animation and state
  *  flips during a swipe, could play the squash twice.
@@ -1562,6 +1545,149 @@ class IslandOverlayService : Service(), LifecycleOwner,
  *  restart or repeat. Expanded snaps progress to 0 so
  *  the inner expand/minimise morph is the only motion
  *  then. No springs (v40 vibration rule). */
+/** v144: THE overlay capsule animation — one
+ *  Animatable, one axis (0 expanded, 1 minimised,
+ *  2 pancake), every visual property a pure
+ *  function of it (capsuleOverlayGeometryAt in
+ *  Island.kt): container width/height, corner
+ *  radius, content alpha, swap thresholds,
+ *  pancake squash and centre translation.
+ *  Exactly one content is composed at any
+ *  progress — expanded cards, minimised pill or
+ *  edge handle, never co-drawn, never a duplicate
+ *  pill. State changes (auto deadline,
+ *  tap-outside, swipe, summon, ringing) only
+ *  retarget the same Animatable from its current
+ *  value, so interrupt/reverse is continuous and
+ *  expanded->pancake is one tween through
+ *  minimised geometry with no dwell. The window
+ *  stays fixed while this runs; onSettled fires
+ *  once when the progress completes and the
+ *  service shrinks the window in that beat.
+ *  Home does not use this — it keeps
+ *  CapsulePancakeTransition + SideIsland's morph,
+ *  unchanged. */
+@Composable
+fun OverlayCapsuleMorph(pancaked: Boolean,
+                        islandLeft: Boolean,
+                        expanded: Boolean,
+                        miniWidthDp: Float,
+                        animateAppear: Boolean,
+                        onSummon: () -> Unit,
+                        onSettled: () -> Unit,
+                        capsule: @Composable (
+                            progress: Float,
+                            onExpandedMeasuredHeightDp:
+                                (Float) -> Unit) -> Unit) {
+    val target = capsuleOverlayProgressTarget(
+        pancaked, expanded)
+    val animatorScale = rememberAnimatorDurationScale()
+    val density = androidx.compose.ui.platform
+        .LocalDensity.current.density
+    // Appear is the same one progress starting a
+    // half-unit towards the pancake — no separate
+    // fade/scale driver stacked on the morph.
+    val progress = remember {
+        Animatable(if (animateAppear)
+            (target + 0.49f).coerceAtMost(
+                CAPSULE_PROGRESS_PANCAKE)
+            else target) }
+    // Endpoint sizes frozen for the whole morph:
+    // a measurement arriving mid-tween (first
+    // expand) can never jump the container; it
+    // applies from the next settled state.
+    var measuredExpandedHeightDp by remember {
+        mutableStateOf<Float?>(null) }
+    val bubbleGroups = capsuleBubbleGroups(
+        IslandState.events.value).let {
+            (if (it.first.isNotEmpty()) 1 else 0) +
+            (if (it.second.isNotEmpty()) 1 else 0) }
+    fun currentEndpoints() = CapsuleOverlayEndpoints(
+        expandedWidthDp =
+            CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
+        expandedHeightDp = measuredExpandedHeightDp
+            ?: capsuleExpandedHeightEstimateDp(
+                bubbleGroups),
+        miniWidthDp = miniWidthDp)
+    var frozenEnds by remember {
+        mutableStateOf(currentEndpoints()) }
+    val p = progress.value
+    val settled = p == target && !progress.isRunning
+    androidx.compose.runtime.SideEffect {
+        if (settled) {
+            val ends = currentEndpoints()
+            if (ends != frozenEnds) frozenEnds = ends
+        }
+    }
+    // The one animation. A refresh/raise/
+    // calibration recomposition with the same
+    // target does not restart it (LaunchedEffect
+    // keys on target only); a new target retargets
+    // from the current value.
+    LaunchedEffect(target) {
+        if (progress.value != target) {
+            progress.animateTo(target,
+                tween(a11yAnimationDurationMs(
+                    capsuleOverlayMorphDurationMs(
+                        progress.value, target),
+                    animatorScale),
+                    easing = FastOutSlowInEasing))
+            onSettled()
+        }
+    }
+    val geo = capsuleOverlayGeometryAt(p, frozenEnds)
+    val content = capsuleOverlayContentAt(p)
+    // Natural (settled) size of the one composed
+    // content, anchored at the settled edge inside
+    // the morphing container: content never
+    // reflows, the clipped container reveals it.
+    val naturalWidthDp = when (content) {
+        CapsuleOverlayContent.Expanded ->
+            frozenEnds.expandedWidthDp
+        CapsuleOverlayContent.Minimised ->
+            frozenEnds.miniWidthDp
+        CapsuleOverlayContent.Pancake ->
+            frozenEnds.pancakeWidthDp }
+    val naturalHeightDp = when (content) {
+        CapsuleOverlayContent.Expanded ->
+            frozenEnds.expandedHeightDp
+        CapsuleOverlayContent.Minimised ->
+            frozenEnds.miniHeightDp
+        CapsuleOverlayContent.Pancake ->
+            frozenEnds.pancakeHeightDp }
+    Box(Modifier.width(geo.widthDp.dp)
+            .height(geo.heightDp.dp)
+            // Clip only while morphing: at rest the
+            // bubble shadow must not be cut (settled
+            // visuals unchanged).
+            .then(if (settled) Modifier
+                else Modifier.clip(RoundedCornerShape(
+                    geo.cornerRadiusDp.dp)))
+            .graphicsLayer {
+                alpha = geo.contentAlpha
+                scaleX = geo.scaleX
+                translationY = geo.translationYDp *
+                    density
+                transformOrigin = TransformOrigin(
+                    if (islandLeft) 0f else 1f, 0.5f)
+            },
+        contentAlignment = if (islandLeft)
+            Alignment.TopStart else Alignment.TopEnd) {
+        Box(Modifier.requiredSize(
+                naturalWidthDp.dp, naturalHeightDp.dp),
+            contentAlignment = if (islandLeft)
+                Alignment.TopStart else Alignment.TopEnd) {
+            if (content ==
+                    CapsuleOverlayContent.Pancake)
+                EdgePancake(islandLeft, onSummon)
+            else capsule(p) { measured ->
+                if (measured > 0f)
+                    measuredExpandedHeightDp =
+                        measured }
+        }
+    }
+}
+
 @Composable
 fun CapsulePancakeTransition(pancaked: Boolean,
                              islandLeft: Boolean,

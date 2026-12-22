@@ -1,4 +1,4 @@
-# Fold Duo v15 baseline profile (hand-written startup rules; the
+# Boo(k) baseline profile (hand-written v15, rules unchanged) (hand-written startup rules; the
 # profileinstaller library compiles these on install so first launch
 # after install/update skips JIT warm-up on the hot path).
 Lcom/walhsys/foldduo/MainActivity;

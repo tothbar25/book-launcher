@@ -5,6 +5,34 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.139.0 (145)
+- Brick 1.4 internal naming cleanup (22 Dec 2026),
+  audit-first. Every Fold Duo/Foldio/foldduo
+  occurrence classified in docs/NAMING.md.
+- Verdict: the code namespace stays
+  com.walhsys.foldduo. It is not merely internal:
+  manifest component class names are stored by
+  Android for the notification listener and
+  accessibility service bindings, and external
+  tools (Good Lock, One Hand Operation+) can bind
+  the Search/Settings components and actions.
+  Renaming would silently disable the Live
+  Capsule listener and gesture service until
+  re-enabled. Cosmetic benefit, real regression:
+  parked permanently, documented.
+- Cleaned where safe: stale Fold Duo/Duo comments
+  (baseline profile header, widget log comment,
+  shortcut/settings icon comments). No class, file
+  or identifier carried the old name; user-visible
+  strings were already Boo(k) throughout.
+- Must-stay identifiers unchanged: applicationId,
+  component names, intent actions, task affinities,
+  shortcut id/target, "foldduo" prefs file and keys,
+  baseline profile class rules, Discover user-agent.
+- No behaviour, visual, default, gesture, capsule
+  or Intent Engine change. No new permission/
+  endpoint/telemetry.
+
 ## 0.138.0 (144)
 - Brick 1.2 fold posture, audit must-fix 10
   (21 Dec 2026).

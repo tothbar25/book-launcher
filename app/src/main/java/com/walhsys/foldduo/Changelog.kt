@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 144
+const val CURRENT_VERSION_CODE = 145
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.139.0", 145,
+        "Internal tidy, nothing changes",
+        "\u2022 Housekeeping only: old internal naming from before Boo(k) was Boo(k) has been audited and cleaned where it was safe to do so, and the identifiers Android itself uses to remember your home app, notification access and accessibility service are deliberately kept exactly as they are, so nothing needs re-enabling.\n\u2022 Installs straight over v138. No new permission, endpoint or data sharing, and no visual, default, gesture, capsule or Intent Engine change.",
+        "Bels\u0151 rendrak\u00e1s, semmi nem v\u00e1ltozik",
+        "\u2022 Csak h\u00e1ztart\u00e1s: a Boo(k) el\u0151tti r\u00e9gi bels\u0151 elnevez\u00e9seket \u00e1tvizsg\u00e1ltuk, \u00e9s ahol biztons\u00e1gos volt, kitakar\u00edtottuk; azokat az azonos\u00edt\u00f3kat viszont, amelyekkel maga az Android jegyzi meg a kezd\u0151k\u00e9perny\u0151-alkalmaz\u00e1sodat, az \u00e9rtes\u00edt\u00e9shozz\u00e1f\u00e9r\u00e9st \u00e9s az akad\u00e1lymentess\u00e9gi szolg\u00e1ltat\u00e1st, sz\u00e1nd\u00e9kosan pontosan \u00fagy hagytuk, ahogy voltak, \u00edgy semmit nem kell \u00fajra enged\u00e9lyezni.\n\u2022 Egyenesen a v138 f\u00f6l\u00e9 telep\u00fcl. Nincs \u00faj enged\u00e9ly, v\u00e9gpont vagy adatmegoszt\u00e1s, \u00e9s nincs l\u00e1tv\u00e1ny-, alap\u00e9rtelmez\u00e9s-, gesztus-, kapszula- vagy Sz\u00e1nd\u00e9kmotor-v\u00e1ltoz\u00e1s."),
     ChangelogEntry("0.138.0", 144,
         "Fold posture: hinge and Flex avoidance",
         "• Half-open like a laptop or a book, Boo(k) now keeps the dock, search, taskbar handle and shown bar, capsule and Undo pill out of the hinge and the lower Flex half. In book posture the centred bottom dock shifts into one half, and a page drag starting on the hinge needs a real pickup before it turns a page. Changing posture mid-gesture cancels the gesture instead of firing it on release.\n• Settings, Dock & taskbar, Fold posture: Avoid hinge/Flex is the default, Keep positions switches it off. Honestly: Boo(k) cannot see Samsung's Flex panel itself, so it uses the half-opened tabletop posture (hinge angle plus screen rotation) as the signal, with the hinge estimated at the centre. Flat, cover screen and slab phones never move.\n• Installs straight over v137. No new permission, endpoint or data sharing, and no visual, default, gesture, capsule or Intent Engine change when flat.",

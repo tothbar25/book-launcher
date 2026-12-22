@@ -192,7 +192,7 @@ fun rememberHomeWidgetFlow(prefs: Prefs, widgetHost: AppWidgetHost,
     //  * Samsung's picker returns the chosen id in the result Intent; we
     //    ignored it and trusted our allocated id -> now read it back.
     //  * every failure path cancelled silently -> now a visible toast with
-    //    the stage that failed, plus Logcat under tag FoldDuo.
+    //    the stage that failed, plus Logcat under tag Boo(k).
     fun widgetToast(msg: String) {
         Log.w("Boo(k)", "widget: $msg")
         Toast.makeText(context, tr(msg), Toast.LENGTH_LONG).show()

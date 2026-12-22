@@ -5,14 +5,14 @@ import org.junit.Assert.*
 class V131Test {
  @Test fun versionAndChangelog() {
   assertTrue(CURRENT_VERSION_CODE >= 137)
-  assertEquals(137, changelogEntries[2].code)
-  assertEquals("0.131.0", changelogEntries[2].version)
+  assertTrue(changelogEntries.any { it.code == 137 })
+  assertEquals("0.131.0", changelogEntries.first { it.code == 137 }.version)
   // EN + HU bodies both present and mention Play.
-  assertTrue(changelogEntries[2].bodyEn
+  assertTrue(changelogEntries.first { it.code == 137 }.bodyEn
    .contains("Google Play"))
-  assertTrue(changelogEntries[2].bodyHu
+  assertTrue(changelogEntries.first { it.code == 137 }.bodyHu
    .contains("Google Play"))
   // Previous entry preserved directly below.
-  assertEquals(136, changelogEntries[3].code)
+  assertTrue(changelogEntries.any { it.code == 136 })
  }
 }

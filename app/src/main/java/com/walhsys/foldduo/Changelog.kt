@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 145
+const val CURRENT_VERSION_CODE = 146
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.140.0", 146,
+        "Taskbar slides in, capsule morphs smoothly",
+        "\u2022 The taskbar dock now slides out from its edge \u2014 left, right or bottom \u2014 instead of popping up fully formed over other apps, and slides back the same way. It lands on exactly the same pixels as before; only the arrival changes. Interrupting it mid-slide reverses cleanly from where it is.\n\u2022 The Live Capsule morph is polished both ways: extended to minimised, minimised to the edge handle, and back. The capsule window now holds its size until the morph finishes instead of shrinking and jumping on the first frame, and the crossfade stays inside the morph bounds, so there is no snap, arc or ghosting. Icons, counts, the call timer and +N never clip or jump.\n\u2022 The taskbar dock now lands at exactly the height you set on the home screen \u2014 on some phones it opened higher over other apps than at home. It now anchors to the measured home dock position, the same reference its handle already used.\n\u2022 Installs straight over v139. No new permission, endpoint or data sharing, and no visual, default, gesture or Intent Engine change.",
+        "A t\u00e1lca becs\u00faszik, a kapszula sim\u00e1n alakul",
+        "\u2022 A t\u00e1lca dokkja mostant\u00f3l a sz\u00e9l\u00e9r\u0151l cs\u00faszik ki \u2014 balr\u00f3l, jobbr\u00f3l vagy alulr\u00f3l \u2014, ahelyett hogy k\u00e9szen pattanna fel m\u00e1s alkalmaz\u00e1sok f\u00f6l\u00f6tt, \u00e9s ugyan\u00edgy cs\u00faszik vissza. Pontosan ugyanazokra a pixelekre \u00e9rkezik, mint eddig; csak az \u00e9rkez\u00e9s v\u00e1ltozik. Ha cs\u00fasz\u00e1s k\u00f6zben megszak\u00edtod, tiszt\u00e1n visszafordul onnan, ahol tart.\n\u2022 Az \u00c9l\u0151 Kapszula \u00e1talakul\u00e1sa mindk\u00e9t ir\u00e1nyban finomodott: kinyitottb\u00f3l minim\u00e1lisba, minim\u00e1lisb\u00f3l a sz\u00e9ls\u0151 foganty\u00faba, \u00e9s vissza. A kapszula ablaka mostant\u00f3l megtartja a m\u00e9ret\u00e9t, am\u00edg az \u00e1talakul\u00e1s v\u00e9get nem \u00e9r, ahelyett hogy az els\u0151 k\u00e9pkock\u00e1n zsugorodna \u00e9s ugrana, az \u00e1tt\u0171n\u00e9s pedig az \u00e1talakul\u00e1s hat\u00e1rain bel\u00fcl marad, \u00edgy nincs pattan\u00e1s, \u00edv vagy szellemk\u00e9p. Az ikonok, sz\u00e1mok, h\u00edv\u00e1sid\u0151z\u00edt\u0151 \u00e9s +N sosem v\u00e1g\u00f3dnak le vagy ugranak.\n\u2022 A t\u00e1lca dokkja mostant\u00f3l pontosan azon a magass\u00e1gon \u00e9rkezik, amit a kezd\u0151k\u00e9perny\u0151n be\u00e1ll\u00edtott\u00e1l \u2014 egyes telefonokon magasabban ny\u00edlt meg m\u00e1s alkalmaz\u00e1sok f\u00f6l\u00f6tt, mint otthon. Mostant\u00f3l a m\u00e9rt otthoni dokkpoz\u00edci\u00f3hoz igazodik, ugyanahhoz a referenci\u00e1hoz, amit a foganty\u00faja m\u00e1r haszn\u00e1lt.\n\u2022 Egyenesen a v139 f\u00f6l\u00e9 telep\u00fcl. Nincs \u00faj enged\u00e9ly, v\u00e9gpont vagy adatmegoszt\u00e1s, \u00e9s nincs l\u00e1tv\u00e1ny-, alap\u00e9rtelmez\u00e9s-, gesztus- vagy Sz\u00e1nd\u00e9kmotor-v\u00e1ltoz\u00e1s."),
     ChangelogEntry("0.139.0", 145,
         "Internal tidy, nothing changes",
         "\u2022 Housekeeping only: old internal naming from before Boo(k) was Boo(k) has been audited and cleaned where it was safe to do so, and the identifiers Android itself uses to remember your home app, notification access and accessibility service are deliberately kept exactly as they are, so nothing needs re-enabling.\n\u2022 Installs straight over v138. No new permission, endpoint or data sharing, and no visual, default, gesture, capsule or Intent Engine change.",

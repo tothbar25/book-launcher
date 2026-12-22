@@ -1,0 +1,85 @@
+package com.walhsys.foldduo
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class V140Test {
+    @Test fun freshSummonStartsOffEdge() {
+        // Captured at build time, before shown flips.
+        assertEquals(1f, taskbarSlideInitial(
+            shown = false, libraryOpen = false,
+            railWindow = false))
+        // Window swaps while shown never re-slide.
+        assertEquals(0f, taskbarSlideInitial(
+            shown = true, libraryOpen = false,
+            railWindow = false))
+        assertEquals(0f, taskbarSlideInitial(
+            shown = true, libraryOpen = true,
+            railWindow = true))
+    }
+
+    @Test fun slideOffsetsMirrorPerEdge() {
+        assertEquals(104f to 0f,
+            taskbarSlideOffsetDp("right", 1f))
+        assertEquals(-104f to 0f,
+            taskbarSlideOffsetDp("left", 1f))
+        assertEquals(0f to 128f,
+            taskbarSlideOffsetDp("bottom", 1f))
+        assertEquals(0f to 0f,
+            taskbarSlideOffsetDp("right", 0f))
+        assertTrue(taskbarShownWindowRemovalDelayMs() >
+            TASKBAR_SLIDE_MS)
+    }
+
+    @Test fun capsuleWindowHoldCoversMorph() {
+        assertTrue(CAPSULE_WINDOW_HOLD_MS >
+            CAPSULE_MORPH_TWEEN_MS)
+        assertTrue(capsuleWindowHoldActive(1000L, 1340L))
+        assertFalse(capsuleWindowHoldActive(1340L, 1340L))
+        assertFalse(capsuleWindowHoldActive(2000L, 1340L))
+    }
+
+    @Test fun morphCrossfadeInsideBounds() {
+        assertTrue(CAPSULE_MORPH_CLIP)
+        assertTrue(CAPSULE_MORPH_FADE_MS +
+            CAPSULE_MORPH_FADE_DELAY_MS <=
+            CAPSULE_MORPH_TWEEN_MS)
+        assertFalse(CAPSULE_BUBBLE_NESTED_SIZE_ANIM)
+    }
+
+    @Test fun taskbarDockAnchorsToMeasuredCentre() {
+        // David slab: home centre measured, taskbar
+        // rail inner height differs from home's —
+        // derived bias must land centre exactly.
+        val padded = 760f; val reserve = 24
+        val dockH = 340f; val centre = 520f
+        val bias = taskbarDockBiasForMeasuredCentre(
+            centre, 0.4f, 0.4f, padded, reserve, dockH)!!
+        val inner = padded - 72f - reserve
+        val landed = 72f + dockH / 2f +
+            (inner - dockH) * (bias + 1f) / 2f
+        assertEquals(centre, landed, 0.01f)
+        // Bias moved since measurement: centre
+        // shifts by true travel, trigger agrees.
+        val moved = taskbarDockBiasForMeasuredCentre(
+            centre, 0.4f, 0.6f, padded, reserve, dockH)!!
+        assertTrue(moved > bias)
+        // No measurement = fallback.
+        assertEquals(null,
+            taskbarDockBiasForMeasuredCentre(
+                -1f, Float.NaN, 0.4f, padded,
+                reserve, dockH))
+    }
+
+    @Test fun pancakeAlphasNeverGhostTogether() {
+        assertEquals(1f, capsulePancakeOutAlpha(0f))
+        assertEquals(0f, capsulePancakeInAlpha(0f))
+        assertEquals(0f, capsulePancakeOutAlpha(1f))
+        assertEquals(1f, capsulePancakeInAlpha(1f))
+        // Mid-flight neither is at full strength.
+        assertTrue(capsulePancakeOutAlpha(0.5f) < 0.8f)
+        assertTrue(capsulePancakeInAlpha(0.5f) < 0.3f)
+    }
+}

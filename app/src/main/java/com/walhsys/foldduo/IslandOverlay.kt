@@ -99,6 +99,32 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * pancake springs it back out; returning to Boo(k) brings the
  * in-launcher capsule out with the same edge animation.
  */
+/** v140 (Barney video over Amazon: capsule morph
+ *  abrupt/jumpy): the overlay WINDOW must hold its
+ *  larger geometry until the morph finishes.
+ *  onExpandedChange already delayed its shrink
+ *  340ms, but refresh()/setPhase() re-synced size
+ *  and Y from the flipped state immediately, so
+ *  the window shrank and jumped to the anchor Y
+ *  on frame one, crushing the morph the v128
+ *  container hold was protecting. Same for
+ *  minimised -> pancake (window 36dp instantly).
+ *  Hold = morph + a frame or two; growth
+ *  (pancake -> minimised, minimised -> expanded)
+ *  stays immediate so nothing clips. Pure. */
+const val CAPSULE_WINDOW_HOLD_MS = 340L
+fun capsuleWindowHoldActive(nowMs: Long,
+                            holdUntilMs: Long): Boolean =
+    nowMs < holdUntilMs
+/** v140: crossfade curves for capsule<->pancake,
+ *  one progress: outgoing stays readable longer,
+ *  incoming arrives late — no translucent ghost
+ *  pair at mid-flight. Pure. */
+fun capsulePancakeOutAlpha(p: Float): Float =
+    1f - p.coerceIn(0f, 1f).let { it * it }
+fun capsulePancakeInAlpha(p: Float): Float =
+    p.coerceIn(0f, 1f).let { it * it }
+
 class IslandOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -126,6 +152,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // span so the card/bubble never jumps vertically
     // crossing expand/minimise.
     private var windowFullScreen by mutableStateOf(false)
+    // v140: window-geometry hold during morphs.
+    private var expandedHoldUntilMs = 0L
+    private var miniHoldUntilMs = 0L
+    private var lastExpandedForHold = false
+    private val morphHoldRefresh = Runnable { refresh() }
     // v112 closed-loop self-calibration (see
     // capsuleCalibrationCorrectionPx): measured
     // correction per phase+surface, applied to
@@ -1056,6 +1087,34 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val params = view.layoutParams as WindowManager.LayoutParams
         val expanded = IslandState.mode.value ==
             CapsuleMode.Expanded && phase == 1
+        // v140: detect shrink transitions and hold
+        // the larger window until the morph ends.
+        val nowHoldMs = System.currentTimeMillis()
+        if (lastExpandedForHold && !expanded &&
+                phase == 1) {
+            expandedHoldUntilMs =
+                nowHoldMs + CAPSULE_WINDOW_HOLD_MS
+            handler.removeCallbacks(morphHoldRefresh)
+            handler.postDelayed(morphHoldRefresh,
+                CAPSULE_WINDOW_HOLD_MS + 20L)
+        }
+        if (previous == 1 && phase == 2 &&
+                !lastExpandedForHold) {
+            miniHoldUntilMs =
+                nowHoldMs + CAPSULE_WINDOW_HOLD_MS
+            handler.removeCallbacks(morphHoldRefresh)
+            handler.postDelayed(morphHoldRefresh,
+                CAPSULE_WINDOW_HOLD_MS + 20L)
+        }
+        lastExpandedForHold = expanded
+        val holdExpanded = phase == 1 &&
+            capsuleWindowHoldActive(nowHoldMs,
+                expandedHoldUntilMs)
+        val holdMini = phase == 2 &&
+            capsuleWindowHoldActive(nowHoldMs,
+                miniHoldUntilMs)
+        val windowExpanded = expanded || holdExpanded
+        if (holdExpanded) windowFullScreen = true
         // v68: inline reply needs keyboard focus over
         // other apps — drop FLAG_NOT_FOCUSABLE (and ask
         // for the soft keyboard) only while replying.
@@ -1109,19 +1168,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
             dp(undoPillWindowHeightDp(
                 resources.configuration.fontScale)) else 0
         val wantW = maxOf(when {
-            expanded -> expW
+            windowExpanded -> expW
             phase == 0 -> 1
+            holdMini -> miniWindowWidthPx()
             phase == 2 -> dp(36)
             else -> miniWindowWidthPx() }, undoW)
         val wantH = maxOf(when {
-            expanded -> expH
+            windowExpanded -> expH
             phase == 0 -> 1
+            holdMini -> dp(60)
             phase == 2 -> dp(72)
             else -> dp(60) }, undoH)
         // v96: expanded full-screen window sits at Y=0
         // (offset internal); minimised/pancake keep the
         // centred anchor, identical to home.
-        val wantY = desiredWindowYPx(expanded, phase,
+        val wantY = desiredWindowYPx(windowExpanded, phase,
             capsuleWindowYPx(PrefsStore.get(this)))
         // Only touch the window when something actually
         // differs (refresh ticks every 400ms).
@@ -1152,7 +1213,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // minimised height, internal expanded padding
         // must go with it (same screen position via
         // restored window Y).
-        if (!expanded && params.height <= dp(72))
+        if (!windowExpanded && params.height <= dp(72))
             windowFullScreen = false
         view.visibility = View.VISIBLE
         // v109 root cause: pancake flush in back-gesture
@@ -1217,8 +1278,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // full-screen window stays Y=0, offset is
             // internal padding matching home.
             val y = desiredWindowYPx(
-                IslandState.mode.value ==
-                    CapsuleMode.Expanded &&
+                (IslandState.mode.value ==
+                    CapsuleMode.Expanded ||
+                    capsuleWindowHoldActive(
+                        System.currentTimeMillis(),
+                        expandedHoldUntilMs)) &&
                     overlayPhase == 1,
                 overlayPhase, capsuleWindowYPx(prefs))
             if (dockRight != lastDockRight || params.y != y ||
@@ -1461,7 +1525,7 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // at all — its click targets sat over the
         // pancake strip and ate the summon tap.
         if (p < 0.99f) Box(Modifier.graphicsLayer {
-                alpha = 1f - p
+                alpha = capsulePancakeOutAlpha(p)
                 scaleX = 1f - 0.72f * p
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0f else 1f, 0.5f)
@@ -1472,7 +1536,7 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // and the fading capsule cannot cover Sort or
         // swallow touches meant for the page.
         if (p > 0.01f) Box(Modifier.graphicsLayer {
-                alpha = p
+                alpha = capsulePancakeInAlpha(p)
                 scaleX = 0.35f + 0.65f * p
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0f else 1f, 0.5f)

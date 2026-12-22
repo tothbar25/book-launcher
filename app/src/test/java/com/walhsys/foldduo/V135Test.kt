@@ -9,8 +9,8 @@ import org.junit.Test
 class V135Test {
 
     @Test fun versionAndChangelog() {
-        assertEquals(141, CURRENT_VERSION_CODE)
-        val top = changelogEntries.first()
+        assertTrue(CURRENT_VERSION_CODE >= 141)
+        val top = changelogEntries.first { it.code == 141 }
         assertEquals("0.135.0", top.version)
         assertEquals(141, top.code)
         assertTrue(top.bodyEn.contains("Off"))

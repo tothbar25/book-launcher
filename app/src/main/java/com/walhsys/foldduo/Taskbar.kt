@@ -1589,6 +1589,11 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             railDockPos: String = "bottom",
                             railBandDp: Int = 118) {
         val prefs = PrefsStore.get(this)
+        // v140: capture slide start NOW, before
+        // updateShown flips shown (see slideAnim).
+        val slideInitialAtBuild = if (shownWindow)
+            taskbarSlideInitial(shown, libraryOpen,
+                railWindow) else 0f
         // v105: shown window root consumes Back
         // while focusable; trigger stays plain
         // (never focusable, never eats Back).
@@ -1964,12 +1969,22 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             // Animatable starts off-edge
                             // (1f) and animates in from
                             // the dock's own side/bottom.
+                            // v140 ROOT CAUSE (Barney video:
+                            // dock pops fully formed): this
+                            // composition first runs on
+                            // attach, AFTER updateShown has
+                            // already flipped shown=true, so
+                            // reading shown here gave
+                            // initial 0 = at rest, no slide.
+                            // slideInitialAtBuild was captured
+                            // in buildWindow before the flip
+                            // (fresh summon = off-edge 1f;
+                            // Library/menu window swaps while
+                            // shown = 0f, no re-slide).
                             val slideAnim = remember {
                                 androidx.compose.animation
                                     .core.Animatable(
-                                        taskbarSlideInitial(
-                                            shown, libraryOpen,
-                                            railWindow)) }
+                                        slideInitialAtBuild) }
                             val animatorScale =
                                 rememberAnimatorDurationScale()
                             LaunchedEffect(shown) {
@@ -1977,7 +1992,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                     if (shown) 0f else 1f,
                                     tween(a11yAnimationDurationMs(
                                         TASKBAR_SLIDE_MS,
-                                        animatorScale))) }
+                                        animatorScale),
+                                        easing = androidx.compose
+                                            .animation.core
+                                            .FastOutSlowInEasing)) }
                             val slide = slideAnim.value
                             // v102: Library handle geometry
                             // anchors to the dock's actual
@@ -2792,13 +2810,41 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                                         // trigger agree
                                                         // on the dock
                                                         // centre.
-                                                        sideDockBiasForSurface(
+                                                        // v140: anchor
+                                                        // to the
+                                                        // measured home
+                                                        // dock centre
+                                                        // (David: copy
+                                                        // opened higher
+                                                        // than home).
+                                                        taskbarDockBiasForMeasuredCentre(
+                                                            // Same surface
+                                                            // only (width
+                                                            // match; height
+                                                            // accounting
+                                                            // differs
+                                                            // activity vs
+                                                            // service).
+                                                            if (prefs.dockCentreScreenWDp ==
+                                                                    config.screenWidthDp)
+                                                                prefs.dockCentreDp
+                                                            else -1f,
+                                                            prefs.dockCentreBias,
                                                             prefs.sideDockBias,
-                                                            androidx.compose.ui
-                                                                .platform
-                                                                .LocalConfiguration
-                                                                .current
-                                                                .screenHeightDp))) {
+                                                            (rootSize.height /
+                                                                resources.displayMetrics.density) -
+                                                                frameInsets.first -
+                                                                frameInsets.second,
+                                                            sideSearchReserveDp(
+                                                                prefs.searchButtonStyle),
+                                                            prefs.dockCentreHeightDp)
+                                                            ?: sideDockBiasForSurface(
+                                                                prefs.sideDockBias,
+                                                                androidx.compose.ui
+                                                                    .platform
+                                                                    .LocalConfiguration
+                                                                    .current
+                                                                    .screenHeightDp))) {
                                             TaskbarDock()
                                         }
                                         if (prefs.searchButtonStyle == "separate")
@@ -2899,10 +2945,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                                         // separately.
                                         .then(if (slide > 0.001f)
                                             Modifier.graphicsLayer {
-                                                translationX =
-                                                    slideX.dp.toPx()
-                                                translationY =
-                                                    slideY.dp.toPx()
+                                                // v140: root Box
+                                                // already carries
+                                                // the slide
+                                                // translation;
+                                                // applying it again
+                                                // here moved the
+                                                // submenu 2x.
                                                 alpha = 1f - slide }
                                             else Modifier)
                                         .align(

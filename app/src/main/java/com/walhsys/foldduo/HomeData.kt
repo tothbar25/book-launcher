@@ -1980,6 +1980,50 @@ fun sideDockTriggerCentreDp(surfaceHeightDp: Int,
         bottomReserveDp = bottomReserveDp,
         dockHeightDp = dockHeightDp)
 }
+/** v140 (David slab screenshots: taskbar dock
+ *  opens ~8% of screen height higher than the
+ *  home dock he set): the trigger already anchors
+ *  to the MEASURED home dock centre (v123), but
+ *  the dock copy itself re-derived its position
+ *  from bias inside a differently-measured
+ *  container (activity padded frame vs overlay
+ *  full-display window + recorded frame pads;
+ *  service/activity config heights need not
+ *  agree), so the two containers drifted. Fix:
+ *  one shared geometry source — the measured
+ *  centre. This returns the BiasAlignment bias
+ *  that puts the taskbar dock centre exactly on
+ *  the measured home centre (bias changes since
+ *  the measurement applied with true travel, as
+ *  the trigger does), given the taskbar rail's
+ *  actual inner height. Null = no usable
+ *  measurement, caller falls back to the bias.
+ *  Pure, inverse of sideDockCentreDp. */
+fun taskbarDockBiasForMeasuredCentre(
+        measuredCentreDp: Float,
+        measuredBias: Float,
+        currentBias: Float,
+        paddedHeightDp: Float,
+        bottomReserveDp: Int,
+        dockHeightDp: Float): Float? {
+    if (measuredCentreDp < 0f ||
+        measuredBias.isNaN() ||
+        dockHeightDp <= 0f) return null
+    val target = sideDockTriggerCentreDp(
+        paddedHeightDp.toInt(), currentBias,
+        bottomReserveDp = bottomReserveDp,
+        dockHeightDp = dockHeightDp,
+        measuredCentreDp = measuredCentreDp,
+        measuredBias = measuredBias)
+    val inner = paddedHeightDp - 72f -
+        bottomReserveDp
+    val travel = inner - dockHeightDp
+    if (travel <= 0f) return null
+    val bias = 2f * ((target - 72f) -
+        dockHeightDp / 2f) / travel - 1f
+    return bias.coerceIn(-1f, 1f)
+}
+
 /** v121: release snap for the dock-height drag:
  *  magnet to the default near it, else nearest
  *  0.05 step. Pure. */

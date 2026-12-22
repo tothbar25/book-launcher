@@ -4166,6 +4166,9 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     ContentTransform(
                         fadeIn(tween(a11yAnimationDurationMs(
                             CAPSULE_MORPH_FADE_MS, animatorScale),
+                            delayMillis = a11yAnimationDurationMs(
+                                CAPSULE_MORPH_FADE_DELAY_MS,
+                                animatorScale),
                             easing = androidx.compose.animation.core
                                 .FastOutSlowInEasing)),
                         fadeOut(tween(a11yAnimationDurationMs(

@@ -5,6 +5,49 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.140.0 (146)
+- Taskbar dock slides out from its edge instead
+  of popping up (Barney video 22 Dec, over Muse).
+  Root cause: slide Animatable initial was read
+  at first composition, which runs on attach
+  AFTER updateShown flipped shown=true, so it
+  started at rest (0f) every summon. Initial now
+  captured in buildWindow before the flip;
+  Library/menu window swaps while shown still
+  start at rest (no re-slide). One Animatable,
+  FastOutSlowIn, graphicsLayer translation inside
+  the fixed full-display window, final geometry
+  unchanged, interrupt reverses from current
+  value. Submenu double-translation removed
+  (root already carries the slide).
+- Capsule morph polish (Barney video over
+  Amazon): extended->minimised and
+  minimised->pancake (and reverse) one smooth
+  morph. Root cause: refresh()/setPhase()
+  re-synced overlay window size/Y from the
+  flipped state immediately, defeating the
+  delayed shrink — window shrank/jumped frame
+  one, crushing the v128 container hold. Window
+  now holds expanded/mini geometry 340ms until
+  morph ends, then settles; growth immediate.
+  Crossfade 200ms + 60ms incoming delay inside
+  clipped SizeTransform bounds; pancake alpha
+  curves squared so states never ghost together.
+  Swipe still only pancakes, Undo/dismiss,
+  capsule-above-taskbar unchanged.
+- Taskbar dock exact-copy geometry (David slab
+  screenshots: dock opened ~8% higher over
+  Chrome than set on home): trigger anchored to
+  measured home dock centre since v123, dock
+  copy re-derived from bias in a differently
+  measured container and drifted. Copy now
+  anchors to the same measured centre
+  (taskbarDockBiasForMeasuredCentre, same-
+  surface width guard, bias-delta travel as
+  trigger); slide final frame = home geometry.
+- No new permission/endpoint/telemetry, no
+  visual/default/gesture/Intent change.
+
 ## 0.139.0 (145)
 - Brick 1.4 internal naming cleanup (22 Dec 2026),
   audit-first. Every Fold Duo/Foldio/foldduo

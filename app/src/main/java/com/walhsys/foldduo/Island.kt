@@ -1837,7 +1837,12 @@ fun CapsuleMiniTimerText(text: String) {
  *  content animates inside it). Pure constants so
  *  the regression is unit-tested. */
 const val CAPSULE_MORPH_CLIP = true
-const val CAPSULE_MORPH_FADE_MS = 260
+// v140: crossfade inside the clipped bounds,
+// shorter than the size morph and incoming
+// delayed, so the two states are never both
+// translucent at full strength mid-flight.
+const val CAPSULE_MORPH_FADE_MS = 200
+const val CAPSULE_MORPH_FADE_DELAY_MS = 60
 const val CAPSULE_MORPH_TWEEN_MS = 260
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
 

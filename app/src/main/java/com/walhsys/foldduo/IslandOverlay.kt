@@ -251,7 +251,17 @@ fun capsuleWindowGeometryStep(
         state: CapsuleWindowGeometry,
         visual: CapsuleWindowKind,
         nowMs: Long,
-        holdMs: Long = CAPSULE_WINDOW_HOLD_MS):
+        holdMs: Long = CAPSULE_WINDOW_HOLD_MS,
+        // v143: the inner morph itself reported it
+        // finished (expanded->mini) — shrink in that
+        // same beat instead of a second settle step
+        // on the hold timer 80ms later.
+        morphSettled: Boolean = false,
+        // v143: the pancake squash was sequenced
+        // after an interrupted morph and only starts
+        // now — re-arm the hold from squash start so
+        // the window never shrinks mid-squash.
+        extendHold: Boolean = false):
         CapsuleWindowGeometry {
     // Hidden: nothing visible to morph (last event
     // gone / launcher foreground) — shrink at once
@@ -270,7 +280,10 @@ fun capsuleWindowGeometryStep(
     // expanded->pancake->summon-mini) restarts the
     // hold from that change, so the shrink never
     // lands mid-morph on any path.
+    if (morphSettled)
+        return CapsuleWindowGeometry(visual, visual, 0L)
     val holdUntil = when {
+        extendHold -> nowMs + holdMs
         visual != state.visual -> nowMs + holdMs
         nowMs < state.holdUntilMs -> state.holdUntilMs
         else -> 0L }
@@ -320,7 +333,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private val raiseRetry = Runnable { raiseAboveTaskbar() }
     // v142: calibration only on settled geometry
     // change, never on every refresh/setPhase.
-    private var lastCalibrationKey: String? = null
+    // v143: once per settled kind+surface for the
+    // whole session — returning to a kind that
+    // already calibrated (expanded->mini, every
+    // retract) must not move Y again after the
+    // morph as a second settle step. Cleared on
+    // configuration change with the corrections.
+    private val calibratedKeys = mutableSetOf<String>()
+    // v143: inner morph running edges from
+    // SideIsland. Only a falling edge after a
+    // rising edge may shrink the window at morph
+    // end (setPhase at retract start, before the
+    // morph composition runs, must not).
+    private var morphWasRunning = false
+    private var morphSettledPending = false
+    private var squashHoldExtendPending = false
     // v112 closed-loop self-calibration (see
     // capsuleCalibrationCorrectionPx): measured
     // correction per phase+surface, applied to
@@ -389,7 +416,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         calibrationCorrections.clear()
         calibrationSessionKey = null
         calibrationAttempts = 0
-        lastCalibrationKey = null
+        calibratedKeys.clear()
         handler.post { refresh() }
     }
 
@@ -713,8 +740,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 System.currentTimeMillis())) return
         val key = calibrationKey(windowGeometry.applied) +
             "/${windowGeometry.applied}"
-        if (key == lastCalibrationKey) return
-        lastCalibrationKey = key
+        if (key in calibratedKeys) return
+        calibratedKeys += key
         calibrationRetry?.let {
             handler.removeCallbacks(it) }
         var tries = 0
@@ -895,8 +922,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
         // No appear replay on the fresh composition.
         suppressAppear = true
+        // v143: hide the old window BEFORE adding
+        // the fresh one above it. New-before-old
+        // with both visible drew two capsules in
+        // the same frame(s) — a duplicate pill if
+        // the raise landed just after a morph.
+        // Exactly one visible capsule at all times;
+        // restored if the add fails.
+        old.alpha = 0f
         if (!buildWindow()) {
             // Add failed: keep the old window as-is.
+            old.alpha = 1f
             root = old
             return
         }
@@ -1045,9 +1081,37 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     // it in the same beat.
                                     leaveLauncherAtMs = 0L
                                     setPhase(1)
-                                    IslandState.summonOverlay() }) {
+                                    IslandState.summonOverlay() },
+                                // v143: squash sequenced
+                                // after an interrupted
+                                // morph starts now —
+                                // re-arm the window hold
+                                // from here (setPhase).
+                                onSquashStart = {
+                                    squashHoldExtendPending =
+                                        true
+                                    handler.post {
+                                        refresh() } })
+                                { showExpanded,
+                                  onMorphRunning ->
                                 Box {
                                     SideIsland(prefs, islandLeft = islandLeft,
+                                        visualExpanded =
+                                            showExpanded,
+                                        onMorphRunningChange =
+                                            { running ->
+                                            if (running)
+                                                morphWasRunning =
+                                                    true
+                                            else if (
+                                                morphWasRunning) {
+                                                morphWasRunning =
+                                                    false
+                                                morphSettledPending =
+                                                    true
+                                                handler.post {
+                                                    refresh() }
+                                            } },
                                         // v142: same expanded
                                         // container cap home
                                         // applies (v128) — the
@@ -1227,8 +1291,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         val visual = capsuleWindowKind(phase, expanded)
         val now = System.currentTimeMillis()
+        // v143: morph-end shrink only for
+        // expanded->mini; a pancake visual still
+        // needs its squash hold (the morph that
+        // just ended was sequenced before it).
+        val morphSettled = morphSettledPending &&
+            visual == CapsuleWindowKind.Mini
+        morphSettledPending = false
+        val extendHold = squashHoldExtendPending
+        squashHoldExtendPending = false
         windowGeometry = capsuleWindowGeometryStep(
-            windowGeometry, visual, now)
+            windowGeometry, visual, now,
+            morphSettled = morphSettled,
+            extendHold = extendHold)
         // Shrink held for the morph: one refresh at
         // hold end applies the settled geometry.
         handler.removeCallbacks(morphHoldRefresh)
@@ -1493,43 +1568,86 @@ fun CapsulePancakeTransition(pancaked: Boolean,
                              expanded: Boolean,
                              miniWidthDp: Float = 92f,
                              onSummon: () -> Unit,
-                             capsule: @Composable () -> Unit) {
+                             onSquashStart: () -> Unit = {},
+                             capsule: @Composable (
+                                 showExpanded: Boolean,
+                                 onMorphRunning:
+                                     (Boolean) -> Unit)
+                                 -> Unit) {
     val progress = remember {
         Animatable(if (pancaked) 1f else 0f) }
     val animatorScale = rememberAnimatorDurationScale()
     val density = androidx.compose.ui.platform
         .LocalDensity.current.density
-    // v141: ONE progress, every path retargets it
-    // from its current value — retract, summon,
-    // swipe-out, auto-retract, and interrupt/reverse
-    // mid-morph (tap to expand while unsquashing
-    // used to snapTo(0), jumping alpha/scale).
-    // Expanded simply targets 0 like a summon.
-    LaunchedEffect(pancaked, expanded) {
-        progress.animateTo(
-            if (pancaked && !expanded) 1f else 0f,
+    // v143: exactly one morph driver at a time.
+    // The inner expanded<->mini morph reports
+    // itself through onMorphRunning; the pancake
+    // squash below never runs while it does, and
+    // the content handed to the capsule is frozen
+    // expanded through a direct expanded->pancake
+    // squash (previously mode flipped minimised
+    // in the same beat, so the inner crossfade
+    // morph AND the squash ran together —
+    // duplicate pill/icons). wasExpanded is the
+    // last settled expanded reading; it clears
+    // once the pancake has fully settled, so a
+    // later summon unsquashes the minimised pill,
+    // never the cards.
+    var morphRunning by remember {
+        mutableStateOf(false) }
+    var wasExpanded by remember {
+        mutableStateOf(expanded && !pancaked) }
+    val p = progress.value
+    androidx.compose.runtime.SideEffect {
+        if (!pancaked && p < 0.01f)
+            wasExpanded = expanded
+        if (p > 0.99f) wasExpanded = false
+    }
+    // Expand is also sequenced after an unsquash:
+    // content stays minimised until progress
+    // settles, then the inner morph runs alone.
+    val showExpanded = when {
+        pancaked -> wasExpanded
+        expanded -> p < 0.01f
+        else -> false }
+    // v141/v143: ONE progress, every path
+    // retargets it from its current value. A
+    // refresh/raise/calibration recomposition
+    // with the same target never restarts it
+    // (lastTarget guard), and a squash that
+    // interrupts the inner morph waits for that
+    // morph to finish, then starts (onSquashStart
+    // re-arms the overlay window hold from the
+    // real start). Summon/unsquash is immediate.
+    var lastTarget by remember {
+        mutableStateOf(if (pancaked) 1f else 0f) }
+    LaunchedEffect(pancaked, expanded, morphRunning) {
+        val target =
+            if (pancaked && !expanded) 1f else 0f
+        if (target == 1f && morphRunning)
+            return@LaunchedEffect
+        if (target == lastTarget &&
+            (progress.isRunning ||
+                progress.value == target))
+            return@LaunchedEffect
+        val sequenced = target == 1f &&
+            progress.value < 0.01f
+        lastTarget = target
+        if (sequenced) onSquashStart()
+        progress.animateTo(target,
             tween(a11yAnimationDurationMs(300, animatorScale),
                 easing = FastOutSlowInEasing))
     }
-    val p = progress.value
-    // v128 (Barney video: retract vanished/popped):
-    // the container must keep the expanded size for
-    // the whole morph. Dropping width to the mini
-    // width and imposing the 44dp mini height the
-    // instant expanded flipped false crushed the
-    // AnimatedContent morph into the mini box on
-    // frame one. Hold expanded geometry until the
-    // 260ms morph has finished, then settle to the
-    // mini/pancake size (invisible by then: the
-    // bubble rests at its anchored corner).
-    var containerExpanded by remember {
-        mutableStateOf(expanded) }
-    LaunchedEffect(expanded) {
-        if (expanded) containerExpanded = true
-        else {
-            kotlinx.coroutines.delay(
-                CAPSULE_MORPH_TWEEN_MS.toLong() + 60L)
-            containerExpanded = false } }
+    // v128/v143: container keeps expanded geometry
+    // for the whole inner morph / squash, derived
+    // from the drivers themselves — no 320ms
+    // timer flipping width/height as a second
+    // settle step after the 260ms morph. It
+    // releases in the same frame the morph ends
+    // (morphRunning falling edge), anchored at
+    // the settled corner, so nothing moves.
+    val containerExpanded = expanded || morphRunning ||
+        (wasExpanded && (pancaked || p > 0.01f))
     // v105: expanded width must fit dock-rail margin
     // (92) + card max (340) or the dock-clear card
     // gets squeezed by this box (was 380).
@@ -1543,9 +1661,7 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     // progress from whichever geometry the morph
     // starts in — expanded container (direct
     // expanded->pancake retract) or minimised
-    // container — edge-anchored throughout, so
-    // the container never jumps at the
-    // containerExpanded hold release.
+    // container — edge-anchored throughout.
     val widthDp = if (containerExpanded)
         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP +
             (36f - CAPSULE_EXPANDED_CONTAINER_WIDTH_DP) * p
@@ -1565,7 +1681,8 @@ fun CapsulePancakeTransition(pancaked: Boolean,
                 scaleX = capsulePancakeScaleX(p)
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0f else 1f, 0.5f)
-            }) { capsule() }
+            }) { capsule(showExpanded) { running ->
+                morphRunning = running } }
         // Pancake layer: same progress, opposite alpha —
         // one motion, not a second animation. On top
         // only while pancaked, so its tap strip summons

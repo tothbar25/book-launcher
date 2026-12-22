@@ -3983,9 +3983,12 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                 IslandState.userPancaked.value = false
                 summoned = true
                 IslandState.noteLiveInteraction()
-                Haptics.islandExpand() }) {
+                Haptics.islandExpand() })
+                { showExpanded, onMorphRunning ->
             SideIsland(prefs, islandLeft = islandLeft,
                 onExpandedChange = onExpandedChange,
+                visualExpanded = showExpanded,
+                onMorphRunningChange = onMorphRunning,
                 // v128: max stays the expanded container
                 // even while retracting — dropping it to
                 // the mini width the instant expanded
@@ -4012,7 +4015,7 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier, animateAppear: Boolean = true) {
+fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier, animateAppear: Boolean = true, visualExpanded: Boolean? = null, onMorphRunningChange: (Boolean) -> Unit = {}) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
     // pure rendering of it. Composing/disposing — app switch,
@@ -4025,7 +4028,16 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     val animatorScale = rememberAnimatorDurationScale()
     val events = IslandState.events.value
     val mode = IslandState.mode.value
-    val expanded = mode == CapsuleMode.Expanded && events.isNotEmpty()
+    val modeExpanded = mode == CapsuleMode.Expanded &&
+        events.isNotEmpty()
+    // v143: visualExpanded freezes the expanded
+    // content through a direct expanded->pancake
+    // squash (mode already minimised) and holds
+    // an expand until an unsquash settles, so the
+    // inner morph and the pancake squash never
+    // run at the same time. Null = follow mode.
+    val expanded = (visualExpanded ?: modeExpanded) &&
+        events.isNotEmpty()
     val event = IslandState.selectedEvent()
     // v105: effective dock position for the expanded
     // bubbles' dock-rail clearance (geometry in
@@ -4042,7 +4054,18 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
 
     // Overlay window sizing hook (expand = size once, minimise =
     // shrink after animation). Idempotent; no state change here.
-    LaunchedEffect(expanded) { onExpandedChange(expanded) }
+    LaunchedEffect(modeExpanded) {
+        onExpandedChange(modeExpanded) }
+    // v143: report the one inner morph's running
+    // edges so the pancake squash can sequence
+    // after it and the overlay window can shrink
+    // in the morph-end beat, not on a later timer.
+    val morphTransition =
+        androidx.compose.animation.core
+            .updateTransition(expanded,
+                label = "capsuleMorph")
+    LaunchedEffect(morphTransition.isRunning) {
+        onMorphRunningChange(morphTransition.isRunning) }
     // v38 (Barney): returning to the launcher brings the
     // capsule OUT with an animation (it was squashed to its
     // edge pancake over the other app) — spring from the
@@ -4078,8 +4101,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     }
     // The single auto-minimise timer (auto-expanded only).
     val autoAt = IslandState.autoMinimiseAtMs.value
-    LaunchedEffect(autoAt, expanded) {
-        if (expanded && autoAt > 0L) {
+    LaunchedEffect(autoAt, modeExpanded) {
+        if (modeExpanded && autoAt > 0L) {
             delay((autoAt - System.currentTimeMillis()).coerceAtLeast(0L))
             IslandState.autoMinimiseIfDue()
         }
@@ -4144,7 +4167,13 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // the extended bubble (and back) — crossfade +
             // scale from the dock-side corner while
             // animateContentSize springs the bounds.
-            AnimatedContent(targetState = expanded,
+            // v143: morphTransition.AnimatedContent —
+            // the same transition whose isRunning is
+            // reported above, so sequencing/window
+            // shrink key off the real morph, and a
+            // refresh/raise recomposition with an
+            // unchanged target replays nothing.
+            morphTransition.AnimatedContent(
                 // v101 (Barney video): closing flew in a
                 // top curve. AnimatedContent defaults to
                 // centre alignment, so the shrinking card
@@ -4156,35 +4185,51 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // direct morph to bubble/pancake.
                 contentAlignment = if (islandLeft)
                     Alignment.TopStart else Alignment.TopEnd,
-                // v125: ONE animation (see Island.kt
-                // CAPSULE_MORPH_*): no crossfade — both
-                // states co-drawn translucent at full
-                // size outside the unclipped animated
-                // bounds was the ghosting in Barney's
-                // videos. Clipped size morph only,
-                // anchored top dock-side corner.
+                // v125/v143: ONE animation (Island.kt
+                // CAPSULE_MORPH_*): clipped size morph
+                // only, NO crossfade. The v126/v140
+                // fade co-drew the incoming pill at
+                // its final corner while the outgoing
+                // cards faded below it — the duplicate
+                // in Barney's v142 overlay video.
+                // Content swaps once: expand at morph
+                // start (cards revealed by growing
+                // clipped bounds, proven home path),
+                // retract at morph end (cards opaque
+                // inside shrinking clipped bounds,
+                // pill appears only at final bounds).
                 transitionSpec = {
-                    ContentTransform(
-                        fadeIn(tween(a11yAnimationDurationMs(
-                            CAPSULE_MORPH_FADE_MS, animatorScale),
-                            delayMillis = a11yAnimationDurationMs(
-                                CAPSULE_MORPH_FADE_DELAY_MS,
-                                animatorScale),
-                            easing = androidx.compose.animation.core
-                                .FastOutSlowInEasing)),
-                        fadeOut(tween(a11yAnimationDurationMs(
-                            CAPSULE_MORPH_FADE_MS, animatorScale),
-                            easing = androidx.compose.animation.core
-                                .FastOutSlowInEasing)),
-                        sizeTransform = androidx.compose.animation.SizeTransform(
-                            clip = CAPSULE_MORPH_CLIP) { _, _ ->
-                                tween(a11yAnimationDurationMs(
-                                    CAPSULE_MORPH_TWEEN_MS,
-                                    animatorScale),
+                    val swapDelayMs =
+                        a11yAnimationDurationMs(
+                            capsuleMorphContentSwapDelayMs(
+                                initialState, targetState),
+                            animatorScale)
+                    val sizeTransform =
+                        androidx.compose.animation
+                            .SizeTransform(
+                                clip = CAPSULE_MORPH_CLIP)
+                            { _, _ ->
+                                tween(
+                                    a11yAnimationDurationMs(
+                                        CAPSULE_MORPH_TWEEN_MS,
+                                        animatorScale),
                                     easing =
-                                    androidx.compose.animation.core
-                                        .FastOutSlowInEasing) })
-                }, label = "capsuleMorph") { isExpanded ->
+                                    androidx.compose.animation
+                                        .core
+                                        .FastOutSlowInEasing) }
+                    if (swapDelayMs > 0) ContentTransform(
+                        fadeIn(tween(1,
+                            delayMillis = swapDelayMs)),
+                        fadeOut(tween(1,
+                            delayMillis = swapDelayMs)),
+                        sizeTransform = sizeTransform)
+                    else ContentTransform(
+                        androidx.compose.animation
+                            .EnterTransition.None,
+                        androidx.compose.animation
+                            .ExitTransition.None,
+                        sizeTransform = sizeTransform)
+                }) { isExpanded ->
                 if (!isExpanded) {
                     // Minimised: up to 2 capsules. v29 second-
                     // capsule fix: two minis need ~132dp but the

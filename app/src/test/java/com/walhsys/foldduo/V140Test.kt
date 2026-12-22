@@ -43,9 +43,15 @@ class V140Test {
 
     @Test fun morphCrossfadeInsideBounds() {
         assertTrue(CAPSULE_MORPH_CLIP)
-        assertTrue(CAPSULE_MORPH_FADE_MS +
-            CAPSULE_MORPH_FADE_DELAY_MS <=
-            CAPSULE_MORPH_TWEEN_MS)
+        // v143: crossfade removed — it co-drew
+        // pill + cards in Barney's v142 video.
+        assertFalse(CAPSULE_MORPH_CROSSFADE)
+        assertEquals(CAPSULE_MORPH_TWEEN_MS,
+            capsuleMorphContentSwapDelayMs(
+                true, false))
+        assertEquals(0,
+            capsuleMorphContentSwapDelayMs(
+                false, true))
         assertFalse(CAPSULE_BUBBLE_NESTED_SIZE_ANIM)
     }
 

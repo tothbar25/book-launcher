@@ -5,6 +5,59 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.143.0 (149)
+- Capsule retract double animation, third failure
+  (Barney video 22 Dec over Files, v142):
+  extended->minimised in the overlay showed the
+  minimised pill already at the top while the
+  expanded cards still showed below fading —
+  duplicate pills/icons, double action. Root
+  cause traced frame-by-frame through every
+  driver: the AnimatedContent crossfade v126
+  reintroduced / v140 delayed (fadeIn 60ms
+  delay + 200ms, fadeOut 200ms) co-drew the
+  incoming pill at its final corner with the
+  outgoing cards inside shrinking clipped
+  bounds that stay taller than the pill for
+  most of the 260ms morph. v125 had removed
+  exactly this; the comment still said "no
+  crossfade" while the code faded. Removed for
+  good (CAPSULE_MORPH_CROSSFADE=false): one
+  clipped size morph, content swaps once —
+  expand at morph start (cards revealed by
+  growing bounds, proven home path), retract
+  at morph end (cards opaque in shrinking
+  bounds, pill only at final bounds, same
+  anchored corner, canonical icon order).
+- Overlay-only second settle steps removed:
+  containerExpanded 320ms timer flip replaced
+  by derivation from the real morph
+  (updateTransition isRunning reported up;
+  container releases in the morph-end frame);
+  overlay window shrink now happens on the
+  morph falling edge (morphSettled step), not
+  the 340ms hold timer 80ms later; calibration
+  once per settled kind+surface per session
+  (repeat retracts never move Y again);
+  raiseAboveTaskbar hides the old window
+  before adding the fresh one (old+new drew
+  two capsules in the same frame); pancake
+  progress same-target recompositions
+  (refresh/raise/calibration) never restart.
+- Direct expanded->pancake (swipe-out, live
+  retract) ran inner morph + squash together:
+  expanded content now freezes through the
+  squash (visualExpanded), squash sequences
+  after an interrupted morph and re-arms the
+  window hold from its real start
+  (extendHold), expand sequences after an
+  unsquash. Swipe only pancakes, pancake
+  visible/tappable, capsule above
+  taskbar/Library, v142 taskbar exact
+  geometry/slide, no dock while search,
+  built-in status bar, no split screen,
+  defaults/Intent unchanged.
+
 ## 0.142.0 (148)
 - Capsule overlay clean rework + taskbar exact
   height (Barney 22 Dec 18:02/18:03: same

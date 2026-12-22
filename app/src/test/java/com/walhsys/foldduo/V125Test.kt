@@ -13,7 +13,7 @@ class V125Test {
  // nested size animation may come back.
  @Test fun capsuleMorphIsOneClippedAnimation() {
   assertTrue(CAPSULE_MORPH_CLIP)
-  assertTrue(CAPSULE_MORPH_FADE_MS <= CAPSULE_MORPH_TWEEN_MS)
+  assertFalse(CAPSULE_MORPH_CROSSFADE) // v143
   assertEquals(260, CAPSULE_MORPH_TWEEN_MS)
   assertFalse(CAPSULE_BUBBLE_NESTED_SIZE_ANIM)
  }

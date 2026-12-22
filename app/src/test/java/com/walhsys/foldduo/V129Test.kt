@@ -47,8 +47,7 @@ class V129Test {
  @Test fun capsuleMorphUnchanged() {
   assertTrue(CAPSULE_MORPH_CLIP)
   assertEquals(260, CAPSULE_MORPH_TWEEN_MS)
-  assertTrue(CAPSULE_MORPH_FADE_MS in
-   1..CAPSULE_MORPH_TWEEN_MS)
+  assertFalse(CAPSULE_MORPH_CROSSFADE) // v143
   assertFalse(CAPSULE_BUBBLE_NESTED_SIZE_ANIM)
  }
  // Library grid starts at index 0 by construction:

@@ -1884,14 +1884,43 @@ fun CapsuleMiniTimerText(text: String) {
  *  content animates inside it). Pure constants so
  *  the regression is unit-tested. */
 const val CAPSULE_MORPH_CLIP = true
-// v140: crossfade inside the clipped bounds,
-// shorter than the size morph and incoming
-// delayed, so the two states are never both
-// translucent at full strength mid-flight.
-const val CAPSULE_MORPH_FADE_MS = 200
-const val CAPSULE_MORPH_FADE_DELAY_MS = 60
+/** v143 (Barney video 22 Dec over Files, third
+ *  failure of the same overlay symptom): the
+ *  crossfade v126 reintroduced and v140 delayed
+ *  is the duplicate in his frames — during
+ *  extended->minimised the incoming minimised
+ *  pill fades in at its final top corner while
+ *  the outgoing expanded cards are still drawn
+ *  below it fading out inside the shrinking
+ *  bounds: two pills/icons, two actions. The
+ *  v125 fix said no crossfade; v126/v140 brought
+ *  it back as "inside the clipped bounds", but
+ *  clipped bounds are still taller than the pill
+ *  for most of the morph, so both contents show.
+ *  Removed for good: ONE driver, the clipped
+ *  size morph. Content swaps exactly once —
+ *  expanding, the cards swap in at morph start
+ *  and are revealed by the growing clipped
+ *  bounds (the proven home path); retracting,
+ *  the cards stay fully opaque inside the
+ *  shrinking clipped bounds and the pill swaps
+ *  in only at morph end, at the same anchored
+ *  corner. Neither state is ever translucent
+ *  or co-drawn. Pure, unit-tested. */
+const val CAPSULE_MORPH_CROSSFADE = false
 const val CAPSULE_MORPH_TWEEN_MS = 260
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
+
+/** Delay before the incoming content becomes
+ *  visible (and the outgoing leaves): retract
+ *  swaps at morph end, expand at morph start.
+ *  Pure. */
+fun capsuleMorphContentSwapDelayMs(
+        initialExpanded: Boolean,
+        targetExpanded: Boolean,
+        morphMs: Int = CAPSULE_MORPH_TWEEN_MS): Int =
+    if (initialExpanded && !targetExpanded)
+        morphMs else 0
 
 /** v105 expanded bubbles shell: live bubble on top,
  *  normal bubble below, visually separate rounded

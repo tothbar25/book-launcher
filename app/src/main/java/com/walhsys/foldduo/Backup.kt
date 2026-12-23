@@ -326,7 +326,12 @@ val BACKUP_DEVICE_KEYS = setOf(
     // Legacy crash-guard keys (now in book_crash) and
     // the purged weather diagnostic.
     "orbitSafeMode", "orbitSafeModeVersion",
-    "orbitLastCrashSummary", "weatherLinkDiagnosticV43")
+    "orbitLastCrashSummary", "weatherLinkDiagnosticV43",
+    // v148 weather cache (weather_cache prefs):
+    // last weather + coarse coords, per-device,
+    // never exported.
+    "weatherGlyph", "weatherLabel", "weatherTempC",
+    "weatherFetchedAt", "weatherLat", "weatherLon")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

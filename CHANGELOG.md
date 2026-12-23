@@ -5,6 +5,53 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.148.0 (154)
+- Overlay capsule carbon copy (Barney: retract
+  glitch exactly as v147; direction: rework
+  whole overlay capsule animation to carbon
+  copy of launcher). Alignment audit exact
+  values: morph AnimatedContent contentAlignment
+  TopStart/TopEnd (since v101, not Compose centre
+  default), outer morph Box TopStart/TopEnd,
+  PancakeTransition container TopStart/TopEnd,
+  expanded Column Start/End, squash/appear
+  transformOrigin dock-edge. Only centre left:
+  settled pill/sliver centring inside fixed
+  rails, identical both surfaces, never a morph
+  driver. Structural difference was ROOT width:
+  home full-surface every state, overlay window
+  width per state coercing/re-anchoring internal
+  containers on resize racing morph. Fix: ONE
+  shared CapsuleRoot (same dimensions/alignment/
+  padding/order/drivers) composed by home and
+  overlay; overlay host requiredWidth(surface) +
+  compensating offset (capsuleRootOffsetXDp,
+  appliedKind compose state) so root internal
+  geometry = home geometry at any window width,
+  window only clips invisible inward area.
+  Explicit align on AnimatedContent + pancake
+  layers. Motion Engine one driver, describe-it,
+  For now preserved. Play pack updated.
+- For now capsule with zero notifications:
+  shared CapsuleIntentState pick probed home +
+  overlay, minimised sparkle pill tap-expands
+  to card, dwell/pancake rules unchanged,
+  never auto-expands, toggle/pause/evidence
+  gates unchanged (capsuleIntentOnlyShown
+  tested).
+- Weather infinite loading after phone update +
+  cache clear: memory-only cache lost last
+  weather/coords, last-known location empty,
+  fetch null with no retry scheduled. Fix:
+  persisted stale weather/coords shown at once,
+  timed getCurrentLocation (fused/network/
+  passive, 8s) backing up last-known, HTTP
+  8s + status check, 60s failure backoff with
+  scheduled 30/60s retry while composed,
+  tap-to-retry state (weatherUiState, tested),
+  permission rechecked on resume. New string
+  translated x19.
+
 ## 0.147.0 (153)
 - Capsule overlay anchor geometry (Barney:
   animations not fixed, exactly as v146 —

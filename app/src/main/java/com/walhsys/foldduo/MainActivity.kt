@@ -3819,8 +3819,16 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     val library = IslandState.libraryForeground.value ||
         IslandState.searchForeground.value
     val events = IslandState.events.value
+    // v148: probe the For now pick even with zero
+    // notifications, so the capsule can show
+    // minimised for a relevant suggestion alone.
+    CapsuleIntentProbe(prefs, events)
+    val capsuleShown = capsuleIntentOnlyShown(
+        events.isNotEmpty(), CapsuleIntentState.shown,
+        prefs.intentEngineEnabled &&
+            prefs.intentCapsuleEnabled)
     val expanded = IslandState.mode.value ==
-        CapsuleMode.Expanded && events.isNotEmpty()
+        CapsuleMode.Expanded && capsuleShown
     // v46 (Barney): after opening the capsule on the
     // Library it retracts back to the pancake after 3s —
     // summoned from the pancake, or minimised after being
@@ -3866,7 +3874,7 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     val pancaked = (IslandState.userPancaked.value &&
         !expanded && !callActive && !summoned) ||
         libraryCapsulePancaked(
-        hasEvents = events.isNotEmpty(),
+        hasEvents = capsuleShown,
         libraryForeground = library,
         expanded = expanded,
         callActive = callActive,
@@ -3908,7 +3916,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // window does. SideIsland recomputes the same
     // plan for its rail + show flags, so the outer
     // container can never squeeze the bubble.
-    val miniContainerDp = miniCapsuleContainerForApps(
+    val miniContainerDp = if (events.isEmpty())
+        CAPSULE_INTENT_MINI_WIDTH_DP
+    else miniCapsuleContainerForApps(
         orderedMini.map { it.pkg },
         shownMini.any { it.isCall },
         shownMini.any { it.isMedia },
@@ -3935,7 +3945,7 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // pancake can never linger as an untappable icon.
     // v135 exception: the undo pill after a pancake
     // dismiss of the last event.
-    if (events.isEmpty()) {
+    if (!capsuleShown) {
         if (IslandState.undoDismissActive(
                 System.currentTimeMillis()))
             Box(Modifier.fillMaxWidth().statusBarsPadding()
@@ -3946,29 +3956,35 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                     PancakeUndoPill() } }
         return
     }
-    Box(Modifier.then(if (expanded) Modifier.fillMaxSize()
-            else Modifier.fillMaxWidth())
-            .statusBarsPadding()
-            .padding(top = capsuleTopDp.dp),
-        contentAlignment = if (islandLeft)
-            Alignment.TopStart else Alignment.TopEnd) {
-        // v83 (Barney): tap outside the extended
-        // capsule retracts to minimised. Catcher only
-        // while expanded (reply typing exempt); the
-        // capsule itself is composed after/on top.
-        if (expanded && !IslandState.replyEditing.value)
-            Box(Modifier.fillMaxSize().a11yClear()
-                .clickable(
-                interactionSource = remember {
-                    androidx.compose.foundation.interaction
-                        .MutableInteractionSource() },
-                indication = null) {
-                IslandState.tapOutsideExpanded() })
-        // v99: record the exact card top on home —
-        // the overlay anchors to this, not to a
-        // guessed status-bar height (see Island.kt).
-        val capsuleContext = LocalContext.current
-        Box(Modifier.onGloballyPositioned { coords ->
+    // v148: ONE shared CapsuleRoot — home and
+    // overlay compose this exact root (Barney:
+    // carbon-copy the launcher capsule). Home
+    // host modifier is only the status-bar inset;
+    // the overlay host compensates its window
+    // width so this root's internal geometry is
+    // identical there (Island.kt geometry proof).
+    val capsuleContext = LocalContext.current
+    CapsuleRoot(prefs,
+        islandLeft = islandLeft,
+        expanded = expanded,
+        pancaked = pancaked,
+        miniWidthDp = miniContainerDp,
+        topPaddingDp = capsuleTopDp,
+        animateAppear = capsuleAppearAnimated(
+            homeSurface = true,
+            pancaked = pancaked,
+            overlayAppear = false,
+            suppressAppear = false),
+        homeSurface = true,
+        onSummon = {
+            IslandState.userPancaked.value = false
+            summoned = true
+            IslandState.noteLiveInteraction()
+            Haptics.islandExpand() },
+        onExpandedChange = onExpandedChange,
+        rootModifier = Modifier.statusBarsPadding(),
+        capsuleWrapperModifier =
+            Modifier.onGloballyPositioned { coords ->
             // v103: record the exact card top in
             // physical px against the physical
             // window-metrics bounds — the overlay
@@ -3983,41 +3999,96 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             if (bounds != null)
                 prefs.recordCapsuleAnchorPx(
                     coords.positionInRoot().y.toInt(),
-                    bounds.width(), bounds.height()) }) {
-        CapsulePancakeTransition(
-            pancaked = pancaked,
-            islandLeft = islandLeft,
-            expanded = expanded,
-            miniWidthDp = miniContainerDp,
-            onSummon = {
-                IslandState.userPancaked.value = false
-                summoned = true
-                IslandState.noteLiveInteraction()
-                Haptics.islandExpand() })
-                { showExpanded, onMorphRunning ->
-            SideIsland(prefs, islandLeft = islandLeft,
-                onExpandedChange = onExpandedChange,
-                visualExpanded = showExpanded,
-                onMorphRunningChange = onMorphRunning,
-                // v128: max stays the expanded container
-                // even while retracting — dropping it to
-                // the mini width the instant expanded
-                // flipped crushed the morph into the mini
-                // box on frame one (card vanished, pill
-                // popped). The mini bubble is anchored
-                // top dock-side, so the wider cap does
-                // not move or resize it at rest.
-                modifier = Modifier.widthIn(max =
-                    CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
-                // Both layers stay composed through the
-                // transition, so the appearing animation
-                // cannot replay on top of the squash.
-                animateAppear = capsuleAppearAnimated(
-                    homeSurface = true,
-                    pancaked = pancaked,
-                    overlayAppear = false,
-                    suppressAppear = false))
-        }
+                    bounds.width(), bounds.height()) })
+}
+
+/** v148: THE capsule root, carbon-copied.
+ *  Home (LauncherCapsule) and the overlay
+ *  service compose THIS root — same dimensions
+ *  (fillMaxSize expanded / fillMaxWidth else,
+ *  of the full surface), same TopStart/TopEnd
+ *  alignment, same top padding slot, same
+ *  catcher -> capsule -> undo order, same
+ *  CapsulePancakeTransition wrapping the same
+ *  SideIsland with the same width cap. The
+ *  only host differences are the modifiers /
+ *  callbacks passed in: home adds the status-
+ *  bar inset + anchor recording; the overlay
+ *  adds requiredWidth(surface) + compensating
+ *  offset so this root measures full-surface
+ *  inside any window width (the window then
+ *  only clips invisible inward area, exactly
+ *  like the home activity edge). No overlay-
+ *  only container, alignment or driver exists
+ *  to drift. */
+@Composable
+fun CapsuleRoot(prefs: Prefs,
+                islandLeft: Boolean,
+                expanded: Boolean,
+                pancaked: Boolean,
+                miniWidthDp: Float,
+                topPaddingDp: Float,
+                animateAppear: Boolean,
+                homeSurface: Boolean,
+                onSummon: () -> Unit,
+                onExpandedChange: (Boolean) -> Unit = {},
+                onSquashStart: () -> Unit = {},
+                onSettled: () -> Unit = {},
+                onMorphRunningChange: (Boolean) -> Unit = {},
+                surfaceWidthDp: Int? = null,
+                surfaceHeightDp: Int? = null,
+                rootModifier: Modifier = Modifier,
+                capsuleWrapperModifier: Modifier = Modifier) {
+    Box(rootModifier.then(
+            if (expanded) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth())
+            .padding(top = topPaddingDp.dp),
+        contentAlignment = if (islandLeft)
+            Alignment.TopStart else Alignment.TopEnd) {
+        // v83: tap outside the extended capsule
+        // retracts to minimised. Catcher only
+        // while expanded (reply typing exempt);
+        // the capsule is composed after/on top.
+        if (expanded && !IslandState.replyEditing.value)
+            Box(Modifier.fillMaxSize().a11yClear()
+                .clickable(
+                interactionSource = remember {
+                    androidx.compose.foundation.interaction
+                        .MutableInteractionSource() },
+                indication = null) {
+                IslandState.tapOutsideExpanded() })
+        Box(capsuleWrapperModifier) {
+            CapsulePancakeTransition(
+                pancaked = pancaked,
+                islandLeft = islandLeft,
+                expanded = expanded,
+                miniWidthDp = miniWidthDp,
+                onSummon = onSummon,
+                onSquashStart = onSquashStart,
+                onSettled = onSettled)
+                    { showExpanded, onMorphRunning ->
+                SideIsland(prefs, islandLeft = islandLeft,
+                    homeSurface = homeSurface,
+                    onExpandedChange = onExpandedChange,
+                    visualExpanded = showExpanded,
+                    onMorphRunningChange = { running ->
+                        onMorphRunning(running)
+                        onMorphRunningChange(running) },
+                    // v128: max stays the expanded
+                    // container even while retracting
+                    // — dropping it to the mini width
+                    // the instant expanded flipped
+                    // crushed the morph into the mini
+                    // box on frame one (card vanished,
+                    // pill popped). The mini bubble is
+                    // anchored top dock-side, so the
+                    // wider cap does not move it.
+                    modifier = Modifier.widthIn(max =
+                        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
+                    animateAppear = animateAppear,
+                    surfaceWidthDp = surfaceWidthDp,
+                    surfaceHeightDp = surfaceHeightDp)
+            }
         }
         // v135 undo pill below the bubble.
         Box(Modifier.align(if (islandLeft)
@@ -4060,8 +4131,12 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     val animatorScale = rememberAnimatorDurationScale()
     val events = IslandState.events.value
     val mode = IslandState.mode.value
+    val capsuleShown = capsuleIntentOnlyShown(
+        events.isNotEmpty(), CapsuleIntentState.shown,
+        prefs.intentEngineEnabled &&
+            prefs.intentCapsuleEnabled)
     val modeExpanded = mode == CapsuleMode.Expanded &&
-        events.isNotEmpty()
+        capsuleShown
     // v143: visualExpanded freezes the expanded
     // content through a direct expanded->pancake
     // squash (mode already minimised) and holds
@@ -4069,7 +4144,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // inner morph and the pancake squash never
     // run at the same time. Null = follow mode.
     val expanded = (visualExpanded ?: modeExpanded) &&
-        events.isNotEmpty()
+        capsuleShown
     val event = IslandState.selectedEvent()
     // v105: effective dock position for the expanded
     // bubbles' dock-rail clearance (geometry in
@@ -4166,7 +4241,16 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     val capsuleContent:
         @Composable (Boolean) -> Unit =
         { isExpanded ->
-                if (!isExpanded) {
+                if (!isExpanded && events.isEmpty()) {
+                    // v148: zero notifications, relevant
+                    // For now pick — minimised pill
+                    // (sparkle + app), tap expands to
+                    // the card, swipe pancakes. Same
+                    // pill geometry/border language as
+                    // the notification bubble, purple
+                    // suggested border, no clutter.
+                    CapsuleIntentMiniPill(islandLeft)
+                } else if (!isExpanded) {
                     // Minimised: up to 2 capsules. v29 second-
                     // capsule fix: two minis need ~132dp but the
                     // rail box was 92dp, so the second was
@@ -4383,7 +4467,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // v35 (Barney): bubble APPEARING animation — scales up
     // from the dock-side top corner in whichever state the
     // user chose (minimised pop-up or auto-extended).
-    AnimatedVisibility(visible = events.isNotEmpty(),
+    AnimatedVisibility(visible = capsuleShown,
         // v39: overlay crossing from the launcher (already
         // displayed there) appears with NO enter animation.
         enter = if (!animateAppear)
@@ -4416,7 +4500,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         // AnimatedContent SizeTransform is the ONE size
         // animation. Nesting both made the morph/pancake
         // run twice (Barney).
-        if (event != null) Box(Modifier.fillMaxWidth(),
+        if (capsuleShown) Box(Modifier.fillMaxWidth(),
             contentAlignment = if (islandLeft)
                 Alignment.TopStart else Alignment.TopEnd) {
             // v35: smooth MORPH between the small bubble and
@@ -4430,6 +4514,13 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // refresh/raise recomposition with an
             // unchanged target replays nothing.
             morphTransition.AnimatedContent(
+                // v148: explicit dock-edge placement
+                // in the outer box too — no alignment
+                // in the morph path is left to a
+                // default (centre) anywhere.
+                modifier = Modifier.align(
+                    if (islandLeft) Alignment.TopStart
+                    else Alignment.TopEnd),
                 // v101 (Barney video): closing flew in a
                 // top curve. AnimatedContent defaults to
                 // centre alignment, so the shrinking card
@@ -4557,6 +4648,79 @@ private fun CapsuleDots(count: Int, selectedIndex: Int) {
  *  up to two notifications share it with smaller icons.
  *  Tap an icon to extend that event. v103: swiping the
  *  bubble out pancakes it — never dismisses; X dismisses. */
+/** v148 minimised For now pill width (label
+ *  ellipsises inside; container/window agree). */
+const val CAPSULE_INTENT_MINI_WIDTH_DP = 176f
+
+@Composable
+private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
+    val theme = LocalDuoTheme.current
+    val pick = CapsuleIntentState.pick ?: return
+    val app = pick.first
+    Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp)
+            .padding(start = if (islandLeft)
+                    CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp,
+                end = if (!islandLeft)
+                    CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp),
+        contentAlignment = if (islandLeft)
+            Alignment.CenterStart else Alignment.CenterEnd) {
+        Surface(shape = RoundedCornerShape(50),
+            color = theme.islandBg,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .border(1.5.dp,
+                    BookAiPurple.copy(alpha = .9f),
+                    RoundedCornerShape(50))
+                .frostedGlass(theme, 50f)
+                .capsuleSwipe(islandLeft,
+                    onEdge = {
+                        IslandState.swipeOutToPancake() },
+                    onVertical = {
+                        IslandState.swipeOutToPancake() },
+                    onAway = {
+                        IslandState.swipeOutToPancake() },
+                    thresholdDp = 26f,
+                    eventKey = "intent:" +
+                        app.packageName)
+                .clickable {
+                    IslandState.expandIntentCapsule() }
+                .a11yButton(
+                    label = tr("For now") + " · " +
+                        app.label,
+                    stateDescription = a11yJoinDescription(
+                        listOf(tr("Live Capsule"),
+                            tr("Minimised"))),
+                    onClickLabel = tr("Expand"),
+                    customActions = listOf(
+                        tr("Minimise to edge") to {
+                            IslandState
+                                .swipeOutToPancake() })) {
+                    IslandState.expandIntentCapsule() }) {
+            Row(verticalAlignment =
+                    Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(
+                    horizontal = 10.dp, vertical = 9.dp)) {
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                AppIcon(app, showLabel = false,
+                    onLongPress = {},
+                    iconSize = 22f,
+                    dragManaged = true,
+                    suggested = true,
+                    a11yEnabled = false)
+                Text(app.label, color = theme.onIsland,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text
+                        .style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 96.dp))
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SharedMiniBubble(shown: List<IslandEvent>,
@@ -4730,7 +4894,7 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
  *  onEdge, vertical = onVertical(+1 up/next, -1 down/previous).
  *  Taps and long-presses are combinedClickable's job; drag slop
  *  cancels them, so nothing competes. */
-private fun Modifier.capsuleSwipe(islandLeft: Boolean,
+fun Modifier.capsuleSwipe(islandLeft: Boolean,
                                   onEdge: () -> Unit,
                                   onVertical: (Int) -> Unit,
                                   onAway: () -> Unit = {},

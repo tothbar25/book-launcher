@@ -309,25 +309,49 @@ fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
  *  window) with the existing Not now / Don't
  *  suggest feedback, stored only on-device by
  *  IntentStore. No new permission or telemetry. */
+/** v148 (Barney: For now capsule not displayed
+ *  without a notification): the pick lives in
+ *  shared state, probed by whichever surface is
+ *  composed (home or overlay), so the capsule
+ *  itself can show minimised with ZERO
+ *  notifications when a relevant suggestion
+ *  exists and the toggle is on. Tap expands to
+ *  the card; pancake/dwell rules unchanged; it
+ *  never auto-expands and adds no clutter when
+ *  notifications exist (same footer card). */
+object CapsuleIntentState {
+    var pick by mutableStateOf<
+        Pair<AppEntry, IntentRanking>?>(null)
+    var pickApps by mutableStateOf<List<AppEntry>>(
+        emptyList())
+    var dismissedPkg: String? = null
+    val shown: Boolean get() = pick != null &&
+        pick!!.first.packageName != dismissedPkg
+}
+
+/** Capsule visible with no notifications iff a
+ *  relevant For now pick exists. Pure, tested. */
+fun capsuleIntentOnlyShown(hasEvents: Boolean,
+                           hasPick: Boolean,
+                           toggleOn: Boolean): Boolean =
+    hasEvents || (hasPick && toggleOn)
+
 @Composable
-fun CapsuleIntentCard(prefs: Prefs,
-                      events: List<IslandEvent>) {
-    if (!prefs.intentEngineEnabled ||
-            !prefs.intentCapsuleEnabled ||
-            prefs.intentPausedUntil >
-                System.currentTimeMillis()) return
+fun CapsuleIntentProbe(prefs: Prefs,
+                       events: List<IslandEvent>) {
     val context = LocalContext.current
-    val theme = LocalDuoTheme.current
     val capsulePkgs = events.map { it.pkg }.toSet()
-    var pick by remember {
-        mutableStateOf<Pair<AppEntry, IntentRanking>?>(null) }
-    var pickApps by remember {
-        mutableStateOf<List<AppEntry>>(emptyList()) }
-    var dismissedPkg by remember {
-        mutableStateOf<String?>(null) }
-    var whyOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(SuggestionRefresh.tick, capsulePkgs,
-            prefs.intentSensitivity, prefs.hiddenApps) {
+    val enabled = prefs.intentEngineEnabled &&
+        prefs.intentCapsuleEnabled &&
+        prefs.intentPausedUntil <=
+            System.currentTimeMillis()
+    LaunchedEffect(enabled, SuggestionRefresh.tick,
+            capsulePkgs, prefs.intentSensitivity,
+            prefs.hiddenApps) {
+        if (!enabled) {
+            CapsuleIntentState.pick = null
+            return@LaunchedEffect
+        }
         val loaded = withContext(Dispatchers.IO) {
             if (!IntentStore.active(context)) null
             else {
@@ -339,7 +363,10 @@ fun CapsuleIntentCard(prefs: Prefs,
                             appKey(app) in prefs.hiddenApps,
                             app.packageName in capsulePkgs) &&
                             app.packageName !=
-                                context.packageName }
+                                context.packageName &&
+                            app.packageName !=
+                                CapsuleIntentState
+                                    .dismissedPkg }
                 val ranked = IntentStore.rankApps(
                     context, apps,
                     excludedPackages = capsulePkgs +
@@ -349,11 +376,27 @@ fun CapsuleIntentCard(prefs: Prefs,
                     ?.let { it to apps }
             }
         }
-        pick = loaded?.first
-        pickApps = loaded?.second ?: emptyList()
+        CapsuleIntentState.pick = loaded?.first
+        CapsuleIntentState.pickApps =
+            loaded?.second ?: emptyList()
     }
-    val (app, ranking) = pick ?: return
-    if (app.packageName == dismissedPkg) return
+}
+
+@Composable
+fun CapsuleIntentCard(prefs: Prefs,
+                      events: List<IslandEvent>) {
+    if (!prefs.intentEngineEnabled ||
+            !prefs.intentCapsuleEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis()) return
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    var whyOpen by remember { mutableStateOf(false) }
+    val pickApps = CapsuleIntentState.pickApps
+    val (app, ranking) = CapsuleIntentState.pick
+        ?: return
+    if (app.packageName ==
+            CapsuleIntentState.dismissedPkg) return
     androidx.compose.material3.Surface(
         shape = RoundedCornerShape(24.dp),
         color = theme.islandBg,
@@ -390,7 +433,9 @@ fun CapsuleIntentCard(prefs: Prefs,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = {
-                    dismissedPkg = app.packageName
+                    CapsuleIntentState.dismissedPkg =
+                        app.packageName
+                    CapsuleIntentState.pick = null
                     IntentStore.feedback(context,
                         app.packageName,
                         IntentFeedback.NOT_NOW) },
@@ -457,7 +502,9 @@ fun CapsuleIntentCard(prefs: Prefs,
                     modifier = Modifier.padding(top = 6.dp))
                 Row {
                     TextButton(onClick = {
-                        dismissedPkg = app.packageName
+                        CapsuleIntentState.dismissedPkg =
+                            app.packageName
+                        CapsuleIntentState.pick = null
                         IntentStore.feedback(context,
                             app.packageName,
                             IntentFeedback.NOT_NOW) }) {
@@ -465,7 +512,9 @@ fun CapsuleIntentCard(prefs: Prefs,
                             color = theme.onIsland,
                             fontSize = 12.sp) }
                     TextButton(onClick = {
-                        dismissedPkg = app.packageName
+                        CapsuleIntentState.dismissedPkg =
+                            app.packageName
+                        CapsuleIntentState.pick = null
                         IntentStore.feedback(context,
                             app.packageName,
                             IntentFeedback.DONT_SUGGEST) }) {

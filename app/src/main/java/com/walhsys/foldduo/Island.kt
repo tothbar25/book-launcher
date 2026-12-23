@@ -1977,6 +1977,67 @@ fun capsuleMorphContentSwapDelayMs(
  *  during the morph, one shrink after it settles),
  *  which never animates content. Pure helpers for
  *  that sequencing are below / in IslandOverlay. */
+/** v148 (Barney: overlay retract glitch exactly
+ *  as v147; direction: carbon-copy the launcher
+ *  capsule). Alignment audit, exact values:
+ *  morph AnimatedContent contentAlignment
+ *  TopStart/TopEnd (since v101, NOT the Compose
+ *  centre default), outer morph Box TopStart/
+ *  TopEnd, PancakeTransition container TopStart/
+ *  TopEnd, expanded Column horizontalAlignment
+ *  Start/End, squash/appear transformOrigin
+ *  dock-edge (0f/1f, 0.5f / 0.08f/0.92f, 0.1f).
+ *  The only centre alignments left are settled
+ *  centring inside fixed-width rails (minimised
+ *  pill centred on the dock column in its rail,
+ *  pancake sliver centred in its 36dp strip) —
+ *  identical home/overlay, never a morph driver:
+ *  content swaps at morph end/start, so no
+ *  centred content is placed during size
+ *  interpolation. The structural difference was
+ *  the ROOT: home root is full-surface width in
+ *  every state; overlay root was the window
+ *  width (full/mini/36dp), so every internal
+ *  container was coerced/re-anchored whenever
+ *  the window resized, racing the morph. Fix:
+ *  ONE shared CapsuleRoot (MainActivity.kt) for
+ *  both surfaces; the overlay host gives it
+ *  requiredWidth(surface) + this compensating
+ *  offset, so its internal geometry is the
+ *  home geometry at ANY window width and the
+ *  window only clips invisible inward area.
+ *  Pure, unit-tested both dock sides. */
+fun capsuleRootOffsetXDp(surfaceWidthDp: Float,
+                         windowWidthDp: Float,
+                         islandLeft: Boolean): Float =
+    if (islandLeft) 0f
+    else windowWidthDp - surfaceWidthDp
+
+/** Dock-side edge of the shared capsule root in
+ *  display coordinates: invariant across window
+ *  widths (expanded/mini/pancake/intermediate)
+ *  and morph progress. Pure. */
+fun capsuleRootAnchorEdgeDp(surfaceWidthDp: Float,
+                            windowWidthDp: Float,
+                            islandLeft: Boolean): Float {
+    val windowX = if (islandLeft) 0f
+        else surfaceWidthDp - windowWidthDp
+    val rootX = windowX + capsuleRootOffsetXDp(
+        surfaceWidthDp, windowWidthDp, islandLeft)
+    return if (islandLeft) rootX
+        else rootX + surfaceWidthDp
+}
+
+/** X of dock-edge-anchored morph content inside
+ *  the shared root at any interpolated width:
+ *  the anchor edge never moves with progress.
+ *  Pure. */
+fun capsuleMorphContentXDp(rootWidthDp: Float,
+                           contentWidthDp: Float,
+                           islandLeft: Boolean): Float =
+    if (islandLeft) 0f
+    else rootWidthDp - contentWidthDp
+
 /** Appear driver arming, shared reading: home
  *  animates appear unless pancaked; overlay only
  *  for a genuine new pop-up (never crossing from
@@ -2253,7 +2314,9 @@ object IslandState {
      *  capsule and restart the pop-up window before it
      *  squashes again. */
     fun summonOverlay() {
-        if (events.value.isEmpty()) return
+        // v148: intent-only capsule (zero
+        // notifications, relevant For now pick)
+        // summons exactly like a notification one.
         // v43: the pancake->capsule AnimatedContent is the
         // ONE animation; SideIsland must not replay its
         // appearing scale/fade on top (the 2x repeat).
@@ -2762,6 +2825,21 @@ object IslandState {
             capsuleCallStaysFull(it.isCall, it.callRinging) }
         minimise(liveRetract = true,
             explicitPancake = true)
+    }
+
+    /** v148: tap on the minimised For now pill
+     *  (zero notifications) expands to the card.
+     *  User-held: no auto-minimise, never
+     *  auto-expands by itself. */
+    fun expandIntentCapsule() {
+        overlayPancaked.value = false
+        userPancaked.value = false
+        mode.value = CapsuleMode.Expanded
+        expandedByUser.value = true
+        autoMinimiseAtMs.value = 0L
+        Haptics.islandExpand()
+        syncCurrent()
+        notifyChanged()
     }
 
     fun tapOutsideExpanded() {

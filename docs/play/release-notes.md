@@ -1,27 +1,30 @@
-# Release notes v147 (0.147.0)
+# Release notes v148 (0.148.0)
 
 ## en-GB / en-US
-• Live Capsule over other apps: anchor edge
-pinned to the same screen coordinate in
-every state, exactly like home — no flight
-left-to-right, no bounce before settling.
-• One Motion Engine state machine now owns
-overlay capsule transitions/dwell — no
-timer can double-play or shrink mid-morph.
-• Describe-it: "screen brighter" finds
-Brightness first; Intent ranking helps
-order matches. For now card unchanged.
+• Live Capsule over other apps reworked as a
+carbon copy of the home capsule: one shared
+root, same dimensions/alignment/padding/
+drivers, full-surface geometry inside any
+window size — no flight, no bounce, one play.
+• For now capsule shows minimised even with
+no notifications when relevant; tap expands.
+• Weather: no more infinite loading after an
+update/cache clear — last weather persists,
+retry is scheduled, tap to retry if offline.
+• Describe-it search and For now card unchanged.
 • No new permission.
 
 ## hu-HU
-• Élő Kapszula más alkalmazások fölött: a
-rögzített szél minden állapotban ugyanazon a
-képernyő-koordinátán, pontosan mint otthon —
-nincs balról jobbra repülés, nincs pattanás
-leülepedés előtt.
-• Egyetlen Motion Engine állapotgép birtokolja
-az átfedő kapszula átmeneteit/pihenését —
-időzítő nem játszhat duplán. Az írd le
-keresés a Fényerőt találja meg előre;
-a Most kártya változatlan.
+• Az élő kapszula más alkalmazások fölött a
+kezdőképernyős kapszula pontos másolata:
+egy közös gyökér, ugyanazok a méretek/
+igazítás/kitöltés/animációk, teljes felületű
+geometria bármely ablakméretnél — nincs
+repülés, nincs pattanás, egyszer játszik.
+• A Most kapszula értesítések nélkül is
+megjelenik kicsinyítve, ha releváns.
+• Időjárás: nincs többé végtelen betöltés
+frissítés/gyorsítótár-törlés után — az utolsó
+időjárás megmarad, koppintásra újrapróbál.
+• Az írd le keresés és a Most kártya változatlan.
 • Nincs új engedély.

@@ -204,11 +204,11 @@ class V147Test {
     }
 
     @Test fun versionAndChangelog() {
-        assertEquals(153, CURRENT_VERSION_CODE)
-        assertEquals("0.147.0",
-            changelogEntries.first().version)
-        assertEquals(153,
-            changelogEntries.first().code)
+        // Version-agnostic (v148 bump): v147 entry
+        // exists in history, current code >= 153.
+        assertTrue(CURRENT_VERSION_CODE >= 153)
+        assertTrue(changelogEntries.any {
+            it.version == "0.147.0" && it.code == 153 })
     }
 
     @Test fun capsuleMachineOneDriverScript() {

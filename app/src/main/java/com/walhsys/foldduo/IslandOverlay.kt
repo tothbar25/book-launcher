@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -418,6 +420,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // falling edge reports Morph settle to the
     // machine, which alone may shrink the window.
     private var morphWasRunning = false
+    // v148: applied window kind as compose state
+    // — the shared CapsuleRoot's compensating
+    // offset must recompose in the same beat the
+    // window resizes (settle shrink included),
+    // or the root would shift by the width delta.
+    private var appliedKind by mutableStateOf(
+        CapsuleWindowKind.Hidden)
     // v145: bumped on fold/rotate so the overlay
     // composition recomputes island side + anchor
     // for the new surface in the SAME composition
@@ -535,6 +544,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  the window grows inward from the dock edge). */
     private fun miniContainerDp(): Float {
         val events = IslandState.events.value
+        // v148: intent-only pill container/window
+        // width agrees with home.
+        if (events.isEmpty())
+            return CAPSULE_INTENT_MINI_WIDTH_DP
         // v141: one canonical order (Island.kt) —
         // window, container and bubble all size and
         // show the same two slots.
@@ -930,8 +943,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         // recomposes side/anchor.
                         val surface = surfaceTick
                         @Suppress("UNUSED_EXPRESSION") surface
+                        // v148: probe For now pick even
+                        // with zero notifications / phase
+                        // hidden, so the intent-only
+                        // capsule can appear minimised.
+                        CapsuleIntentProbe(prefs,
+                            IslandState.events.value)
                         if (overlayPhase != 0 &&
                             (IslandState.events.value.isNotEmpty() ||
+                                CapsuleIntentState.shown ||
                                 IslandState.undoDismissActive(
                                     System.currentTimeMillis())) &&
                             !IslandState.launcherForeground.value) {
@@ -951,77 +971,57 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             val anchorTopDp =
                                 capsuleAnchorPx(prefs) /
                                     resources.displayMetrics.density
-                            // v147: ONE container, identical
-                            // to LauncherCapsule's root Box
-                            // (fillMaxSize, top anchor
-                            // padding, TopStart/TopEnd).
-                            // The v146 double nesting
-                            // (fillMaxSize Box wrapping a
-                            // second fillMaxSize padded
-                            // Box) is gone; undo pill,
-                            // catcher and capsule stack
-                            // are siblings in this one
-                            // anchored container.
-                            Box(Modifier.fillMaxSize()
-                                .padding(top = anchorTopDp.dp),
-                                contentAlignment = if (islandLeft)
-                                    Alignment.TopStart
-                                else Alignment.TopEnd) {
-                            // v135 undo pill below the bubble.
-                            Box(Modifier.align(
-                                    if (islandLeft)
-                                        Alignment.TopStart
-                                    else Alignment.TopEnd)
-                                .padding(top = 56.dp,
-                                    start = 8.dp, end = 8.dp)) {
-                                PancakeUndoPill() }
-                            // v83 (Barney): tap outside
-                            // the extended capsule
-                            // retracts to minimised.
-                            // Expanded overlay window is
-                            // full-screen so the outside
-                            // tap lands here, not in the
-                            // app; reply typing exempt;
-                            // minimise() gives the bubble
-                            // 3s, then pancake over apps
-                            // (v104; on home it stays, v105).
-                            // v105 two bubbles: this catcher
-                            // is behind both, so a tap in
-                            // the gap also retracts.
-                            if (IslandState.mode.value ==
-                                    CapsuleMode.Expanded &&
-                                !IslandState.replyEditing.value)
-                                Box(Modifier.fillMaxSize()
-                                    .a11yClear()
-                                    .clickable(
-                                        interactionSource =
-                                            remember {
-                                                MutableInteractionSource() },
-                                        indication = null) {
-                                        IslandState
-                                            .tapOutsideExpanded() })
-                            // v145 (Barney: "Just copy
-                            // from the launcher's
-                            // capsule animation"):
-                            // the IDENTICAL home stack
-                            // — CapsulePancakeTransition
-                            // wrapping SideIsland, same
-                            // composables/drivers/state
-                            // as LauncherCapsule. The
-                            // v144 overlay-only
-                            // one-progress axis is gone.
-                            // Window stays fixed during
-                            // the morph; one shrink when
-                            // a driver reports settled.
-                            CapsulePancakeTransition(
-                                pancaked =
-                                    overlayPhase == 2,
+                            // v148 (Barney: carbon-copy
+                            // the launcher capsule):
+                            // the overlay composes the
+                            // IDENTICAL CapsuleRoot home
+                            // composes — same root
+                            // dimensions/alignment/
+                            // padding/order/drivers.
+                            // The window is only a host:
+                            // requiredWidth(surface) +
+                            // compensating offset give
+                            // the root full-surface
+                            // internal geometry at ANY
+                            // window width (full/mini/
+                            // 36dp), so no internal
+                            // container is ever coerced
+                            // or re-anchored by a window
+                            // resize racing the morph;
+                            // the window only clips
+                            // invisible inward area,
+                            // like the home activity
+                            // edge. Offset recomposes
+                            // with appliedKind in the
+                            // same beat as the resize.
+                            val surfaceDp = actualSurfaceDp()
+                            val windowWidthDp =
+                                windowDimsPx(appliedKind,
+                                    prefs).first /
+                                    resources.displayMetrics
+                                        .density
+                            CapsuleRoot(prefs,
                                 islandLeft = islandLeft,
                                 expanded =
                                     IslandState.mode.value ==
                                         CapsuleMode.Expanded,
+                                pancaked =
+                                    overlayPhase == 2,
                                 miniWidthDp =
                                     miniContainerDp(),
+                                topPaddingDp = anchorTopDp,
+                                animateAppear =
+                                    capsuleAppearAnimated(
+                                        homeSurface = false,
+                                        pancaked =
+                                            overlayPhase == 2,
+                                        overlayAppear =
+                                            IslandState
+                                                .overlayAppearAnimated
+                                                .value,
+                                        suppressAppear =
+                                            suppressAppear),
+                                homeSurface = false,
                                 onSummon = {
                                     // v108: deliberate
                                     // summon overrides
@@ -1032,71 +1032,36 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     setPhase(1)
                                     IslandState
                                         .summonOverlay() },
-                                onSquashStart = {
-                                    // v147 M3: machine
-                                    // already owns the
-                                    // Pancake state and
-                                    // holds the window;
-                                    // nothing to arm.
-                                },
                                 onSettled = {
                                     onDriverSettled(
                                         CapsuleSettleSource
-                                            .Squash) })
-                                { showExpanded,
-                                  onMorphRunning ->
-                                SideIsland(prefs,
-                                    islandLeft = islandLeft,
-                                    homeSurface = false,
-                                    visualExpanded =
-                                        showExpanded,
-                                    onMorphRunningChange =
-                                        { running ->
-                                        onMorphRunning(running)
-                                        if (morphWasRunning &&
-                                                !running)
-                                            onDriverSettled(
-                                                CapsuleSettleSource
-                                                    .Morph)
-                                        morphWasRunning =
-                                            running },
-                                    // v128 home cap, same
-                                    // as LauncherCapsule:
-                                    // container holds
-                                    // expanded geometry
-                                    // through the morph.
-                                    modifier = Modifier
-                                        .widthIn(max =
-                                            CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
-                                    animateAppear =
-                                        capsuleAppearAnimated(
-                                            homeSurface = false,
-                                            pancaked =
-                                                overlayPhase == 2,
-                                            overlayAppear =
-                                                IslandState
-                                                    .overlayAppearAnimated
-                                                    .value,
-                                            suppressAppear =
-                                                suppressAppear),
-                                    // Window geometry is
-                                    // owned solely by the
-                                    // setPhase driver.
-                                    onExpandedChange = { },
-                                    // v147: real surface
-                                    // dims, not the service
-                                    // configuration (which
-                                    // can differ from the
-                                    // activity's and sized
-                                    // the expanded card /
-                                    // mini cap differently
-                                    // from home).
-                                    surfaceWidthDp =
-                                        actualSurfaceDp().first,
-                                    surfaceHeightDp =
-                                        actualSurfaceDp().second)
-                            }
-                            }
+                                            .Squash) },
+                                onMorphRunningChange =
+                                    { running ->
+                                    if (morphWasRunning &&
+                                            !running)
+                                        onDriverSettled(
+                                            CapsuleSettleSource
+                                                .Morph)
+                                    morphWasRunning =
+                                        running },
+                                // Window geometry is
+                                // owned solely by the
+                                // setPhase driver.
+                                onExpandedChange = { },
+                                surfaceWidthDp =
+                                    surfaceDp.first,
+                                surfaceHeightDp =
+                                    surfaceDp.second,
+                                rootModifier = Modifier
+                                    .requiredWidth(
+                                        surfaceDp.first.dp)
+                                    .offset(x =
+                                        capsuleRootOffsetXDp(
+                                            surfaceDp.first
+                                                .toFloat(),
+                                            windowWidthDp,
+                                            islandLeft).dp))
                         }
                     }
                 }
@@ -1322,6 +1287,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         machine.goTo(capsuleMotionState(
             phase, expanded))
+        appliedKind = kindOf(machine.applied)
         val want = windowParams(
             kindOf(machine.applied), phase, prefs)
         val params = view.layoutParams
@@ -1440,8 +1406,35 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // ongoing follows the 3s window to pancake.
         val ringingCallNow = IslandState.events.value.any {
             capsuleCallStaysFull(it.isCall, it.callRinging) }
+        // v148: intent-only capsule (zero
+        // notifications, relevant For now pick,
+        // toggle on) is a capsule for phase/dwell/
+        // pancake purposes exactly like a
+        // notification one — minimised over apps
+        // for its dwell, then pancake; expanded
+        // only on tap, never auto.
+        val intentOnlyShown = capsuleIntentOnlyShown(
+            IslandState.events.value.isNotEmpty(),
+            CapsuleIntentState.shown,
+            prefs.intentEngineEnabled &&
+                prefs.intentCapsuleEnabled)
+        if (intentOnlyShown &&
+                IslandState.events.value.isEmpty() &&
+                !foreground && !expandedNow &&
+                !IslandState.overlayPancaked.value &&
+                !IslandState.userPancaked.value &&
+                IslandState.overlayShowUntilMs.value <= nowMs &&
+                overlayPhase != 2) {
+            // Crossing to an app / first relevance:
+            // arm the normal minimised dwell once.
+            // After expiry phase=2 sets
+            // overlayPancaked, so this never re-arms
+            // until a summon/crossing clears it.
+            IslandState.overlayShowUntilMs.value =
+                nowMs + OVERLAY_SHOW_MS
+        }
         var phase = overlayCapsulePhase(
-            hasEvents = IslandState.events.value.isNotEmpty(),
+            hasEvents = intentOnlyShown,
             launcherForeground = IslandState.launcherForeground.value,
             expanded = expandedNow,
             callActive = ringingCallNow,
@@ -1667,7 +1660,10 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // (alpha 0) capsule layer is not composed
         // at all — its click targets sat over the
         // pancake strip and ate the summon tap.
-        if (p < 0.99f) Box(Modifier.graphicsLayer {
+        if (p < 0.99f) Box(Modifier.align(
+                if (islandLeft) Alignment.TopStart
+                else Alignment.TopEnd)
+                .graphicsLayer {
                 alpha = capsulePancakeOutAlpha(p)
                 scaleX = capsulePancakeScaleX(p)
                 transformOrigin = TransformOrigin(
@@ -1679,7 +1675,10 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // only while pancaked, so its tap strip summons
         // and the fading capsule cannot cover Sort or
         // swallow touches meant for the page.
-        if (p > 0.01f) Box(Modifier.graphicsLayer {
+        if (p > 0.01f) Box(Modifier.align(
+                if (islandLeft) Alignment.TopStart
+                else Alignment.TopEnd)
+                .graphicsLayer {
                 alpha = capsulePancakeInAlpha(p)
                 // v146 (Barney overlay video): NO
                 // scaleX growth on the sliver. It

@@ -27,6 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -78,48 +82,181 @@ private object WeatherCache {
     // v23: last known coarse location.
     var latitude: Double? = null
     var longitude: Double? = null
+    // v148 (Barney screenshot: weather loading
+    // forever after phone update + clearing app
+    // cache): the cache was memory-only, so a
+    // process restart lost the last weather AND
+    // coordinates; last-known location is also
+    // empty after an update/cache clear, fetch
+    // returned null without arming any retry,
+    // and the UI sat on "Weather loading…"
+    // forever. Last weather + coarse coords now
+    // persist (shown stale immediately), a
+    // timed current-location request backs up
+    // last-known, failures arm a short backoff
+    // with a scheduled retry, and the line shows
+    // tap-to-retry instead of infinite loading.
+    @Volatile var loaded: Boolean = false
+    fun load(context: Context) {
+        if (loaded) return
+        loaded = true
+        try {
+            val sp = context.getSharedPreferences(
+                "weather_cache", Context.MODE_PRIVATE)
+            val glyph = sp.getString("weatherGlyph", null)
+            val label = sp.getString("weatherLabel", null)
+            if (glyph != null && label != null &&
+                sp.contains("weatherTempC")) {
+                info = WeatherInfo(glyph,
+                    sp.getLong("weatherTempC", 0L), label)
+                fetchedAt = sp.getLong("weatherFetchedAt", 0L)
+            }
+            if (sp.contains("weatherLat") && sp.contains("weatherLon")) {
+                latitude = sp.getFloat("weatherLat", 0f).toDouble()
+                longitude = sp.getFloat("weatherLon", 0f).toDouble()
+            }
+        } catch (e: Exception) { }
+    }
+    fun save(context: Context) {
+        try {
+            val e = context.getSharedPreferences(
+                "weather_cache", Context.MODE_PRIVATE).edit()
+            info?.let {
+                e.putString("weatherGlyph", it.glyph)
+                    .putString("weatherLabel", it.labelKey)
+                    .putLong("weatherTempC", it.tempC)
+                    .putLong("weatherFetchedAt", fetchedAt)
+            }
+            latitude?.let { e.putFloat("weatherLat", it.toFloat()) }
+            longitude?.let { e.putFloat("weatherLon", it.toFloat()) }
+            e.apply()
+        } catch (e: Exception) { }
+    }
 }
 
-private suspend fun fetchWeather(context: Context): WeatherInfo? {
-    if (WeatherCache.info != null &&
+/** v148 weather line state: loading only while a
+ *  fetch is genuinely in flight; a failed/absent
+ *  fetch is tap-to-retry, never infinite loading;
+ *  stale persisted weather always wins. Pure. */
+enum class WeatherUiState { AllowLocation, Loading, Ready, Retry }
+fun weatherUiState(granted: Boolean, hasInfo: Boolean,
+                   fetching: Boolean,
+                   attempted: Boolean): WeatherUiState =
+    when {
+        !granted -> WeatherUiState.AllowLocation
+        hasInfo -> WeatherUiState.Ready
+        fetching || !attempted -> WeatherUiState.Loading
+        else -> WeatherUiState.Retry
+    }
+
+/** v148: timed coarse current location (API 30+;
+ *  minSdk 31) for when last-known is empty after
+ *  an update/cache clear. Null on timeout/error —
+ *  never hangs the fetch. */
+private suspend fun currentCoarseLocation(
+        context: Context): android.location.Location? {
+    val lm = context.getSystemService(
+        Context.LOCATION_SERVICE) as LocationManager
+    val providers = listOf(
+        LocationManager.FUSED_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER)
+    for (provider in providers) {
+        try {
+            lm.getLastKnownLocation(provider)
+                ?.let { return it }
+        } catch (e: Exception) { }
+    }
+    for (provider in providers) {
+        val loc = withTimeoutOrNull(8_000L) {
+            suspendCancellableCoroutine { cont ->
+                val signal =
+                    android.os.CancellationSignal()
+                cont.invokeOnCancellation {
+                    try { signal.cancel() }
+                    catch (e: Exception) { } }
+                try {
+                    lm.getCurrentLocation(provider,
+                        signal, context.mainExecutor) {
+                        if (cont.isActive) cont.resume(it)
+                    }
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+        if (loc != null) return loc
+    }
+    return null
+}
+
+private suspend fun fetchWeather(context: Context,
+                                 force: Boolean = false):
+        WeatherInfo? {
+    WeatherCache.load(context)
+    if (!force && WeatherCache.info != null &&
         System.currentTimeMillis() - WeatherCache.fetchedAt < 30 * 60_000)
         return WeatherCache.info
     if (WeatherCache.fetching) return WeatherCache.info
-    // v124: failure backoff (was retry on every compose).
-    if (System.currentTimeMillis() - WeatherCache.failedAt < 5 * 60_000)
+    // v148: short failure backoff (was 5 min with
+    // no retry ever scheduled = infinite loading
+    // after an update). Tap-to-retry forces.
+    if (!force &&
+        System.currentTimeMillis() - WeatherCache.failedAt < 60_000)
         return WeatherCache.info
     WeatherCache.fetching = true
     try {
-    return withContext(Dispatchers.IO) {
-        try {
-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            // v61 battery: coarse last-known only, never
-            // GPS (permission is coarse; no continuous
-            // location, no GPS wakeups).
-            val location = listOf(LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER)
-                .firstNotNullOfOrNull { provider ->
-                    try { lm.getLastKnownLocation(provider) } catch (e: Exception) { null }
-                } ?: return@withContext null
-            WeatherCache.latitude = location.latitude
-            WeatherCache.longitude = location.longitude
-            val url = "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=${location.latitude}&longitude=${location.longitude}" +
-                "&current=temperature_2m,weather_code"
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 10_000; conn.readTimeout = 10_000
-            conn.setRequestProperty("User-Agent", "BooKLauncher/0.12 (Android)")
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val current = JSONObject(body).getJSONObject("current")
-            val temp = current.getDouble("temperature_2m")
-            val (glyph, label) = weatherCondition(current.getInt("weather_code"))
-            val info = WeatherInfo(glyph, Math.round(temp), label)
-            WeatherCache.info = info; WeatherCache.fetchedAt = System.currentTimeMillis()
-            info
-        } catch (e: Exception) {
-            WeatherCache.failedAt = System.currentTimeMillis()
-            null }
-    }
+        val location = currentCoarseLocation(context)
+        val lat = location?.latitude
+            ?: WeatherCache.latitude
+        val lon = location?.longitude
+            ?: WeatherCache.longitude
+        if (lat == null || lon == null) {
+            WeatherCache.failedAt =
+                System.currentTimeMillis()
+            return WeatherCache.info
+        }
+        WeatherCache.latitude = lat
+        WeatherCache.longitude = lon
+        return withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = "https://api.open-meteo.com/v1/forecast" +
+                    "?latitude=$lat&longitude=$lon" +
+                    "&current=temperature_2m,weather_code"
+                conn = URL(url).openConnection()
+                    as HttpURLConnection
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 8_000
+                conn.setRequestProperty("User-Agent",
+                    "BooKLauncher/0.12 (Android)")
+                if (conn.responseCode !in 200..299)
+                    throw java.io.IOException(
+                        "weather HTTP ${conn.responseCode}")
+                val body = conn.inputStream
+                    .bufferedReader().use { it.readText() }
+                val current = JSONObject(body)
+                    .getJSONObject("current")
+                val temp = current.getDouble("temperature_2m")
+                val (glyph, label) = weatherCondition(
+                    current.getInt("weather_code"))
+                val info = WeatherInfo(glyph,
+                    Math.round(temp), label)
+                WeatherCache.info = info
+                WeatherCache.fetchedAt =
+                    System.currentTimeMillis()
+                WeatherCache.failedAt = 0L
+                WeatherCache.save(context)
+                info
+            } catch (e: Exception) {
+                WeatherCache.failedAt =
+                    System.currentTimeMillis()
+                WeatherCache.info
+            } finally {
+                try { conn?.disconnect() }
+                catch (e: Exception) { }
+            }
+        }
     } finally { WeatherCache.fetching = false }
 }
 
@@ -298,35 +435,90 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
         ActivityResultContracts.RequestMultiplePermissions()) { permissionTick++ }
 
     if (prefs.showWeather) {
+        // v148: permission can change across a phone
+        // update / settings visit — recheck on resume,
+        // not only after our own permission request.
+        DisposableEffect(context) {
+            val observer = androidx.lifecycle
+                .LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle
+                            .Lifecycle.Event.ON_RESUME)
+                        permissionTick++ }
+            (context as? androidx.activity
+                .ComponentActivity)?.lifecycle
+                ?.addObserver(observer)
+            onDispose {
+                (context as? androidx.activity
+                    .ComponentActivity)?.lifecycle
+                    ?.removeObserver(observer) }
+        }
         val granted = remember(permissionTick) { hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) }
-        var weather by remember(permissionTick, I18nState.lang) { mutableStateOf(WeatherCache.info) }
-        LaunchedEffect(granted, permissionTick) {
-            if (granted) weather = fetchWeather(context) ?: weather
+        var weather by remember(permissionTick, I18nState.lang) {
+            WeatherCache.load(context)
+            mutableStateOf(WeatherCache.info) }
+        var weatherAttempted by remember(permissionTick) {
+            mutableStateOf(false) }
+        var weatherFetching by remember(permissionTick) {
+            mutableStateOf(false) }
+        var weatherRetryTick by remember {
+            mutableStateOf(0) }
+        LaunchedEffect(granted, permissionTick,
+                weatherRetryTick) {
+            if (!granted) return@LaunchedEffect
+            // v148: fetch, and while no fresh weather
+            // exists keep a scheduled retry (30s,
+            // then 60s) instead of loading forever.
+            // Stale persisted weather shows meanwhile.
+            var waitMs = 30_000L
+            while (true) {
+                weatherFetching = true
+                weather = fetchWeather(context,
+                    force = weatherRetryTick > 0) ?: weather
+                weatherFetching = false
+                weatherAttempted = true
+                val fresh = WeatherCache.info != null &&
+                    System.currentTimeMillis() -
+                        WeatherCache.fetchedAt < 30 * 60_000
+                if (fresh) break
+                delay(waitMs)
+                waitMs = 60_000L
+            }
+        }
+        val weatherState = weatherUiState(granted,
+            weather != null, weatherFetching,
+            weatherAttempted)
+        val weatherText = when (weatherState) {
+            WeatherUiState.AllowLocation ->
+                tr("Weather — tap to allow location")
+            WeatherUiState.Ready -> weather!!.text
+            WeatherUiState.Loading ->
+                tr("Weather loading…")
+            WeatherUiState.Retry ->
+                tr("Weather unavailable — tap to retry")
+        }
+        val weatherTap: () -> Unit = {
+            when (weatherState) {
+                WeatherUiState.AllowLocation ->
+                    permissionLauncher.launch(arrayOf(
+                        Manifest.permission
+                            .ACCESS_COARSE_LOCATION))
+                WeatherUiState.Retry ->
+                    weatherRetryTick++
+                else -> scope.launch {
+                    openWeatherApp(context) }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = (2 * scale).dp)
-                .clickable {
-                    if (!granted) permissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
-                    else scope.launch { openWeatherApp(context) }
-                }.padding(vertical = (3 * scale).dp)
-                .a11yMergedButton(when {
-                    !granted ->
-                        tr("Weather — tap to allow location")
-                    weather != null -> weather!!.text
-                    else -> tr("Weather loading…") }) {
-                    if (!granted) permissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
-                    else scope.launch { openWeatherApp(context) }
+                .clickable { weatherTap() }
+                .padding(vertical = (3 * scale).dp)
+                .a11yMergedButton(weatherText) {
+                    weatherTap()
                 }) {
             DuoGlyph(weather?.glyph ?: "partly", theme.homeText, (21 * scale).dp)
             Spacer(Modifier.width((8 * scale).dp))
             Text(
-                when {
-                    !granted -> tr("Weather — tap to allow location")
-                    weather != null -> weather!!.text
-                    else -> tr("Weather loading…")
-                },
+                weatherText,
                 color = theme.homeText, fontSize = (16 * scale).sp,
                 lineHeight = (21 * scale).sp, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

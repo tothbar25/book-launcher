@@ -1,30 +1,23 @@
-# Release notes v148 (0.148.0)
+# Release notes v149 (0.149.0)
 
 ## en-GB / en-US
-• Live Capsule over other apps reworked as a
-carbon copy of the home capsule: one shared
-root, same dimensions/alignment/padding/
-drivers, full-surface geometry inside any
-window size — no flight, no bounce, one play.
-• For now capsule shows minimised even with
-no notifications when relevant; tap expands.
-• Weather: no more infinite loading after an
-update/cache clear — last weather persists,
-retry is scheduled, tap to retry if offline.
-• Describe-it search and For now card unchanged.
+• Live Capsule placement fixed: it now uses
+the screen actually in use (cover, inner or
+slab), so the edge handle rests visibly on
+the edge and the expanded card is fully on
+screen — no more missing pancake or card
+cut in half mid-screen.
+• Carbon-copy home capsule animation,
+For now pill without notifications and the
+Weather loading fix from v148 unchanged.
 • No new permission.
 
 ## hu-HU
-• Az élő kapszula más alkalmazások fölött a
-kezdőképernyős kapszula pontos másolata:
-egy közös gyökér, ugyanazok a méretek/
-igazítás/kitöltés/animációk, teljes felületű
-geometria bármely ablakméretnél — nincs
-repülés, nincs pattanás, egyszer játszik.
-• A Most kapszula értesítések nélkül is
-megjelenik kicsinyítve, ha releváns.
-• Időjárás: nincs többé végtelen betöltés
-frissítés/gyorsítótár-törlés után — az utolsó
-időjárás megmarad, koppintásra újrapróbál.
-• Az írd le keresés és a Most kártya változatlan.
+• Az élő kapszula elhelyezése javítva: most
+a ténylegesen használt képernyőt használja
+(külső, belső vagy lapos), így a szélső
+fogantyú láthatóan a szélen pihen, és a
+kinyitott kártya teljesen képernyőn van.
+• A v148 otthoni másolat animációja, Most
+pirulája és időjárás-javítása változatlan.
 • Nincs új engedély.

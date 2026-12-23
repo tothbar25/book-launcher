@@ -5,6 +5,29 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.149.0 (155)
+- Capsule placement fix (Barney video: no
+  pancake over Amazon; notification capsule
+  mid-screen cut in half). Root cause:
+  capsule window sized/placed from
+  maximumWindowMetrics (largest display/
+  orientation — inner while on cover,
+  landscape on portrait slab) with v147
+  explicit TOP|LEFT x + v148 root offset:
+  mini/pancake x beyond cover width
+  (invisible), expanded inner-width window
+  offset cover-width root right (mid-screen,
+  clipped). Fix: currentWindowMetrics bounds
+  of display in use as ONE source for
+  expanded size, window x, surface dp and
+  root width/offset (exact px/density, no
+  rounded dp); maximum bounds never used for
+  capsule. Carbon-copy CapsuleRoot/animation,
+  weather, For now pill preserved. V149Test
+  real widths cover 1080/inner 1768/slab
+  both orientations, both dock sides.
+  Play pack updated.
+
 ## 0.148.0 (154)
 - Overlay capsule carbon copy (Barney: retract
   glitch exactly as v147; direction: rework

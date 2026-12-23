@@ -382,6 +382,47 @@ fun capsuleOverlayAnchorEdgePx(displayWidthPx: Int,
     return if (islandLeft) x else x + windowWidthPx
 }
 
+/** v149 (Barney video + verdict: no pancake
+ *  over Amazon; a notification capsule appears
+ *  mid-screen cut in half). Root cause: the
+ *  capsule window was sized/placed from
+ *  maximumWindowMetrics — the LARGEST display/
+ *  orientation the device has (inner screen
+ *  while on cover, landscape while a slab is
+ *  portrait), not the display in use. With
+ *  v147 explicit TOP|LEFT x = maxWidth -
+ *  windowWidth, the mini/pancake window landed
+ *  entirely off the cover screen (invisible
+ *  pancake), and the expanded window was
+ *  inner-width with the v148 root offset
+ *  shifting the cover-width root right, so the
+ *  card sat mid-screen cut in half. Fix: ONE
+ *  source — currentWindowMetrics bounds of the
+ *  display in use — for expanded size, window
+ *  x, surface dp and root offset alike.
+ *  Maximum bounds are never used for the
+ *  capsule. Pure. */
+fun capsuleDisplaySizePx(currentWidthPx: Int,
+                         currentHeightPx: Int,
+                         fallbackWidthPx: Int,
+                         fallbackHeightPx: Int):
+        Pair<Int, Int> =
+    if (currentWidthPx > 0 && currentHeightPx > 0)
+        currentWidthPx to currentHeightPx
+    else fallbackWidthPx.coerceAtLeast(1) to
+        fallbackHeightPx.coerceAtLeast(1)
+
+/** Root offset inside the window, px: window
+ *  x + this + display width = display width
+ *  (right dock), so the carbon-copy root's
+ *  dock edge is the physical edge at every
+ *  window width. Pure. */
+fun capsuleOverlayRootOffsetXPx(displayWidthPx: Int,
+                                windowWidthPx: Int,
+                                islandLeft: Boolean): Int =
+    if (islandLeft) 0
+    else windowWidthPx - displayWidthPx
+
 class IslandOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -643,29 +684,34 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  fallback if metrics are unavailable. */
     private fun actualSurfaceDp(): Pair<Int, Int> {
         val density = resources.displayMetrics.density
-        if (::wm.isInitialized && density > 0f) try {
-            val bounds = wm.currentWindowMetrics.bounds
-            val w = kotlin.math.round(
-                bounds.width() / density).toInt()
-            val h = kotlin.math.round(
-                bounds.height() / density).toInt()
-            if (w > 0 && h > 0) return w to h
-        } catch (e: Exception) { }
+        val (wPx, hPx) = currentBoundsPx()
+        if (density > 0f) return kotlin.math.round(
+            wPx / density).toInt() to kotlin.math.round(
+            hPx / density).toInt()
         val config = resources.configuration
         return config.screenWidthDp to config.screenHeightDp
     }
 
-    /** v114: maximum (full physical display)
-     *  bounds, fallback current. Expanded window
+    /** v149: CURRENT display bounds px — the
+     *  display in use, current orientation.
+     *  Never maximumWindowMetrics (largest
+     *  display/orientation: inner on cover,
+     *  landscape on portrait slab — see
+     *  capsuleDisplaySizePx). Expanded window
      *  is sized EXPLICITLY from these — never
-     *  MATCH_PARENT, whose inset parent frame is
-     *  the 110px drop (Barney 0/2 in v113). */
-    private fun maxBounds(): android.graphics.Rect? =
-        try { if (::wm.isInitialized)
-            wm.maximumWindowMetrics.bounds else null
-        } catch (e: Exception) { try {
-            wm.currentWindowMetrics.bounds
-        } catch (e2: Exception) { null } }
+     *  MATCH_PARENT, whose inset parent frame
+     *  is the 110px drop (Barney 0/2 in v113). */
+    private fun currentBoundsPx(): Pair<Int, Int> {
+        var w = 0; var h = 0
+        try { if (::wm.isInitialized) {
+            val bounds = wm.currentWindowMetrics.bounds
+            w = bounds.width(); h = bounds.height()
+        } } catch (e: Exception) { }
+        val config = resources.configuration
+        return capsuleDisplaySizePx(w, h,
+            dp(config.screenWidthDp),
+            dp(config.screenHeightDp))
+    }
 
     /** v40: capsule window Y — centred between the bottom
      *  of the status bar and the top of the dock (side dock;
@@ -762,22 +808,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleWindowKind.Mini ->
                 miniWindowWidthPx() to anchorPx + dp(60)
             CapsuleWindowKind.Expanded -> {
-                val mb = maxBounds()
-                fullDisplayWindowSizePx(
-                    mb?.width() ?: dp(380),
-                    mb?.height() ?: anchorPx + dp(60)) }
+                val (dw, dh) = currentBoundsPx()
+                fullDisplayWindowSizePx(dw, dh) }
         }
         return maxOf(base.first, undoW) to
             maxOf(base.second, undoH)
     }
 
-    /** v147: physical display width px for the
-     *  explicit-x anchor (maximum bounds, the
-     *  same basis the expanded window sizes
-     *  from; surface dp fallback). */
+    /** v149: CURRENT display width px for the
+     *  explicit-x anchor — same basis the
+     *  expanded window sizes from. Maximum
+     *  bounds here pushed mini/pancake off the
+     *  cover screen entirely. */
     private fun displayWidthPx(): Int =
-        maxBounds()?.width()?.takeIf { it > 0 }
-            ?: dp(actualSurfaceDp().first)
+        currentBoundsPx().first
 
     /** v142: the full LayoutParams for an applied
      *  kind — one place, used by buildWindow (fresh
@@ -995,11 +1039,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // with appliedKind in the
                             // same beat as the resize.
                             val surfaceDp = actualSurfaceDp()
+                            // v149: root width from the
+                            // SAME current-bounds px the
+                            // window x uses, exact
+                            // px/density — never rounded
+                            // dp, never maximum bounds.
+                            val density =
+                                resources.displayMetrics
+                                    .density
+                            val rootWidthDp =
+                                displayWidthPx() / density
                             val windowWidthDp =
                                 windowDimsPx(appliedKind,
-                                    prefs).first /
-                                    resources.displayMetrics
-                                        .density
+                                    prefs).first / density
                             CapsuleRoot(prefs,
                                 islandLeft = islandLeft,
                                 expanded =
@@ -1055,11 +1107,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     surfaceDp.second,
                                 rootModifier = Modifier
                                     .requiredWidth(
-                                        surfaceDp.first.dp)
+                                        rootWidthDp.dp)
                                     .offset(x =
                                         capsuleRootOffsetXDp(
-                                            surfaceDp.first
-                                                .toFloat(),
+                                            rootWidthDp,
                                             windowWidthDp,
                                             islandLeft).dp))
                         }

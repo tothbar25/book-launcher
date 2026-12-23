@@ -95,34 +95,10 @@ fun IntentEngineSettings(prefs: Prefs) {
                     color = theme.onSheet)
             }
         }
-        // v153 same-device sync: auto-recognition,
-        // no pairing. Status plain, toggle pauses it.
-        run {
-            val store = remember { BookSyncStore(context) }
-            var autoOn by remember {
-                mutableStateOf(store.autoEnabled) }
-            var status by remember {
-                mutableStateOf(store.lastStatus) }
-            LaunchedEffect(autoOn) {
-                status = withContext(Dispatchers.IO) {
-                    if (autoOn) joinSameDeviceApps(
-                        context, store)
-                    else intentSyncStatusLabel(
-                        store.syncEnabled, false,
-                        emptyList()) } }
-            SettingSwitch(
-                "Sync with Boo(k) apps on this device",
-                "Boo(k) Browser and Launcher recognise each other automatically — no pairing. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone.",
-                autoOn) {
-                autoOn = it
-                store.autoEnabled = it }
-            if (status.isNotBlank())
-                Text(tr(status),
-                    color = theme.onSheet.copy(alpha = .65f),
-                    fontSize = 12.sp, lineHeight = 17.sp,
-                    modifier = Modifier.padding(
-                        bottom = 6.dp))
-        }
+        Text(tr("Sync with Boo(k) Browser and your other devices lives in Privacy & learning \u203a Sync."),
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(vertical = 6.dp))
         SettingSwitch("For now in the capsule",
             "Show one smart suggestion under expanded notifications. Notifications stay first; it never expands the capsule by itself.",
             prefs.intentCapsuleEnabled) {
@@ -248,6 +224,71 @@ fun IntentEngineSettings(prefs: Prefs) {
             TextButton(onClick = { confirmReset = false }) {
                 Text(tr("Cancel")) }
         })
+}
+
+/** v154 (Barney: "launcher does not have sync
+ *  settings"): obvious Sync leaf under Privacy &
+ *  learning. Same-device auto-recognition (no
+ *  pairing), pause/off, Your devices; adding
+ *  another device is parked honestly until the
+ *  cross-device brick lands — no fake QR/import. */
+@Composable
+fun SyncSettings(prefs: Prefs) {
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    val store = remember { BookSyncStore(context) }
+    var syncOn by remember { mutableStateOf(store.syncEnabled) }
+    var autoOn by remember { mutableStateOf(store.autoEnabled) }
+    var status by remember { mutableStateOf(store.lastStatus) }
+    val browserInstalled = remember {
+        try {
+            context.packageManager
+                .getPackageInfo(BROWSER_PACKAGE, 0); true
+        } catch (e: Exception) { false } }
+    LaunchedEffect(syncOn, autoOn) {
+        status = withContext(Dispatchers.IO) {
+            if (syncOn && autoOn)
+                joinSameDeviceApps(context, store)
+            else intentSyncStatusLabel(syncOn, autoOn,
+                emptyList()) } }
+    Text(tr("Intent Engine sync is on automatically between Boo(k) apps on this device — they recognise each other, no pairing and no account. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone."),
+        color = theme.onSheet.copy(alpha = .72f),
+        fontSize = 13.sp, lineHeight = 19.sp)
+    if (status.isNotBlank())
+        Text(tr(status),
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 8.dp))
+    Spacer(Modifier.height(8.dp))
+    SettingSwitch("Sync",
+        "Pause or turn off all Intent Engine sync.",
+        syncOn) {
+        syncOn = it; store.syncEnabled = it }
+    if (syncOn) SettingSwitch(
+        "Sync with Boo(k) apps on this device",
+        "Boo(k) Browser and Launcher recognise each other automatically — no pairing. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone.",
+        autoOn) {
+        autoOn = it; store.autoEnabled = it }
+    Spacer(Modifier.height(14.dp))
+    Text(tr("Your devices"), color = theme.onSheet,
+        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text(tr("This device") + " \u00b7 " +
+            tr("Boo(k) Launcher"),
+        color = theme.onSheet, fontSize = 14.sp,
+        modifier = Modifier.padding(top = 8.dp))
+    Text(tr(if (browserInstalled)
+            "Boo(k) Browser \u00b7 recognised automatically on this device"
+        else "Boo(k) Browser is not installed on this device"),
+        color = theme.onSheet.copy(alpha = .68f),
+        fontSize = 13.sp, lineHeight = 18.sp,
+        modifier = Modifier.padding(top = 4.dp))
+    Spacer(Modifier.height(14.dp))
+    Text(tr("Add another device"), color = theme.onSheet,
+        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text(tr("Coming in a later update: add a phone or tablet with a QR code so your devices sync with each other. It is not available yet, so there is nothing to set up here today."),
+        color = theme.onSheet.copy(alpha = .68f),
+        fontSize = 13.sp, lineHeight = 18.sp,
+        modifier = Modifier.padding(top = 6.dp))
 }
 
 @Composable

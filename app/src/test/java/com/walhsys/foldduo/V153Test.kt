@@ -70,9 +70,9 @@ class V153Test {
 
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 159)
-        val top = changelogEntries.first()
+        val top = changelogEntries.first {
+            it.code == 159 }
         assertEquals("0.153.0", top.version)
-        assertEquals(159, top.code)
         assertTrue(top.bodyEn.contains("outside"))
         assertTrue(top.bodyHu.isNotBlank())
     }

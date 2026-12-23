@@ -940,6 +940,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private val imePoll = object : Runnable {
         override fun run() {
             val live = !IslandState.launcherForeground.value &&
+                !IslandState.settingsForeground.value &&
                 allowedOnThisScreen()
             if (!live) { imePolling = false; return }
             onImeVisibleChanged(sampleImeOpen())
@@ -969,6 +970,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     private fun ensureImePolling() {
         if (imePolling) return
         if (IslandState.launcherForeground.value ||
+            IslandState.settingsForeground.value ||
             !allowedOnThisScreen()) return
         imePolling = true
         handler.post(imePoll)
@@ -1384,6 +1386,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         val params = view.layoutParams as? WindowManager.LayoutParams
             ?: return
         val onLauncher = IslandState.launcherForeground.value ||
+            IslandState.settingsForeground.value ||
             !allowedOnThisScreen()
         // v75: never on the launcher beside the dock.
         // v76: never over the keyboard either.
@@ -1656,6 +1659,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         if (Build.VERSION.SDK_INT >= 29) view.post {
             val triggerVisible =
                 !IslandState.launcherForeground.value &&
+                !IslandState.settingsForeground.value &&
                     allowedOnThisScreen() &&
                     !imeVisible && !windowShown
             try {
@@ -1809,6 +1813,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                             prefs.notificationDotStyle) {
                         val onLauncher =
                             IslandState.launcherForeground.value ||
+                                IslandState.settingsForeground.value ||
                                 !allowedOnThisScreen()
                         val dockPos = effectiveDockPosition(
                             prefs.dockPosition,

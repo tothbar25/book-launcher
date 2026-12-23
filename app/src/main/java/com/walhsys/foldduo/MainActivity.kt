@@ -14455,7 +14455,10 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
     fun DetailPane(modifier: Modifier = Modifier) {
         val detailScroll = remember(section, sub, sectionRequestNonce) {
             androidx.compose.foundation.ScrollState(0) }
-        Column(modifier
+        // v154: opaque detail surface + direct switch
+        // (no crossfade) so old/new menu text can
+        // never overlap during a transition.
+        Column(modifier.background(theme.sheetSolid)
             .verticalScrollEdgeFade(detailScroll, bottomFadeDp = 60f)
             .verticalScroll(detailScroll)
             .padding(horizontal = 16.dp)) {
@@ -15460,6 +15463,10 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             SettingsCard("ai", "Intent Engine") {
             IntentEngineSettings(prefs)
         }
+        if (section == "privacy" && sub == "sync")
+            SettingsCard("refresh", "Sync") {
+            SyncSettings(prefs)
+            }
         if (section == "privacy" && sub == "learning")
             SettingsCard("news", "Learning & interests") {
             Button(onClick = onInterests, shape = RoundedCornerShape(50)) {

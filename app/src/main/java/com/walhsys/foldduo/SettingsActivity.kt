@@ -124,6 +124,16 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        IslandState.settingsForeground.value = true
+        IslandState.notifyChanged()
+    }
+    override fun onPause() {
+        IslandState.settingsForeground.value = false
+        IslandState.notifyChanged()
+        super.onPause()
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
         // Relaunching the existing settings task (home long-press menu,

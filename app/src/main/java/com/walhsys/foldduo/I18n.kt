@@ -98,6 +98,18 @@ private val I18N_LANG_ORDER = listOf(
 /** v59: 527 entries overflowed one <clinit> method, so
  *  the dictionary is chunked and combined lazily. */
 private val I18N_CHUNK_0: Map<String, List<String>> by lazy { mapOf(
+"Boo(k) Launcher" to listOf("Boo(k) Launcher","","","","","","","","","","","","","","","","","",""),
+"Sync" to listOf("Szinkron","","","","","","","","","","","","","","","","","",""),
+"Your devices and Boo(k) apps" to listOf("Az eszközeid és Boo(k) alkalmazások","","","","","","","","","","","","","","","","","",""),
+"Sync with Boo(k) Browser and your other devices lives in Privacy & learning › Sync." to listOf("A Boo(k) Browserrel és a többi eszközöddel való szinkron az Adatvédelem és tanulás › Szinkron alatt található.","","","","","","","","","","","","","","","","","",""),
+"Intent Engine sync is on automatically between Boo(k) apps on this device — they recognise each other, no pairing and no account. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone." to listOf("A Szándékmotor szinkronja automatikusan be van kapcsolva az ezen az eszközön lévő Boo(k) alkalmazások között — felismerik egymást, párosítás és fiók nélkül. Böngészési javaslatok jelenhetnek meg a Most részben, az alkalmazásjavaslatok pedig a böngészőbe mennek. Semmi sem hagyja el ezt a telefont.","","","","","","","","","","","","","","","","","",""),
+"Pause or turn off all Intent Engine sync." to listOf("A Szándékmotor minden szinkronjának szüneteltetése vagy kikapcsolása.","","","","","","","","","","","","","","","","","",""),
+"Your devices" to listOf("Az eszközeid","","","","","","","","","","","","","","","","","",""),
+"This device" to listOf("Ez az eszköz","","","","","","","","","","","","","","","","","",""),
+"Boo(k) Browser · recognised automatically on this device" to listOf("Boo(k) Browser · automatikusan felismerve ezen az eszközön","","","","","","","","","","","","","","","","","",""),
+"Boo(k) Browser is not installed on this device" to listOf("A Boo(k) Browser nincs telepítve ezen az eszközön","","","","","","","","","","","","","","","","","",""),
+"Add another device" to listOf("Másik eszköz hozzáadása","","","","","","","","","","","","","","","","","",""),
+"Coming in a later update: add a phone or tablet with a QR code so your devices sync with each other. It is not available yet, so there is nothing to set up here today." to listOf("Későbbi frissítésben érkezik: telefon vagy tablet hozzáadása QR-kóddal, hogy az eszközeid szinkronizáljanak egymással. Még nem érhető el, így ma nincs itt mit beállítani.","","","","","","","","","","","","","","","","","",""),
 "Everything stays on this phone. No account and no analytics upload. Boo(k) apps on this device can sync suggestions with each other automatically; search text, notification text, calendar titles and precise location are not stored by the Intent Engine." to listOf("Minden ezen a telefonon marad. Nincs fiók és nincs analitikai feltöltés. Az ezen az eszközön lévő Boo(k) alkalmazások automatikusan szinkronizálhatják egymással a javaslatokat; a keresési szöveget, az értesítések szövegét, a naptárcímeket és a pontos helyet a Szándékmotor nem tárolja.","","","","","","","","","","","","","","","","","",""),
 "Continue browsing" to listOf("Böngészés folytatása","","","","","","","","","","","","","","","","","",""),
 "From your browsing in Boo(k) Browser on this device." to listOf("A Boo(k) Browserben történő böngészésedből ezen az eszközön.","","","","","","","","","","","","","","","","","",""),

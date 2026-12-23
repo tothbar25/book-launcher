@@ -1048,7 +1048,8 @@ class LogicTest {
             "android, GalaxyFold, Poole",
             "https://example.com/feed.xml",
             // Hungarian form identical to English:
-            "Boo(k) Launcher 0.60.0", "Edge", "Maximum",
+            "Boo(k) Launcher 0.60.0", "Boo(k) Launcher",
+            "Edge", "Maximum",
             "PIN", "Widget", "min")
         var dir = java.io.File(
             "src/main/java/com/walhsys/foldduo")

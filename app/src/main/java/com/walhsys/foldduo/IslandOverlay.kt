@@ -1269,6 +1269,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val density = resources.displayMetrics.density
         val nothingShown =
             IslandState.launcherForeground.value ||
+            IslandState.settingsForeground.value ||
             (IslandState.events.value.isEmpty() &&
                 !CapsuleIntentState.shown &&
                 !IslandState.undoDismissActive(
@@ -1546,7 +1547,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 CapsuleIntentState.shown ||
                                 IslandState.undoDismissActive(
                                     System.currentTimeMillis())) &&
-                            !IslandState.launcherForeground.value) {
+                            !IslandState.launcherForeground.value &&
+                            !IslandState.settingsForeground.value) {
                             val islandLeft = islandLeft(prefs)
                             // v38: squash to the edge pancake /
                             // spring back out, edge-anchored
@@ -2015,7 +2017,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // to the launcher brings the capsule out (animated
         // in SideIsland) and leaving again pops it full
         // before it pancakes once more.
-        val foreground = IslandState.launcherForeground.value
+        val foreground = IslandState.launcherForeground.value ||
+            IslandState.settingsForeground.value
         if (foreground && IslandState.events.value.isNotEmpty()) {
             if (IslandState.overlayPancaked.value)
                 IslandState.pancakeReturnPending.value = true
@@ -2101,7 +2104,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
         var phase = overlayCapsulePhase(
             hasEvents = intentOnlyShown,
-            launcherForeground = IslandState.launcherForeground.value,
+            launcherForeground = IslandState.launcherForeground.value ||
+                IslandState.settingsForeground.value,
             expanded = expandedNow,
             callActive = ringingCallNow,
             nowMs = nowMs,

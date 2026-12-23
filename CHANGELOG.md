@@ -5,6 +5,30 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.154.0 (160)
+- Dead Settings menus (Barney videos 23 Dec
+  16:16): Pop-ups + Intent Engine first rows
+  dead, lower rows worked. Root cause:
+  SettingsActivity never set a foreground
+  flag; MainActivity.onStop cleared
+  launcherForeground, so overlay capsule +
+  taskbar trigger floated over Settings and
+  touch strip/region ate first-row taps.
+  Fix: IslandState.settingsForeground set in
+  SettingsActivity onResume/onPause (+
+  notifyChanged), folded into overlay phase/
+  touchable rect/composition and taskbar
+  suppression. Every tree leaf audited vs
+  DetailPane renderers (all covered);
+  detail pane opaque, direct switch, no
+  crossfade text overlap.
+- Obvious Sync settings: Privacy & learning
+  > Sync leaf (Your devices, Browser auto-
+  recognised, pause/off, add-device QR
+  parked honestly). Buried Intent Engine
+  toggle replaced with pointer. HU strings.
+  V154Test. Play pack updated.
+
 ## 0.153.0 (159)
 - Overlay tap-outside retract (Barney 23 Dec
   14:50: extended capsule does not retract

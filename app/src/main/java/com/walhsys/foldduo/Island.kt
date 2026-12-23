@@ -3071,6 +3071,15 @@ object IslandState {
     /** True while Boo(k) is foreground: overlay island hides, the
      *  in-launcher island takes over (no duplicates). */
     val launcherForeground = mutableStateOf(false)
+    /** v154 (Barney videos 23 Dec): true while Boo(k)
+     *  Settings is foreground. Settings is a separate
+     *  activity, so MainActivity.onStop cleared
+     *  launcherForeground and the overlay capsule +
+     *  taskbar trigger floated over Settings, eating
+     *  first-row menu taps (Pop-ups, Intent Engine
+     *  dead; lower rows worked). Overlay surfaces
+     *  hide while Settings is up, exactly like home. */
+    val settingsForeground = mutableStateOf(false)
     /** v41 (Barney): true while the App Library is the
      *  current/targeted page — the minimised capsule
      *  pancakes to the screen edge there so it does not

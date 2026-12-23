@@ -154,6 +154,9 @@ val settingsTree: List<SettingsTop> = listOf(
             SettingsLeaf("intent", "ai", "Intent Engine",
                 "Suggestions, reasons, controls",
                 "intent engine suggestions reasons habits context pause reset forget analytics"),
+            SettingsLeaf("sync", "refresh", "Sync",
+                "Your devices and Boo(k) apps",
+                "sync devices browser pairing qr import intent engine sync your devices add device"),
             SettingsLeaf("learning", "sparkle", "Learning & interests",
                 "What Boo(k) learns from",
                 "learning interests personalisation usage notifications search installed calendar location"),
@@ -222,6 +225,7 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
         "language" -> "appearance" to "language"
         "privacy" -> "privacy" to null
         "intent" -> "privacy" to "intent"
+        "sync" -> "privacy" to "sync"
         "locked" -> "privacy" to "locked"
         "coffee", "support" -> "about" to "support"
         "about" -> "about" to null

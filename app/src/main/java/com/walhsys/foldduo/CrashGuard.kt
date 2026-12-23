@@ -179,6 +179,8 @@ class BookApplication : Application() {
             .edit().remove("weatherLinkDiagnosticV43")
             .apply() } catch (e: Throwable) { }
         CrashGuard.install(this)
+        // v153: same-device Boo(k) sync auto-recognition.
+        try { kickSameDeviceSync(this) } catch (e: Throwable) { }
         // v62: package install/remove/change watcher, once per
         // process, event-driven (no polling) so newly installed
         // apps reach the library/search without a restart.

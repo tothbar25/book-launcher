@@ -4655,7 +4655,56 @@ const val CAPSULE_INTENT_MINI_WIDTH_DP = 176f
 @Composable
 private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
     val theme = LocalDuoTheme.current
-    val pick = CapsuleIntentState.pick ?: return
+    val pick = CapsuleIntentState.pick
+    if (pick == null) {
+        // v153: browsing-only For now pill.
+        val browsing = BrowsingForNowState.pick ?: return
+        Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp)
+                .padding(start = if (islandLeft)
+                        CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp,
+                    end = if (!islandLeft)
+                        CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp),
+            contentAlignment = if (islandLeft)
+                Alignment.CenterStart else Alignment.CenterEnd) {
+            Surface(shape = RoundedCornerShape(50),
+                color = theme.islandBg,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .border(1.5.dp,
+                        BookAiPurple.copy(alpha = .9f),
+                        RoundedCornerShape(50))
+                    .frostedGlass(theme, 50f)
+                    .capsuleSwipe(islandLeft,
+                        onEdge = {
+                            IslandState.swipeOutToPancake() },
+                        onVertical = {
+                            IslandState.swipeOutToPancake() },
+                        onAway = {
+                            IslandState.swipeOutToPancake() },
+                        thresholdDp = 26f,
+                        eventKey = "browsing:" + browsing.host)
+                    .clickable {
+                        IslandState.expandIntentCapsule() }) {
+                Row(verticalAlignment =
+                        Alignment.CenterVertically,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.padding(
+                        horizontal = 10.dp, vertical = 9.dp)) {
+                    DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                    Text(browsing.host,
+                        color = theme.onIsland,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text
+                            .style.TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 120.dp))
+                }
+            }
+        }
+        return
+    }
     val app = pick.first
     Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp)
             .padding(start = if (islandLeft)

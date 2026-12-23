@@ -1,0 +1,139 @@
+package com.walhsys.foldduo
+
+import java.security.Signature
+
+/**
+ * Same-device auto-recognition (v0.5.2, Barney 14:51:
+ * "I don't see why it needs pairing with the launcher or
+ * other apps on the same device, why can't it be
+ * recognised automatically and sync").
+ *
+ * Boo(k) apps on the SAME device never pair by code/QR.
+ * Each ecosystem app is pinned here by package name AND
+ * signing-certificate SHA-256. Discovery checks the
+ * installed app's real certificate (PackageManager);
+ * identity keys are then exchanged over a bound service
+ * whose calling UID Android itself authenticates, with a
+ * signed challenge each way. An impostor (wrong package,
+ * wrong certificate, wrong key) is rejected silently and
+ * noted in advanced settings. Cross-device pairing is
+ * unchanged (QR/code + check-words).
+ *
+ * Pure logic only — Android discovery/binding lives in
+ * SyncAuto.kt. Pinned in sync-protocol.md for every
+ * ecosystem app; rotating a signing key means updating
+ * this registry in every app first.
+ */
+
+data class EcosystemApp(
+    val packageName: String,
+    val displayName: String,
+    /** Signing certificate SHA-256, lower-case hex. */
+    val certSha256: String
+)
+
+const val BROWSER_PACKAGE = "com.walhsys.bookbrowser"
+
+/** Every Boo(k) ecosystem app recognised automatically
+ *  on the same device. Certificates verified against
+ *  shipped APKs 23 Dec 2026 (launcher v152, browser
+ *  v0.5.1). New ecosystem apps join by adding a row
+ *  here and in sync-protocol.md — never by user pairing. */
+val ECOSYSTEM_APPS: List<EcosystemApp> = listOf(
+    EcosystemApp(
+        "com.walhsys.foldduo", "Boo(k) Launcher",
+        "b0421d8782db3a18c90b2b90ed657c576c070662a61ce" +
+            "9ed6bd0f718adf25abc"),
+    EcosystemApp(
+        BROWSER_PACKAGE, "Boo(k) Browser",
+        "2136e57dae239644028ab98ead402345c800ce536998" +
+            "84b8b06d3a218a6deb70")
+)
+
+fun normaliseCertSha256(raw: String): String =
+    raw.lowercase().filter { it in '0'..'9' || it in 'a'..'f' }
+
+/** The ecosystem app for [packageName] only when its
+ *  installed signing certificate matches the pin
+ *  exactly. Anything else is an impostor: null. */
+fun verifyEcosystemApp(packageName: String,
+                       certSha256: String): EcosystemApp? {
+    val app = ECOSYSTEM_APPS.firstOrNull {
+        it.packageName == packageName } ?: return null
+    return if (normaliseCertSha256(certSha256) ==
+        app.certSha256) app else null
+}
+
+/** Sibling apps (everyone except ourselves). */
+fun ecosystemSiblings(ownPackage: String): List<EcosystemApp> =
+    ECOSYSTEM_APPS.filter { it.packageName != ownPackage }
+
+/** Bytes both sides sign to prove they hold the private
+ *  key behind the identity they presented, bound to the
+ *  challenger's fresh nonce and both package names so a
+ *  proof can never be replayed to another app. */
+fun autoJoinChallengeBytes(nonceB64: String,
+                           challengerPackage: String,
+                           proverPackage: String): ByteArray =
+    ("BOOKAUTO1|$nonceB64|$challengerPackage|" +
+        proverPackage).toByteArray(Charsets.UTF_8)
+
+fun verifyAutoJoinProof(identity: SyncIdentity,
+                        nonceB64: String,
+                        challengerPackage: String,
+                        proverPackage: String,
+                        signatureB64: String): Boolean = try {
+    val v = Signature.getInstance("SHA256withECDSA")
+    v.initVerify(ecPublicKey(syncUnb64(identity.signPublicKeyB64)))
+    v.update(autoJoinChallengeBytes(
+        nonceB64, challengerPackage, proverPackage))
+    v.verify(syncUnb64(signatureB64))
+} catch (e: Exception) { false }
+
+enum class AutoJoinDecision {
+    /** Verified sibling present: join now, no prompt. */
+    JOIN_INSTANTLY,
+    /** Already auto-joined with a verified sibling. */
+    ALREADY_ON,
+    /** No sibling: first-use choice (QR/import/fresh). */
+    PROMPT_FIRST_USE,
+    /** User paused same-device sync or sync is off. */
+    OFF
+}
+
+/** First-use rule (HQ 14:17 + Barney 14:51): another
+ *  Boo(k) app active on this device means no prompt at
+ *  all — join instantly. Only a device with no sibling
+ *  app gets the sync-from-device / import / start-fresh
+ *  choice. */
+fun autoJoinDecision(syncEnabled: Boolean,
+                     autoEnabled: Boolean,
+                     verifiedSiblings: Int,
+                     alreadyJoined: Boolean): AutoJoinDecision =
+    when {
+        !syncEnabled || !autoEnabled -> AutoJoinDecision.OFF
+        alreadyJoined -> AutoJoinDecision.ALREADY_ON
+        verifiedSiblings > 0 -> AutoJoinDecision.JOIN_INSTANTLY
+        else -> AutoJoinDecision.PROMPT_FIRST_USE
+    }
+
+/** Plain status line for the Sync menu. */
+fun intentSyncStatusLabel(syncEnabled: Boolean,
+                          autoEnabled: Boolean,
+                          siblingNames: List<String>): String =
+    when {
+        !syncEnabled ->
+            "Intent Engine sync is off (sync is paused)."
+        !autoEnabled ->
+            "Intent Engine sync with apps on this device " +
+                "is paused."
+        siblingNames.isEmpty() ->
+            "Intent Engine sync is on. No other Boo(k) " +
+                "app found on this device yet — it will " +
+                "connect by itself when one is installed."
+        else ->
+            "Intent Engine sync is on with " +
+                siblingNames.joinToString(", ") +
+                " on this device. No pairing needed — " +
+                "recognised automatically."
+    }

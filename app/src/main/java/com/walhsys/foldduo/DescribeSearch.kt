@@ -417,12 +417,25 @@ val androidDeepSettings: List<DeepSetting> = listOf(
                 .ACTION_SOUND_SETTINGS,
         keywords = "sound volume loud quiet ringtone vibration silent mute",
         conceptIds = setOf("music")),
+    // v153 (Barney video: "check on my battery"
+    // opened Power saving, not Battery): Battery
+    // goes to the Battery screen itself
+    // (ACTION_POWER_USAGE_SUMMARY); Power saving
+    // is its own entry below and only wins when
+    // the user actually says saving/saver.
     DeepSetting("battery", "Battery",
         "Android Settings · Battery",
         androidAction =
+            android.content.Intent
+                .ACTION_POWER_USAGE_SUMMARY,
+        keywords = "battery charge charging drain percentage usage check",
+        conceptIds = setOf("battery")),
+    DeepSetting("battery-saver", "Power saving",
+        "Android Settings · Power saving",
+        androidAction =
             android.provider.Settings
                 .ACTION_BATTERY_SAVER_SETTINGS,
-        keywords = "battery charge charging power saver drain percentage",
+        keywords = "power saving saver save battery saver mode",
         conceptIds = setOf("battery")),
     DeepSetting("notifications", "Notifications",
         "Android Settings · Notifications",

@@ -331,7 +331,17 @@ val BACKUP_DEVICE_KEYS = setOf(
     // last weather + coarse coords, per-device,
     // never exported.
     "weatherGlyph", "weatherLabel", "weatherTempC",
-    "weatherFetchedAt", "weatherLat", "weatherLon")
+    "weatherFetchedAt", "weatherLat", "weatherLon",
+    // v153 same-device sync (book_sync prefs):
+    // identity peers, suggestion records, log head
+    // and status are per-device, never exported.
+    "syncEnabled", "syncAppAutoEnabled",
+    "syncDeviceName", "syncPairedDevices",
+    "syncBrowserRecords", "syncForeignRecords",
+    "syncSuppressedHosts", "syncNotNowHosts",
+    "syncAppLastPublishHash", "syncAppLastStatus",
+    "syncAppLastAt", "syncAppRejectLog",
+    "syncLogSeq", "syncLogHead")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

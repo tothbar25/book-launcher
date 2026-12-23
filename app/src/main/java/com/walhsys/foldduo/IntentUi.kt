@@ -62,7 +62,7 @@ fun IntentEngineSettings(prefs: Prefs) {
     Text(tr("Boo(k) learns what you are likely to do next from app launches, time of day, app order and which screen you are using. Habits are learned separately for each screen, so cover-screen behaviour does not overwrite inner-screen behaviour."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    Text(tr("Everything stays on this phone. No account, no analytics upload and no cross-device sync yet. Search text, notification text, calendar titles and precise location are not stored by the Intent Engine."),
+    Text(tr("Everything stays on this phone. No account and no analytics upload. Boo(k) apps on this device can sync suggestions with each other automatically; search text, notification text, calendar titles and precise location are not stored by the Intent Engine."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp,
         modifier = Modifier.padding(top = 8.dp))
@@ -94,6 +94,34 @@ fun IntentEngineSettings(prefs: Prefs) {
                 Text(tr(if (paused) "Resume" else "Pause for 7 days"),
                     color = theme.onSheet)
             }
+        }
+        // v153 same-device sync: auto-recognition,
+        // no pairing. Status plain, toggle pauses it.
+        run {
+            val store = remember { BookSyncStore(context) }
+            var autoOn by remember {
+                mutableStateOf(store.autoEnabled) }
+            var status by remember {
+                mutableStateOf(store.lastStatus) }
+            LaunchedEffect(autoOn) {
+                status = withContext(Dispatchers.IO) {
+                    if (autoOn) joinSameDeviceApps(
+                        context, store)
+                    else intentSyncStatusLabel(
+                        store.syncEnabled, false,
+                        emptyList()) } }
+            SettingSwitch(
+                "Sync with Boo(k) apps on this device",
+                "Boo(k) Browser and Launcher recognise each other automatically — no pairing. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone.",
+                autoOn) {
+                autoOn = it
+                store.autoEnabled = it }
+            if (status.isNotBlank())
+                Text(tr(status),
+                    color = theme.onSheet.copy(alpha = .65f),
+                    fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(
+                        bottom = 6.dp))
         }
         SettingSwitch("For now in the capsule",
             "Show one smart suggestion under expanded notifications. Notifications stay first; it never expands the capsule by itself.",
@@ -325,8 +353,10 @@ object CapsuleIntentState {
     var pickApps by mutableStateOf<List<AppEntry>>(
         emptyList())
     var dismissedPkg: String? = null
-    val shown: Boolean get() = pick != null &&
-        pick!!.first.packageName != dismissedPkg
+    val shown: Boolean get() =
+        (pick != null &&
+            pick!!.first.packageName != dismissedPkg) ||
+            BrowsingForNowState.pick != null
 }
 
 /** Capsule visible with no notifications iff a
@@ -379,6 +409,11 @@ fun CapsuleIntentProbe(prefs: Prefs,
         CapsuleIntentState.pick = loaded?.first
         CapsuleIntentState.pickApps =
             loaded?.second ?: emptyList()
+        // v153: browsing For now from Boo(k)
+        // Browser same-device sync.
+        withContext(Dispatchers.IO) {
+            refreshBrowsingForNow(context,
+                BookSyncStore(context)) }
     }
 }
 
@@ -393,8 +428,12 @@ fun CapsuleIntentCard(prefs: Prefs,
     val theme = LocalDuoTheme.current
     var whyOpen by remember { mutableStateOf(false) }
     val pickApps = CapsuleIntentState.pickApps
-    val (app, ranking) = CapsuleIntentState.pick
-        ?: return
+    val appPick = CapsuleIntentState.pick
+    if (appPick == null) {
+        BrowsingForNowCard(prefs)
+        return
+    }
+    val (app, ranking) = appPick
     if (app.packageName ==
             CapsuleIntentState.dismissedPkg) return
     androidx.compose.material3.Surface(
@@ -518,6 +557,149 @@ fun CapsuleIntentCard(prefs: Prefs,
                         IntentStore.feedback(context,
                             app.packageName,
                             IntentFeedback.DONT_SUGGEST) }) {
+                        Text(tr("Don't suggest this"),
+                            color = theme.onIsland,
+                            fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+    BrowsingForNowCard(prefs)
+}
+
+/** v153: browsing For now card (browser.suggestions
+ *  via same-device auto-recognition sync). Same
+ *  purple Suggested language, Why this? / Not now /
+ *  Don't suggest, tap opens the host in Boo(k)
+ *  Browser. Host/title/reason only — no private
+ *  data, raw searches or full URLs ever arrive. */
+@Composable
+fun BrowsingForNowCard(prefs: Prefs) {
+    if (!prefs.intentEngineEnabled ||
+            !prefs.intentCapsuleEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis()) return
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    var whyOpen by remember { mutableStateOf(false) }
+    val pick = BrowsingForNowState.pick ?: return
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = theme.islandBg,
+        shadowElevation = 10.dp,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 2.dp)
+            .border(1.5.dp,
+                BookAiPurple.copy(alpha = .9f),
+                RoundedCornerShape(24.dp))
+            .frostedGlass(theme, 24f)) {
+        Column(Modifier.padding(
+                horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment =
+                    Alignment.CenterVertically) {
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("For now") + " · " +
+                        tr("Continue browsing"),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    browsingFeedback(context, pick.host,
+                        dontSuggest = false) },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
+                    Text("✕", color = theme.onIsland,
+                        fontSize = 14.sp) }
+            }
+            Column(Modifier.fillMaxWidth()
+                    .clickable {
+                        IslandState.minimise()
+                        val intent = android.content
+                            .Intent(
+                                android.content.Intent
+                                    .ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://" + pick.host))
+                            .setPackage(BROWSER_PACKAGE)
+                            .addFlags(
+                                android.content.Intent
+                                    .FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            try {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content
+                                            .Intent
+                                            .ACTION_VIEW,
+                                        android.net.Uri
+                                            .parse("https://" +
+                                                pick.host))
+                                        .addFlags(
+                                            android.content
+                                                .Intent
+                                                .FLAG_ACTIVITY_NEW_TASK))
+                            } catch (e2: Exception) { }
+                        } }
+                    .padding(top = 4.dp)) {
+                Text(pick.title,
+                    color = theme.onIsland,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, lineHeight = 19.sp)
+                Text(pick.host,
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 2.dp))
+                if (prefs.intentShowReasons &&
+                        pick.reason.isNotBlank())
+                    Text(pick.reason,
+                        color = theme.onIsland
+                            .copy(alpha = .65f),
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        softWrap = true,
+                        modifier = Modifier
+                            .padding(top = 2.dp))
+            }
+            Row(Modifier.padding(top = 6.dp)) {
+                TextButton(onClick = { whyOpen = !whyOpen },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
+                    Text(tr("Why this?"),
+                        color = theme.onIsland,
+                        fontSize = 12.sp) }
+            }
+            if (whyOpen) {
+                Text(pick.reason.ifBlank {
+                        tr("From your browsing in Boo(k) Browser on this device.") },
+                    color = theme.onIsland.copy(alpha = .75f),
+                    fontSize = 12.sp, lineHeight = 17.sp,
+                    softWrap = true,
+                    modifier = Modifier.padding(top = 6.dp))
+                Row {
+                    TextButton(onClick = {
+                        browsingFeedback(context,
+                            pick.host,
+                            dontSuggest = false) }) {
+                        Text(tr("Not now"),
+                            color = theme.onIsland,
+                            fontSize = 12.sp) }
+                    TextButton(onClick = {
+                        browsingFeedback(context,
+                            pick.host,
+                            dontSuggest = true) }) {
                         Text(tr("Don't suggest this"),
                             color = theme.onIsland,
                             fontSize = 12.sp) }

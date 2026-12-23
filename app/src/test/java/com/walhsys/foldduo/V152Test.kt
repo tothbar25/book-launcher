@@ -91,10 +91,10 @@ class V152Test {
 
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 158)
-        val top = changelogEntries.first()
-        assertEquals("0.152.0", top.version)
-        assertEquals(158, top.code)
-        assertTrue(top.bodyEn.contains("crash"))
-        assertTrue(top.bodyHu.isNotBlank())
+        val entry = changelogEntries.first {
+            it.code == 158 }
+        assertEquals("0.152.0", entry.version)
+        assertTrue(entry.bodyEn.contains("crash"))
+        assertTrue(entry.bodyHu.isNotBlank())
     }
 }

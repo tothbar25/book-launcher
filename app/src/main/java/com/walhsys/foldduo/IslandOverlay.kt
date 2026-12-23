@@ -648,6 +648,56 @@ fun capsuleFallbackWindowDimsDp(
     return width to height
 }
 
+/** v153 (Barney 23 Dec 14:50: overlay capsule
+ *  extended -> minimal does not retract when
+ *  clicked outside). Two holes, both in touch
+ *  delivery, neither in the catcher itself
+ *  (the shared CapsuleRoot catcher + tapOutside
+ *  guard are the home-proven code):
+ *  (1) Region mode: setPhase forced the
+ *      internal-insets recompute with
+ *      updateViewLayout(IDENTICAL params).
+ *      Identical params are a no-op for the
+ *      window manager / ViewRootImpl, so the
+ *      insets dispatch that expands the
+ *      touchable region to the full window
+ *      may never run — the region stays
+ *      pill-sized while expanded and outside
+ *      taps pass to the app, never reaching
+ *      the catcher. Fix: window alpha encodes
+ *      expanded (0.999 vs 1.0, imperceptible,
+ *      geometry untouched), so every
+ *      expand/minimise flip is a REAL params
+ *      change that forces the insets dispatch
+ *      with the new region rect.
+ *  (2) Fallback strip mode (region genuinely
+ *      unavailable): the constant-width column
+ *      cannot see taps outside itself at all.
+ *      Fix: FLAG_WATCH_OUTSIDE_TOUCH (public
+ *      API) — taps outside the column deliver
+ *      ACTION_OUTSIDE to the root view, which
+ *      retracts through the same guarded
+ *      tapOutsideExpanded() (reply typing
+ *      exempt). Inside the column the catcher
+ *      already covers the full height. No
+ *      resize either way, so no flight.
+ *  Pure. */
+fun capsuleWindowAlpha(expanded: Boolean): Float =
+    if (expanded) 0.999f else 1f
+
+/** v153: an ACTION_OUTSIDE retracts only a
+ *  full-phase expanded capsule, never while
+ *  reply-typing (keyboard taps outside the
+ *  window bounds must not minimise mid-reply).
+ *  Pure. */
+fun capsuleOutsideTouchRetracts(phase: Int,
+                                expanded: Boolean,
+                                replyEditing: Boolean):
+        Boolean =
+    phase == 1 &&
+        capsuleTapOutsideMinimises(expanded,
+            replyEditing)
+
 class IslandOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -1305,8 +1355,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
         else fixedWindowDimsPx()
         val replying = phase == 1 &&
             IslandState.replyEditing.value
+        // v153: watch outside touches so the
+        // fallback column (and any stale-region
+        // beat) still retracts on an outside
+        // tap via ACTION_OUTSIDE; harmless in
+        // region mode, where the expanded
+        // window bounds are the whole display.
         var flags = WindowManager.LayoutParams
-            .FLAG_NOT_TOUCH_MODAL
+            .FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams
+                .FLAG_WATCH_OUTSIDE_TOUCH
         if (phase == 0) flags = flags or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         flags = if (replying) flags and
@@ -1340,6 +1398,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // calibration.
             gravity = capsuleOverlayGravity(
                 islandLeft(prefs))
+            // v153: alpha encodes expanded so the
+            // expand/minimise flip is a real
+            // params change forcing the internal-
+            // insets dispatch that resizes the
+            // touchable region (identical-params
+            // updateViewLayout was a no-op and
+            // the region stayed pill-sized while
+            // expanded: outside taps never
+            // reached the catcher). Geometry,
+            // size and gravity untouched.
+            alpha = capsuleWindowAlpha(
+                phase == 1 && IslandState.mode.value ==
+                    CapsuleMode.Expanded)
             fitInsetsTypes =
                 CAPSULE_OVERLAY_FIT_INSETS_TYPES
             x = 0
@@ -1586,7 +1657,27 @@ class IslandOverlayService : Service(), LifecycleOwner,
         var pancakeDownX = 0f; var pancakeDownY = 0f
         var pancakeDownAt = 0L; var pancakeFired = false
         view.setOnTouchListener { _, ev ->
-            if (overlayPhase != 2) false else {
+            // v153: outside tap while expanded
+            // retracts to minimised (fallback
+            // column taps outside itself arrive
+            // only as ACTION_OUTSIDE; reply
+            // typing exempt via the same guard
+            // the catcher uses). The tap itself
+            // still reaches the app underneath
+            // in fallback mode; after the retract
+            // the strip/region is pill-sized and
+            // every tap passes as before.
+            if (ev.actionMasked ==
+                    android.view.MotionEvent
+                        .ACTION_OUTSIDE) {
+                if (capsuleOutsideTouchRetracts(
+                        overlayPhase,
+                        IslandState.mode.value ==
+                            CapsuleMode.Expanded,
+                        IslandState.replyEditing.value))
+                    IslandState.tapOutsideExpanded()
+                true
+            } else if (overlayPhase != 2) false else {
                 val d = resources.displayMetrics.density
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
@@ -1851,9 +1942,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 want.fitInsetsTypes ||
             params.type != want.type ||
             params.softInputMode != want.softInputMode ||
+            params.alpha != want.alpha ||
             params.blurBehindRadius !=
                 want.blurBehindRadius) {
             params.flags = want.flags
+            params.alpha = want.alpha
             params.softInputMode = want.softInputMode
             params.width = want.width
             params.height = want.height

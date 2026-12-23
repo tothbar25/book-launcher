@@ -1,0 +1,770 @@
+package com.walhsys.foldduo
+
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.Parcel
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.crypto.KeyAgreement
+
+/**
+ * v153 same-device ecosystem sync, launcher side
+ * (HQ Barney 23 Dec 14:15 automatic at all times,
+ * 14:51 no pairing between Boo(k) apps on the same
+ * device). Identical protocol to the browser
+ * (workspace/ecosystem/sync-protocol.md): own
+ * Keystore identity, auto-recognition by pinned
+ * signing certificate + bound-service signed
+ * challenge, signed/encrypted packages over the
+ * com.walhsys.ecosystem.SYNC broadcast, event-driven
+ * publish/consume with hash gating. No pairing code,
+ * QR or user step for same-device apps; cross-device
+ * pairing/LAN/relay/host are parked for the launcher
+ * (browser carries them; foreign namespaces are
+ * stored-and-forwarded in the log when present).
+ *
+ * Consumed: browser.suggestions into For now
+ * (host/title/reason/visits only, never private or
+ * raw searches — enforced browser-side and by
+ * filterSyncRecords here). Published:
+ * launcher.suggestions (label/package/reason) from
+ * the Intent Engine ranking, same-device only.
+ * Everything lives in its own prefs file, outside
+ * settings export; learned profile never travels.
+ */
+
+const val LAUNCHER_PACKAGE = "com.walhsys.foldduo"
+const val SYNC_APP_ACTION = "com.walhsys.ecosystem.SYNC"
+const val SYNC_SERVICE_ACTION =
+    "com.walhsys.ecosystem.SYNC_SERVICE"
+private const val SYNC_SIGN_ALIAS = "book-sync-sign-v1"
+private const val SYNC_AGREE_ALIAS = "book-sync-agree-v1"
+private const val TX_HELLO = 1
+private const val TX_PROVE = 2
+
+data class PairedDevice(
+    val identity: SyncIdentity,
+    val pairedAt: Long,
+    var lastExportAt: Long = 0L,
+    var lastImportAt: Long = 0L,
+    val source: String = "paired",
+    val appPackage: String = ""
+)
+
+fun parsePairedDevices(json: String):
+        MutableList<PairedDevice> {
+    val out = mutableListOf<PairedDevice>()
+    try {
+        val a = JSONArray(json)
+        for (i in 0 until a.length())
+            a.optJSONObject(i)?.let { o ->
+                val id = SyncIdentity(o.optString("name"),
+                    o.optString("signKey"),
+                    o.optString("agreeKey"))
+                if (id.signPublicKeyB64.isNotBlank() &&
+                        id.agreePublicKeyB64.isNotBlank())
+                    out.add(PairedDevice(id,
+                        o.optLong("pairedAt"),
+                        o.optLong("lastExportAt"),
+                        o.optLong("lastImportAt"),
+                        o.optString("source", "paired")
+                            .ifBlank { "paired" },
+                        o.optString("appPackage")))
+            }
+    } catch (e: Exception) { }
+    return out
+}
+
+fun serialisePairedDevices(
+        devices: List<PairedDevice>): String {
+    val a = JSONArray()
+    for (d in devices) a.put(JSONObject()
+        .put("name", d.identity.deviceName)
+        .put("signKey", d.identity.signPublicKeyB64)
+        .put("agreeKey", d.identity.agreePublicKeyB64)
+        .put("pairedAt", d.pairedAt)
+        .put("lastExportAt", d.lastExportAt)
+        .put("lastImportAt", d.lastImportAt)
+        .put("source", d.source)
+        .put("appPackage", d.appPackage))
+    return a.toString()
+}
+
+/** Browsing For now pick shared with the capsule
+ *  probe; refreshed on every consume/feedback. */
+object BrowsingForNowState {
+    var pick by mutableStateOf<BrowsingSuggestion?>(null)
+    var tick by mutableStateOf(0)
+}
+
+class BookSyncStore(context: Context) {
+    private val sp = context.applicationContext
+        .getSharedPreferences("book_sync",
+            Context.MODE_PRIVATE)
+    var syncEnabled: Boolean
+        get() = sp.getBoolean("syncEnabled", true)
+        set(v) = sp.edit().putBoolean("syncEnabled", v)
+            .apply()
+    var autoEnabled: Boolean
+        get() = sp.getBoolean("syncAppAutoEnabled", true)
+        set(v) = sp.edit()
+            .putBoolean("syncAppAutoEnabled", v).apply()
+    var deviceName: String
+        get() = sp.getString("syncDeviceName", "") ?: ""
+        set(v) = sp.edit().putString("syncDeviceName", v)
+            .apply()
+    var pairedDevices: String
+        get() = sp.getString("syncPairedDevices", "[]")
+            ?: "[]"
+        set(v) = sp.edit()
+            .putString("syncPairedDevices", v).apply()
+    var browserRecords: String
+        get() = sp.getString("syncBrowserRecords", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncBrowserRecords", v).apply()
+    var foreignRecords: String
+        get() = sp.getString("syncForeignRecords", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncForeignRecords", v).apply()
+    var suppressedHosts: Set<String>
+        get() = sp.getStringSet("syncSuppressedHosts",
+            emptySet()) ?: emptySet()
+        set(v) = sp.edit()
+            .putStringSet("syncSuppressedHosts", v).apply()
+    var notNowHosts: Map<String, Long>
+        get() = (sp.getStringSet("syncNotNowHosts",
+            emptySet()) ?: emptySet()).mapNotNull { e ->
+            val i = e.lastIndexOf('|')
+            if (i <= 0) null else e.substring(0, i) to
+                (e.substring(i + 1).toLongOrNull() ?: 0L)
+        }.toMap()
+        set(v) = sp.edit().putStringSet("syncNotNowHosts",
+            v.map { "${it.key}|${it.value}" }.toSet())
+            .apply()
+    var lastPublishHash: String
+        get() = sp.getString("syncAppLastPublishHash", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncAppLastPublishHash", v).apply()
+    var lastStatus: String
+        get() = sp.getString("syncAppLastStatus", "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncAppLastStatus", v).apply()
+    var lastAt: Long
+        get() = sp.getLong("syncAppLastAt", 0L)
+        set(v) = sp.edit().putLong("syncAppLastAt", v)
+            .apply()
+    var rejectLog: String
+        get() = sp.getString("syncAppRejectLog", "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncAppRejectLog", v).apply()
+    var logSeq: Long
+        get() = sp.getLong("syncLogSeq", 0L)
+        set(v) = sp.edit().putLong("syncLogSeq", v)
+            .apply()
+    var logHead: String
+        get() = sp.getString("syncLogHead", "genesis")
+            ?: "genesis"
+        set(v) = sp.edit().putString("syncLogHead", v)
+            .apply()
+}
+
+private fun syncKeyStore(): KeyStore =
+    KeyStore.getInstance("AndroidKeyStore")
+        .apply { load(null) }
+
+private fun ensureEcKey(alias: String, purpose: Int):
+        String {
+    val ks = syncKeyStore()
+    if (!ks.containsAlias(alias)) {
+        val gen = KeyPairGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_EC,
+            "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(alias,
+            purpose)
+            .setAlgorithmParameterSpec(
+                ECGenParameterSpec("secp256r1"))
+            .apply {
+                if (purpose ==
+                        KeyProperties.PURPOSE_SIGN)
+                    setDigests(
+                        KeyProperties.DIGEST_SHA256)
+            }.build()
+        gen.initialize(spec)
+        gen.generateKeyPair()
+    }
+    val cert = ks.getCertificate(alias)
+        ?: throw IllegalStateException(
+            "Keystore key missing")
+    return syncB64(cert.publicKey.encoded)
+}
+
+fun ensureSyncIdentity(store: BookSyncStore):
+        SyncIdentity {
+    val signPub = ensureEcKey(SYNC_SIGN_ALIAS,
+        KeyProperties.PURPOSE_SIGN or
+            KeyProperties.PURPOSE_VERIFY)
+    val agreePub = ensureEcKey(SYNC_AGREE_ALIAS,
+        KeyProperties.PURPOSE_AGREE_KEY)
+    if (store.deviceName.isBlank())
+        store.deviceName =
+            (Build.MODEL ?: "This device").take(60)
+    return SyncIdentity("Boo(k) Launcher", signPub,
+        agreePub)
+}
+
+fun keystoreSign(data: ByteArray): ByteArray {
+    val entry = syncKeyStore()
+        .getEntry(SYNC_SIGN_ALIAS, null)
+        as KeyStore.PrivateKeyEntry
+    return Signature.getInstance("SHA256withECDSA")
+        .apply { initSign(entry.privateKey); update(data) }
+        .sign()
+}
+
+fun keystoreAgree(ephemeralPublicKeyX509: ByteArray):
+        ByteArray {
+    val entry = syncKeyStore()
+        .getEntry(SYNC_AGREE_ALIAS, null)
+        as KeyStore.PrivateKeyEntry
+    val ka = KeyAgreement.getInstance("ECDH",
+        "AndroidKeyStore")
+    ka.init(entry.privateKey)
+    ka.doPhase(ecPublicKey(ephemeralPublicKeyX509), true)
+    return ka.generateSecret()
+}
+
+// ---- Auto-recognition (no pairing, same device) ----
+
+fun installedCertSha256(ctx: Context,
+                        packageName: String): String? =
+    try {
+        val info = ctx.packageManager.getPackageInfo(
+            packageName,
+            PackageManager.PackageInfoFlags.of(
+                PackageManager
+                    .GET_SIGNING_CERTIFICATES.toLong()))
+        val signer = info.signingInfo
+            ?.apkContentsSigners?.firstOrNull()
+        signer?.let { syncSha256Hex(it.toByteArray()) }
+    } catch (e: Exception) { null }
+
+fun logSyncAppReject(store: BookSyncStore, what: String) {
+    val line = "${System.currentTimeMillis()}" +
+        " — rejected: $what"
+    store.rejectLog =
+        (line + "\n" + store.rejectLog)
+            .lines().take(12).joinToString("\n")
+}
+
+fun discoverVerifiedSiblings(ctx: Context,
+                             store: BookSyncStore? = null):
+        List<EcosystemApp> =
+    ecosystemSiblings(LAUNCHER_PACKAGE)
+        .mapNotNull { app ->
+            val cert = installedCertSha256(ctx,
+                app.packageName)
+                ?: return@mapNotNull null
+            val verified = verifyEcosystemApp(
+                app.packageName, cert)
+            if (verified == null && store != null) {
+                val note = "${app.packageName} " +
+                    "(certificate does not match the " +
+                    "pinned Boo(k) certificate)"
+                if (!store.rejectLog.contains(note))
+                    logSyncAppReject(store, note)
+            }
+            verified
+        }
+
+fun autoAppPeers(store: BookSyncStore):
+        List<PairedDevice> =
+    parsePairedDevices(store.pairedDevices)
+        .filter { it.source == "auto-app" }
+
+fun recordAutoAppPeer(store: BookSyncStore,
+                      app: EcosystemApp,
+                      identity: SyncIdentity) {
+    val paired = parsePairedDevices(store.pairedDevices)
+    paired.removeAll {
+        it.source == "auto-app" &&
+            it.appPackage == app.packageName }
+    paired.add(PairedDevice(
+        identity.copy(deviceName = app.displayName),
+        System.currentTimeMillis(),
+        source = "auto-app",
+        appPackage = app.packageName))
+    store.pairedDevices = serialisePairedDevices(paired)
+    store.lastPublishHash = ""
+    store.lastStatus =
+        "Intent Engine sync is on with " +
+            "${app.displayName} on this device."
+    store.lastAt = System.currentTimeMillis()
+}
+
+private fun freshNonce(): String =
+    syncB64(ByteArray(24).also {
+        SecureRandom().nextBytes(it) })
+
+fun autoJoinSibling(ctx: Context, store: BookSyncStore,
+                    app: EcosystemApp): String {
+    val own = ensureSyncIdentity(store)
+    val latch = CountDownLatch(1)
+    var binder: IBinder? = null
+    val conn = object : ServiceConnection {
+        override fun onServiceConnected(
+                name: ComponentName?, service: IBinder?) {
+            binder = service; latch.countDown()
+        }
+        override fun onServiceDisconnected(
+                name: ComponentName?) { }
+    }
+    val intent = Intent(SYNC_SERVICE_ACTION)
+        .setPackage(app.packageName)
+    val bound = try {
+        ctx.bindService(intent, conn,
+            Context.BIND_AUTO_CREATE)
+    } catch (e: Exception) { false }
+    if (!bound || !latch.await(5, TimeUnit.SECONDS) ||
+            binder == null) {
+        try { ctx.unbindService(conn) }
+        catch (e: Exception) { }
+        return "${app.displayName} is on this device; " +
+            "Intent Engine sync will connect by itself " +
+            "when it is ready."
+    }
+    try {
+        val nonceA = freshNonce()
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        val peerIdentity: SyncIdentity
+        val nonceB: String
+        try {
+            data.writeString(LAUNCHER_PACKAGE)
+            data.writeString(pairingCode(own))
+            data.writeString(nonceA)
+            if (!binder!!.transact(TX_HELLO, data,
+                    reply, 0) || reply.readInt() != 1)
+                return rejected(store, app,
+                    "identity exchange refused")
+            peerIdentity = parsePairingCode(
+                reply.readString() ?: "")
+                ?: return rejected(store, app,
+                    "unreadable identity")
+            val proof = reply.readString() ?: ""
+            nonceB = reply.readString() ?: ""
+            if (!verifyAutoJoinProof(peerIdentity, nonceA,
+                    LAUNCHER_PACKAGE, app.packageName,
+                    proof))
+                return rejected(store, app,
+                    "identity proof did not verify")
+        } finally { data.recycle(); reply.recycle() }
+        val data2 = Parcel.obtain()
+        val reply2 = Parcel.obtain()
+        try {
+            data2.writeString(LAUNCHER_PACKAGE)
+            data2.writeString(syncB64(keystoreSign(
+                autoJoinChallengeBytes(nonceB,
+                    app.packageName, LAUNCHER_PACKAGE))))
+            if (!binder!!.transact(TX_PROVE, data2,
+                    reply2, 0) || reply2.readInt() != 1)
+                return rejected(store, app,
+                    "our identity proof was refused")
+        } finally { data2.recycle(); reply2.recycle() }
+        recordAutoAppPeer(store, app, peerIdentity)
+        return store.lastStatus
+    } catch (e: Exception) {
+        return "${app.displayName} is on this device; " +
+            "Intent Engine sync will connect by itself " +
+            "when it is ready."
+    } finally {
+        try { ctx.unbindService(conn) }
+        catch (e: Exception) { }
+    }
+}
+
+private fun rejected(store: BookSyncStore,
+                     app: EcosystemApp,
+                     why: String): String {
+    logSyncAppReject(store,
+        "${app.packageName} ($why)")
+    return "Intent Engine sync is on. A same-device " +
+        "app could not be verified and was ignored."
+}
+
+/** Discover + auto-join verified siblings, then
+ *  publish. No prompt, no UI. Background thread. */
+fun joinSameDeviceApps(ctx: Context,
+                       store: BookSyncStore): String {
+    if (!store.syncEnabled || !store.autoEnabled)
+        return intentSyncStatusLabel(store.syncEnabled,
+            store.autoEnabled, emptyList())
+    val siblings = discoverVerifiedSiblings(ctx, store)
+    val joined = autoAppPeers(store).map { it.appPackage }
+    var status = intentSyncStatusLabel(true, true,
+        siblings.map { it.displayName })
+    for (app in siblings)
+        if (app.packageName !in joined)
+            status = autoJoinSibling(ctx, store, app)
+    store.lastStatus = status
+    store.lastAt = System.currentTimeMillis()
+    publishSyncToBrowser(ctx, store)
+    return status
+}
+
+/** Server half: sibling Boo(k) apps bind here.
+ *  Calling UID authenticated by Android; only a
+ *  pinned-certificate ecosystem package answers. */
+class SyncAppService : Service() {
+    private var pendingNonce: String = ""
+    private var pendingIdentity: SyncIdentity? = null
+    private var pendingApp: EcosystemApp? = null
+
+    private fun verifiedCaller(claimed: String):
+            EcosystemApp? {
+        val pkgs = packageManager
+            .getPackagesForUid(Binder.getCallingUid())
+            ?: return null
+        if (claimed !in pkgs) return null
+        val cert = installedCertSha256(this, claimed)
+            ?: return null
+        return verifyEcosystemApp(claimed, cert)
+    }
+
+    private val binder = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel,
+                                reply: Parcel?,
+                                flags: Int): Boolean {
+            val store = BookSyncStore(this@SyncAppService)
+            if (!store.syncEnabled || !store.autoEnabled) {
+                reply?.writeInt(0); return true
+            }
+            return when (code) {
+                TX_HELLO -> {
+                    val claimed = data.readString() ?: ""
+                    val app = verifiedCaller(claimed)
+                    if (app == null) {
+                        logSyncAppReject(store,
+                            "$claimed (not a verified " +
+                                "Boo(k) app)")
+                        reply?.writeInt(0); return true
+                    }
+                    val identity = parsePairingCode(
+                        data.readString() ?: "")
+                    val nonceA = data.readString() ?: ""
+                    if (identity == null) {
+                        reply?.writeInt(0); return true
+                    }
+                    val own = ensureSyncIdentity(store)
+                    pendingNonce = freshNonce()
+                    pendingIdentity = identity
+                    pendingApp = app
+                    reply?.writeInt(1)
+                    reply?.writeString(pairingCode(own))
+                    reply?.writeString(syncB64(keystoreSign(
+                        autoJoinChallengeBytes(nonceA,
+                            claimed, LAUNCHER_PACKAGE))))
+                    reply?.writeString(pendingNonce)
+                    true
+                }
+                TX_PROVE -> {
+                    val claimed = data.readString() ?: ""
+                    val proof = data.readString() ?: ""
+                    val app = pendingApp
+                    val identity = pendingIdentity
+                    val ok = app != null &&
+                        identity != null &&
+                        claimed == app.packageName &&
+                        verifiedCaller(claimed) != null &&
+                        verifyAutoJoinProof(identity,
+                            pendingNonce, LAUNCHER_PACKAGE,
+                            claimed, proof)
+                    if (ok) recordAutoAppPeer(
+                        store, app!!, identity!!)
+                    else logSyncAppReject(store,
+                        "$claimed (identity proof failed)")
+                    pendingNonce = ""
+                    pendingIdentity = null
+                    pendingApp = null
+                    reply?.writeInt(if (ok) 1 else 0)
+                    true
+                }
+                else -> super.onTransact(code, data,
+                    reply, flags)
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+}
+
+// ---- Publish / consume (automatic, event-driven) ----
+
+/** Launcher suggestions for the browser: top Intent
+ *  Engine apps, label/package/reason only. Sensitive
+ *  categories and locked/hidden apps never publish. */
+fun launcherSuggestionRecords(ctx: Context):
+        List<SyncRecord> {
+    val prefs = PrefsStore.get(ctx)
+    if (!prefs.intentEngineEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis())
+        return emptyList()
+    val apps = refreshAppsIfStale(ctx).filter { app ->
+        capsuleIntentEligible(app.category,
+            AppLockGate.isLocked(ctx, app),
+            appKey(app) in prefs.hiddenApps,
+            inCapsule = false) &&
+            app.packageName != ctx.packageName }
+    val now = System.currentTimeMillis()
+    return IntentStore.rankApps(ctx, apps, limit = 8)
+        .filter { capsuleIntentRelevant(it.second) }
+        .take(6)
+        .map { (app, ranking) ->
+            SyncRecord(
+                SyncCategory.LAUNCHER_SUGGESTIONS.id,
+                app.packageName, now,
+                fields = mapOf(
+                    "label" to app.label.take(80),
+                    "package" to app.packageName,
+                    "reason" to (IntentStore.reasonText(
+                        ranking, apps) ?: "")
+                        .take(160)))
+        }
+}
+
+fun publishSyncToBrowser(ctx: Context,
+                         store: BookSyncStore): String? {
+    if (!store.syncEnabled || !store.autoEnabled)
+        return null
+    val peers = autoAppPeers(store)
+    if (peers.isEmpty()) return null
+    val records = filterSyncRecords(
+        launcherSuggestionRecords(ctx))
+    val hash = syncSha256Hex(serialiseSyncRecords(records)
+        .toByteArray(Charsets.UTF_8))
+    if (hash == store.lastPublishHash) return null
+    val own = ensureSyncIdentity(store)
+    // Signed log: one update per record, chained
+    // to our persisted head (seq + prevHash).
+    var seq = store.logSeq + 1
+    var prev = store.logHead
+    val updates = records.map { record ->
+        createSyncUpdate(own, { keystoreSign(it) },
+            seq++, prev, record.updatedAt, record)
+            .also { prev = it.hash }
+    }
+    val log = SyncLog(updates)
+    store.logSeq = seq - 1
+    store.logHead = prev
+    val text = encryptSyncPayload(
+        serialiseSyncPayload(updates, log.haveVector()),
+        listOf(SyncCategory.LAUNCHER_SUGGESTIONS.id),
+        own, sign = { keystoreSign(it) },
+        deviceRecipients = peers.map { it.identity },
+        recoveryKeyNormalised = null,
+        createdAt = System.currentTimeMillis())
+    if (text.length > 400_000) return null
+    val intent = Intent(SYNC_APP_ACTION)
+        .setPackage(BROWSER_PACKAGE)
+        .putExtra("bookSyncPackage", text)
+        .putExtra("bookSyncAutomatic", true)
+    ctx.sendBroadcast(intent)
+    store.lastPublishHash = hash
+    store.lastAt = System.currentTimeMillis()
+    store.lastStatus =
+        "Synced with Boo(k) Browser on this device " +
+            "just now."
+    return store.lastStatus
+}
+
+/** Consume a same-device package: auto-import only
+ *  from an auto-recognised peer whose keys match
+ *  exactly. Anything else imports nothing. */
+fun consumeSyncFromApp(ctx: Context,
+                       store: BookSyncStore,
+                       pkg: String): String {
+    if (!store.syncEnabled || !store.autoEnabled)
+        return "Intent Engine sync is paused."
+    val own = ensureSyncIdentity(store)
+    return when (val opened = decryptSyncPackage(pkg,
+            own.fingerprint, { keystoreAgree(it) },
+            null)) {
+        is SyncOpenResult.Ok -> {
+            val sender = autoAppPeers(store)
+                .firstOrNull {
+                    it.identity.fingerprint ==
+                        opened.header.sender.fingerprint }
+            val keysMatch = sender != null &&
+                sender.identity.signPublicKeyB64 ==
+                    opened.header.sender.signPublicKeyB64 &&
+                sender.identity.agreePublicKeyB64 ==
+                    opened.header.sender.agreePublicKeyB64
+            if (!keysMatch) {
+                logSyncAppReject(store,
+                    "sync package from an unrecognised " +
+                        "sender")
+                store.lastStatus =
+                    "A sync package from an " +
+                        "unrecognised app was ignored. " +
+                        "Nothing imported."
+                store.lastAt = System.currentTimeMillis()
+                store.lastStatus
+            } else {
+                // BOOKLOG payloads carry records
+                // inside signed updates (records list
+                // is empty by protocol); verify each
+                // update before applying its record.
+                applyBrowserSuggestions(store,
+                    opened.records +
+                        opened.updates
+                            .filter { it.verify() }
+                            .map { it.record })
+                store.lastAt = System.currentTimeMillis()
+                store.lastStatus =
+                    "Synced with " +
+                        "${sender.identity.deviceName} " +
+                        "on this device just now."
+                refreshBrowsingForNow(ctx, store)
+                // Answer with our suggestions so both
+                // sides converge in one exchange.
+                publishSyncToBrowser(ctx, store)
+                store.lastStatus
+            }
+        }
+        is SyncOpenResult.Failed -> {
+            store.lastStatus =
+                "A same-device sync package couldn't " +
+                    "be opened (${opened.plainReason}). " +
+                    "Nothing imported."
+            store.lastAt = System.currentTimeMillis()
+            store.lastStatus
+        }
+    }
+}
+
+private fun applyBrowserSuggestions(
+        store: BookSyncStore,
+        incoming: List<SyncRecord>) {
+    val clean = filterSyncRecords(incoming)
+    val browser = clean.filter {
+        it.category ==
+            SyncCategory.BROWSER_SUGGESTIONS.id }
+    if (browser.isNotEmpty()) {
+        val current = parseSyncRecords(
+            store.browserRecords) ?: emptyList()
+        val merged = mergeSyncRecords(current, browser,
+            setOf(SyncCategory.BROWSER_SUGGESTIONS.id),
+            System.currentTimeMillis())
+        store.browserRecords =
+            serialiseSyncRecords(merged.first)
+    }
+    // Foreign namespaces: store-and-forward only,
+    // never applied here.
+    val foreign = clean.filter {
+        isForeignSyncCategory(it.category) }
+    if (foreign.isNotEmpty()) {
+        val current = parseSyncRecords(
+            store.foreignRecords) ?: emptyList()
+        val merged = mergeSyncRecords(current, foreign,
+            foreign.map { it.category }.toSet(),
+            System.currentTimeMillis())
+        store.foreignRecords =
+            serialiseSyncRecords(merged.first)
+    }
+}
+
+fun browsingSuggestions(store: BookSyncStore):
+        List<BrowsingSuggestion> {
+    val now = System.currentTimeMillis()
+    val suppressed = store.suppressedHosts +
+        store.notNowHosts.filterValues { it > now }.keys
+    return browsingSuggestionsFromRecords(
+        parseSyncRecords(store.browserRecords)
+            ?: emptyList(), suppressed)
+}
+
+fun refreshBrowsingForNow(ctx: Context,
+                          store: BookSyncStore) {
+    val prefs = PrefsStore.get(ctx)
+    BrowsingForNowState.pick =
+        if (prefs.intentEngineEnabled &&
+                prefs.intentCapsuleEnabled &&
+                prefs.intentPausedUntil <=
+                    System.currentTimeMillis())
+            browsingSuggestions(store).firstOrNull()
+        else null
+    BrowsingForNowState.tick++
+}
+
+fun browsingFeedback(ctx: Context, host: String,
+                     dontSuggest: Boolean) {
+    val store = BookSyncStore(ctx)
+    if (dontSuggest)
+        store.suppressedHosts =
+            store.suppressedHosts + host
+    else store.notNowHosts = store.notNowHosts +
+        (host to System.currentTimeMillis() +
+            7L * 24 * 3600_000L)
+    refreshBrowsingForNow(ctx, store)
+}
+
+/** Broadcast intake: exported because the sender is
+ *  another app; trust comes from the auto-recognised
+ *  peer keys inside the signed package, never from
+ *  the intent itself. Pairing codes are not needed
+ *  same-device and import nothing here. */
+class SyncAppReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context,
+                           intent: Intent?) {
+        if (intent?.action != SYNC_APP_ACTION) return
+        val pkg = intent.getStringExtra("bookSyncPackage")
+        if (pkg.isNullOrBlank() ||
+                !pkg.startsWith("BOOKSYNC/")) return
+        val pending = goAsync()
+        Thread {
+            try {
+                consumeSyncFromApp(ctx,
+                    BookSyncStore(ctx), pkg)
+            } catch (e: Exception) {
+                // Never crash the launcher for sync.
+            } finally { pending.finish() }
+        }.start()
+    }
+}
+
+/** Kick same-device sync: discover, auto-join,
+ *  publish, refresh For now. Background, no UI. */
+fun kickSameDeviceSync(ctx: Context) {
+    Thread {
+        try {
+            val store = BookSyncStore(ctx)
+            joinSameDeviceApps(ctx, store)
+            refreshBrowsingForNow(ctx, store)
+        } catch (e: Exception) {
+            // Sync must never break the launcher.
+        }
+    }.start()
+}

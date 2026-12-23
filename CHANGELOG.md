@@ -5,6 +5,34 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.153.0 (159)
+- Overlay tap-outside retract (Barney 23 Dec
+  14:50: extended capsule does not retract
+  to minimal on outside click). Catcher/
+  guard home-proven; taps never reached it.
+  (1) Region mode: setPhase forced internal-
+  insets recompute via updateViewLayout with
+  IDENTICAL params — a WM/ViewRootImpl no-op,
+  so dispatch expanding touchable region to
+  full window may never run; region stayed
+  pill-sized expanded, outside taps passed
+  to app. Fix: window alpha encodes expanded
+  (capsuleWindowAlpha 0.999/1.0) in
+  windowParams + setPhase compare/assign, so
+  expand/minimise flip is a real params
+  change forcing insets dispatch; geometry/
+  size/gravity untouched, no resize/flight.
+  (2) Fallback constant-width column cannot
+  see outside taps: FLAG_WATCH_OUTSIDE_TOUCH
+  added, root listener ACTION_OUTSIDE ->
+  capsuleOutsideTouchRetracts(phase,expanded,
+  replyEditing) -> tapOutsideExpanded()
+  (reply exempt; inside column catcher full
+  height already). After retract region/
+  strip pill-sized, taps reach app. V153Test
+  alpha/guard/region/version. Play pack
+  updated.
+
 ## 0.152.0 (158)
 - HOTFIX v151 crash (Barney, Android 17
   SM-F971B, 23 Dec 14:00): reflective

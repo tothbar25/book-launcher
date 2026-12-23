@@ -81,7 +81,10 @@ class V136ExportTest {
             "GestureAccessibilityService", "MediaStyle",
             "alarm", "clock", "flip", "fold", "test",
             "weather_code", "foldduo", "off",
-            "quarantine", "shared_prefs", "system")
+            "quarantine", "shared_prefs", "system",
+            // v152: reflective Region-field name
+            // substring in IslandOverlay.kt.
+            "region")
         val unclassified = sortedSetOf<String>()
         dir.listFiles { f -> f.extension == "kt" }
             ?.filter { it.name != "Backup.kt" }

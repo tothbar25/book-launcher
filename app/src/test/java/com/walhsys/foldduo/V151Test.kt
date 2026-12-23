@@ -167,10 +167,10 @@ class V151Test {
 
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 157)
-        val top = changelogEntries.first()
-        assertEquals("0.151.0", top.version)
-        assertEquals(157, top.code)
-        assertTrue(top.bodyEn.contains("never resizes"))
-        assertTrue(top.bodyHu.isNotBlank())
+        val entry = changelogEntries.first {
+            it.code == 157 }
+        assertEquals("0.151.0", entry.version)
+        assertTrue(entry.bodyEn.contains("never resizes"))
+        assertTrue(entry.bodyHu.isNotBlank())
     }
 }

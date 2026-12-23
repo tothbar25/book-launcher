@@ -514,7 +514,8 @@ fun capsuleOverlayDockEdgePx(displayWidthPx: Int,
  *  PiP/bubbles use) is installed reflectively
  *  and verified by its first callback; if it
  *  is unavailable the service falls back to
- *  v150 per-state sizing rather than eat taps.
+ *  the v152 constant-width strip window
+ *  rather than eat taps or crash.
  *  The region is exactly the capsule area per
  *  state (full only while expanded, where the
  *  tap-outside catcher needs it — same as the
@@ -579,6 +580,72 @@ fun capsuleTouchableRectDp(phase: Int,
         ExclusionRectDp(0f, top, w, bottom)
     else ExclusionRectDp(windowWidthDp - w,
         top, windowWidthDp, bottom)
+}
+
+/** v152: pick the touchable-region field from
+ *  (name, typeName) candidates. Android 17
+ *  renamed/removed the public `touchableRegion`
+ *  field v151 read by exact name — the proxy
+ *  threw NoSuchFieldException uncaught and
+ *  crashed the launcher. Discovery order:
+ *  exact known names, then a Region-typed
+ *  field whose name mentions "region", then
+ *  the sole Region-typed field. Ambiguous or
+ *  absent returns null (caller falls back,
+ *  never crashes). Pure. */
+fun capsuleRegionFieldName(
+        fields: List<Pair<String, String>>):
+        String? {
+    val regionTyped = fields.filter {
+        it.second == "android.graphics.Region" }
+    for (known in listOf("touchableRegion",
+            "mTouchableRegion"))
+        regionTyped.firstOrNull { it.first == known }
+            ?.let { return it.first }
+    regionTyped.firstOrNull {
+        it.first.contains("region",
+            ignoreCase = true) }
+        ?.let { return it.first }
+    return regionTyped.singleOrNull()?.first
+}
+
+/** v152 fallback window size (dp) when the
+ *  touchable region is genuinely unavailable:
+ *  WIDTH IS CONSTANT in every state (the
+ *  expanded container width, widened only by
+ *  a deterministic Undo width), so the
+ *  gravity edge inset can never move and the
+ *  v150 flight/bounce cannot return. Only
+ *  height varies: full expanded, capsule
+ *  strip minimised/pancaked, 1dp hidden
+ *  (also FLAG_NOT_TOUCHABLE). Taps outside
+ *  the strip pass to the app underneath.
+ *  Pure. */
+fun capsuleFallbackWindowDimsDp(
+        kind: CapsuleWindowKind,
+        anchorTopDp: Float,
+        undoWidthDp: Float,
+        undoHeightDp: Float,
+        surfaceWidthDp: Float,
+        surfaceHeightDp: Float):
+        Pair<Float, Float> {
+    val width = maxOf(
+        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
+        undoWidthDp)
+        .coerceAtMost(maxOf(surfaceWidthDp, 1f))
+    val height = when (kind) {
+        CapsuleWindowKind.Hidden -> 1f
+        CapsuleWindowKind.Pancake -> anchorTopDp +
+            maxOf(72f, undoHeightDp)
+        // Same strip height as pancake: mini <->
+        // pancake never resizes at all, and the
+        // squash sliver is never clipped.
+        CapsuleWindowKind.Mini -> anchorTopDp +
+            maxOf(72f, undoHeightDp)
+        CapsuleWindowKind.Expanded ->
+            surfaceHeightDp
+    }.coerceIn(1f, maxOf(surfaceHeightDp, 1f))
+    return width to height
 }
 
 class IslandOverlayService : Service(), LifecycleOwner,
@@ -648,24 +715,100 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // v151: reflective touchable-region state.
     // Confirmed once the insets callback fires;
     // broken (install failed / never called
-    // back) falls back to v150 per-state sizing.
+    // back) falls back to the v152 constant-
+    // width strip window.
     @Volatile private var touchableRegionConfirmed =
         false
     @Volatile private var touchableRegionBroken =
         false
+    // v152: discovered reflective members,
+    // cached after the install-time probe.
+    @Volatile private var regionField:
+        java.lang.reflect.Field? = null
+    @Volatile private var touchableInsetsMethod:
+        java.lang.reflect.Method? = null
+    @Volatile private var touchableInsetsField:
+        java.lang.reflect.Field? = null
 
-    /** v151: install the hidden internal-insets
-     *  touchable-region listener reflectively.
-     *  Returns false if any reflective step
-     *  fails (caller falls back). The callback
-     *  marks confirmation and sets
-     *  TOUCHABLE_INSETS_REGION (3) + the live
-     *  capsule rect on every insets dispatch. */
+    /** v152: discover the Region field and the
+     *  touchable-insets setter/field on the
+     *  hidden InternalInsetsInfo class, walking
+     *  the hierarchy, by name variants and type
+     *  (see capsuleRegionFieldName). Returns
+     *  false if either is absent — the caller
+     *  then uses the constant-width fallback
+     *  from the first frame. Never throws. */
+    private fun discoverTouchableRegionMembers():
+            Boolean {
+        return try {
+            var cls: Class<*>? = Class.forName(
+                "android.view.ViewTreeObserver" +
+                    "\$InternalInsetsInfo")
+            val fields = mutableListOf<
+                java.lang.reflect.Field>()
+            val methods = mutableListOf<
+                java.lang.reflect.Method>()
+            while (cls != null &&
+                    cls != Any::class.java) {
+                fields += cls.declaredFields
+                methods += cls.declaredMethods
+                cls = cls.superclass
+            }
+            val regionName = capsuleRegionFieldName(
+                fields.map { it.name to it.type.name })
+                ?: return false
+            val region = fields.first {
+                it.name == regionName }
+            region.isAccessible = true
+            val setter = methods.firstOrNull {
+                (it.name == "setTouchableInsets" ||
+                    it.name ==
+                        "setTouchableInsetsType") &&
+                    it.parameterTypes.size == 1 &&
+                    it.parameterTypes[0] ==
+                        Int::class.javaPrimitiveType }
+            setter?.isAccessible = true
+            val intField = if (setter == null)
+                fields.firstOrNull {
+                    (it.name == "touchableInsets" ||
+                        it.name ==
+                            "mTouchableInsets") &&
+                        it.type ==
+                            Int::class.javaPrimitiveType }
+            else null
+            intField?.isAccessible = true
+            if (setter == null && intField == null)
+                return false
+            regionField = region
+            touchableInsetsMethod = setter
+            touchableInsetsField = intField
+            true
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /** v151/v152: install the hidden internal-
+     *  insets touchable-region listener
+     *  reflectively. Returns false if the probe
+     *  or any reflective step fails (caller
+     *  falls back). The callback can NEVER
+     *  crash the launcher: every step is
+     *  guarded, the region rect is set before
+     *  TOUCHABLE_INSETS_REGION (3) is declared,
+     *  and any failure marks the region broken
+     *  and posts a refresh into the constant-
+     *  width fallback instead of throwing
+     *  through the traversal (the v151
+     *  Android 17 crash). */
     private fun installCapsuleTouchableRegion(
             view: View,
             rectProvider: () -> android.graphics.Rect):
             Boolean {
         return try {
+            if (regionField == null &&
+                    !discoverTouchableRegionMembers())
+                return false
             val listenerClass = Class.forName(
                 "android.view.ViewTreeObserver" +
                     "\$OnComputeInternalInsetsListener")
@@ -674,22 +817,62 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     listenerClass.classLoader,
                     arrayOf(listenerClass)) { _, method,
                         args ->
-                    if (method.name ==
-                            "onComputeInternalInsets" &&
-                            args != null && args.isNotEmpty()) {
-                        val info = args[0]
-                        info.javaClass.getMethod(
-                            "setTouchableInsets",
-                            Int::class.javaPrimitiveType)
-                            .invoke(info, 3)
-                        val region = info.javaClass
-                            .getField("touchableRegion")
-                            .get(info) as android.graphics
-                            .Region
-                        region.set(rectProvider())
-                        touchableRegionConfirmed = true
+                    try {
+                        when (method.name) {
+                            "onComputeInternalInsets" ->
+                                if (args != null &&
+                                        args.isNotEmpty() &&
+                                        !touchableRegionBroken) {
+                                    val info = args[0]
+                                    val region = regionField
+                                        ?.get(info) as?
+                                        android.graphics
+                                            .Region
+                                    if (region == null)
+                                        throw
+                                            IllegalStateException(
+                                                "no region")
+                                    region.set(
+                                        rectProvider())
+                                    val setter =
+                                        touchableInsetsMethod
+                                    if (setter != null)
+                                        setter.invoke(
+                                            info, 3)
+                                    else
+                                        touchableInsetsField
+                                            ?.setInt(info, 3)
+                                    touchableRegionConfirmed =
+                                        true
+                                }
+                            "hashCode" ->
+                                System.identityHashCode(
+                                    view)
+                            "equals" -> false
+                            "toString" ->
+                                "CapsuleTouchableRegion"
+                        }
+                    } catch (e: Throwable) {
+                        // Never crash a traversal.
+                        // Fall back once, posted so
+                        // no window change happens
+                        // inside the insets dispatch.
+                        if (!touchableRegionBroken) {
+                            touchableRegionBroken = true
+                            view.post {
+                                if (root === view)
+                                    refresh()
+                            }
+                        }
                     }
-                    null
+                    when (method.name) {
+                        "hashCode" ->
+                            System.identityHashCode(view)
+                        "equals" -> false
+                        "toString" ->
+                            "CapsuleTouchableRegion"
+                        else -> null
+                    }
                 }
             val add = view.viewTreeObserver.javaClass
                 .getDeclaredMethod(
@@ -1079,42 +1262,39 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  v151: size is the fixed latched geometry
      *  for every kind/phase; only flags/focus
      *  vary with state. */
-    /** v151 fallback ONLY if the reflective
+    /** v152 fallback ONLY if the reflective
      *  touchable region is unavailable on this
-     *  device: the exact v150 per-state sizing.
-     *  The animation glitch returns, but no tap
-     *  is ever eaten by an invisible window —
-     *  that trade is never made silently. */
+     *  device: constant expanded-container
+     *  WIDTH in every state (gravity inset can
+     *  never move, so the v150 flight/bounce
+     *  cannot return — v151's per-state-width
+     *  fallback is deleted), strip height
+     *  minimised/pancaked so taps below the
+     *  capsule pass to the app. Undo width is
+     *  included deterministically, active or
+     *  not, so it can never resize the window
+     *  either. */
     private fun fallbackWindowDimsPx(
             kind: CapsuleWindowKind,
             prefs: Prefs): Pair<Int, Int> {
-        val anchorPx = capsuleAnchorPx(prefs)
-        val undoActive = IslandState.undoDismissActive(
-            System.currentTimeMillis())
-        val undoW = if (undoActive &&
-                kind != CapsuleWindowKind.Expanded &&
-                kind != CapsuleWindowKind.Hidden)
-            dp(undoPillWindowWidthDp(tr("Undo dismiss"),
+        val density = resources.displayMetrics.density
+        val (surfaceWDp, surfaceHDp) =
+            actualSurfaceDp()
+        val (wDp, hDp) = capsuleFallbackWindowDimsDp(
+            kind = kind,
+            anchorTopDp = capsuleAnchorPx(prefs) /
+                density,
+            undoWidthDp = undoPillWindowWidthDp(
+                tr("Undo dismiss"),
                 resources.configuration.fontScale,
-                actualSurfaceDp().first.toFloat())) else 0
-        val undoH = if (undoActive &&
-                kind != CapsuleWindowKind.Expanded &&
-                kind != CapsuleWindowKind.Hidden)
-            anchorPx + dp(undoPillWindowHeightDp(
-                resources.configuration.fontScale)) else 0
-        val base = when (kind) {
-            CapsuleWindowKind.Hidden -> 1 to 1
-            CapsuleWindowKind.Pancake ->
-                dp(36) to anchorPx + dp(72)
-            CapsuleWindowKind.Mini ->
-                dp(kotlin.math.ceil(miniContainerDp())
-                    .toInt()) to anchorPx + dp(60)
-            CapsuleWindowKind.Expanded -> {
-                val (dw, dh) = currentBoundsPx()
-                fullDisplayWindowSizePx(dw, dh) }
-        }
-        return maxOf(base.first, undoW) to
-            maxOf(base.second, undoH)
+                surfaceWDp.toFloat()).toFloat(),
+            undoHeightDp = undoPillWindowHeightDp(
+                resources.configuration.fontScale)
+                .toFloat(),
+            surfaceWidthDp = surfaceWDp.toFloat(),
+            surfaceHeightDp = surfaceHDp.toFloat())
+        return dp(kotlin.math.ceil(wDp).toInt()) to
+            dp(kotlin.math.ceil(hDp).toInt())
     }
 
     private fun windowParams(
@@ -1475,8 +1655,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // and VERIFIED: the first insets dispatch
         // must call back, otherwise the fixed
         // window would eat every tap and we fall
-        // back to the v150 per-state sizing
-        // (glitch, but taps safe) instead. The
+        // back to the v152 constant-width strip
+        // window (no flight, taps safe). The
         // rect is recomputed from live state at
         // every dispatch; setPhase forces one
         // when the region key changes. A fresh

@@ -5,6 +5,34 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.152.0 (158)
+- HOTFIX v151 crash (Barney, Android 17
+  SM-F971B, 23 Dec 14:00): reflective
+  OnComputeInternalInsets proxy read public
+  `touchableRegion` field by exact name;
+  Android 17 renamed/removed it,
+  NoSuchFieldException escaped proxy
+  uncaught (UndeclaredThrowableException)
+  and crashed launcher. Fix: install-time
+  probe discovers Region field by name
+  variants/type (capsuleRegionFieldName)
+  + setTouchableInsets setter/int field,
+  walking hierarchy, setAccessible;
+  callback fully catch-Throwable guarded,
+  region rect set before declaring
+  TOUCHABLE_INSETS_REGION, failure marks
+  broken + posts refresh, never throws
+  through traversal. Fallback reworked:
+  constant expanded-container WIDTH all
+  states + strip height mini/pancake, full
+  expanded, 1dp hidden
+  (capsuleFallbackWindowDimsDp) — gravity
+  inset cannot move, v150 flight cannot
+  return; per-state-width fallback deleted.
+  Fixed-window animation otherwise
+  unchanged. V152Test discovery/fallback/
+  version. Play pack updated.
+
 ## 0.151.0 (157)
 - Capsule fixed-size window (Barney 23 Dec
   13:02 + two videos: launcher perfect,

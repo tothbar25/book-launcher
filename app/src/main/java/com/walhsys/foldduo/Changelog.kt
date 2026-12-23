@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 157
+const val CURRENT_VERSION_CODE = 158
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.152.0", 158,
+        "Hotfix: v151 crash on Android 17",
+        "• Sorry Barney — v151 crashed straight away on your phone. The fixed-size capsule window declares its touchable region through a hidden Android field, and Android 17 renamed that field, so the old exact-name lookup threw and took the launcher down with it.\n• Now the field is discovered by name variants and type before the window is even added, and the callback is fully guarded: it can never crash the launcher again, whatever a future Android renames. If the region is genuinely unavailable on a device, the capsule falls back to a constant-width strip window — same width in every state, so the edge inset cannot move and the retract flight cannot come back — instead of eating taps.\n• The fixed-window capsule animation from v151 is otherwise unchanged. Installs straight over v151. No new permission, endpoint, default or gesture change.",
+        "Gyorsjavítás: v151 összeomlás Android 17-en",
+        "• Elnézést, Barney — a v151 azonnal összeomlott a telefonodon. A rögzített méretű kapszulaablak egy rejtett Android-mezőn keresztül jelenti be az érinthető tartományát, és az Android 17 átnevezte azt a mezőt, így a régi pontos névre keresés hibát dobott, és magával rántotta a kezdőképernyőt.\n• Mostantól a mezőt névváltozatok és típus alapján keressük meg, még az ablak hozzáadása előtt, a visszahívás pedig teljesen védett: soha többé nem omolhat össze tőle a kezdőképernyő, bármit nevez is át egy jövőbeli Android. Ha a tartomány egy eszközön tényleg nem érhető el, a kapszula állandó szélességű csíkablakra vált — minden állapotban ugyanaz a szélesség, így a szél betolása nem mozdulhat, és a visszahúzódás repülése nem térhet vissza — ahelyett, hogy koppintásokat lopna.\n• A v151 rögzített ablakos kapszulaanimációja egyébként változatlan. Egyenesen a v151-re települ. Nincs új engedély, végpont, alapértelmezés- vagy gesztusváltozás."),
     ChangelogEntry("0.151.0", 157,
         "Capsule window never resizes, like home",
         "• Your two videos side by side proved it: on the launcher the expanded card and the minimised pill share one fixed frame, so the retract lands exactly where the pill rests. Over Amazon the expanded card sat in that same frame, but then the overlay window shrank around the pill — and Android insets a small edge-anchored window differently from a full-screen one, so the pill flew to the very edge, cut flush, and the edge handle vanished and reappeared on the next shrink. Same glitch, back again — sorry.\n• Now the overlay window keeps the expanded full-screen size in every state and never resizes while the capsule animates, exactly like the home screen root. The edge anchoring that made the handle visible stays; with one fixed size its inset can never move, so expanded, minimised and edge handle all rest at the launcher's own positions on both dock sides.\n• A fixed full-screen window must not steal taps, so the window now declares a touchable region that is exactly the capsule: the pill minimised, the thin strip pancaked, the whole screen only while expanded (tap outside still retracts), and nothing at all while hidden. Every other tap passes straight to the app underneath.\n• Installs straight over v150. No new permission, endpoint, default or gesture change.",

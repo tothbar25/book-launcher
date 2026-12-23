@@ -5,6 +5,27 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.150.0 (156)
+- Capsule placement rework (Barney video
+  23 Dec 12:27: home capsule correct; over
+  Amazon only mid-edge taskbar sliver, no
+  pancake — v149 did not land). Service-context
+  currentWindowMetrics still describe inner
+  surface on cover, so explicit TOP|LEFT x
+  again placed mini/pancake off cover edge.
+  Fix: NO display-width placement maths.
+  Window gravity-anchored TOP|RIGHT/TOP|LEFT
+  x=0 (taskbar-trigger placement, visible in
+  same video); shared CapsuleRoot fills window,
+  edge-anchored content like home; requiredWidth
+  + compensating offset + appliedKind recompose
+  removed. Stale larger expanded window harmless
+  (dock edge flush, excess inward off-screen).
+  Carbon-copy animation/Motion Engine/weather/
+  For now pill preserved. V150Test gravity,
+  dock-edge invariance, pancake=trigger
+  visibility, version. Play pack updated.
+
 ## 0.149.0 (155)
 - Capsule placement fix (Barney video: no
   pancake over Amazon; notification capsule

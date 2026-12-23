@@ -35,9 +35,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -416,12 +414,64 @@ fun capsuleDisplaySizePx(currentWidthPx: Int,
  *  x + this + display width = display width
  *  (right dock), so the carbon-copy root's
  *  dock edge is the physical edge at every
- *  window width. Pure. */
+ *  window width. Pure. Superseded in
+ *  production by v150 gravity anchoring below;
+ *  kept for the v147/v149 geometry tests. */
 fun capsuleOverlayRootOffsetXPx(displayWidthPx: Int,
                                 windowWidthPx: Int,
                                 islandLeft: Boolean): Int =
     if (islandLeft) 0
     else windowWidthPx - displayWidthPx
+
+/** v150 (Barney video 23 Dec 12:27: home
+ *  capsule correct top-right; over Amazon only
+ *  the mid-edge taskbar sliver, NO pancake at
+ *  the top — "You still did not fix the bug.
+ *  Again"). v149's currentWindowMetrics fix
+ *  did not land on device: a service-context
+ *  WindowManager's metrics are not the display
+ *  in use on this foldable (they still describe
+ *  the larger inner surface while on cover),
+ *  so explicit TOP|LEFT x = metricsWidth -
+ *  windowWidth again placed mini/pancake
+ *  beyond the cover edge. Every placement that
+ *  computes x from a display-width reading is
+ *  one wrong reading away from invisible.
+ *  Clean rework, no display-width maths at
+ *  all: the window is gravity-anchored to the
+ *  dock edge (TOP|RIGHT or TOP|LEFT, x=0) —
+ *  the exact placement the taskbar trigger
+ *  uses, visibly on the edge in Barney's own
+ *  video — so the SYSTEM puts the window's
+ *  dock edge on the physical edge of whatever
+ *  display is in use, at every window width.
+ *  The shared CapsuleRoot then simply fills
+ *  the window (no requiredWidth, no
+ *  compensating offset): its content is
+ *  edge-anchored TopEnd/TopStart exactly like
+ *  home, so container/card/pill/sliver sit at
+ *  the same inset from the physical edge in
+ *  every state, and the one settled shrink
+ *  removes only inward invisible area without
+ *  moving the edge — no flight, no bounce, no
+ *  resize/offset race. An expanded window
+ *  sized from stale larger metrics is now
+ *  harmless: gravity keeps its dock edge
+ *  flush and the excess hangs off the inward
+ *  side, catcher included. Pure. */
+fun capsuleOverlayGravity(islandLeft: Boolean): Int =
+    Gravity.TOP or
+        if (islandLeft) Gravity.LEFT else Gravity.RIGHT
+
+/** Dock-side edge coordinate under v150 gravity
+ *  anchoring: the physical display edge for
+ *  EVERY window width (36dp pancake, mini rail,
+ *  intent pill, expanded container, stale
+ *  inner-width expanded) — window width is not
+ *  even an input. Pure. */
+fun capsuleOverlayDockEdgePx(displayWidthPx: Int,
+                             islandLeft: Boolean): Int =
+    if (islandLeft) 0 else displayWidthPx
 
 class IslandOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
@@ -461,13 +511,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // falling edge reports Morph settle to the
     // machine, which alone may shrink the window.
     private var morphWasRunning = false
-    // v148: applied window kind as compose state
-    // — the shared CapsuleRoot's compensating
-    // offset must recompose in the same beat the
-    // window resizes (settle shrink included),
-    // or the root would shift by the width delta.
-    private var appliedKind by mutableStateOf(
-        CapsuleWindowKind.Hidden)
+    // v150: no applied-kind compose state — the
+    // root fills the gravity-anchored window, so
+    // a resize needs no compensating recompose.
     // v145: bumped on fold/rotate so the overlay
     // composition recomputes island side + anchor
     // for the new surface in the SAME composition
@@ -815,14 +861,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
             maxOf(base.second, undoH)
     }
 
-    /** v149: CURRENT display width px for the
-     *  explicit-x anchor — same basis the
-     *  expanded window sizes from. Maximum
-     *  bounds here pushed mini/pancake off the
-     *  cover screen entirely. */
-    private fun displayWidthPx(): Int =
-        currentBoundsPx().first
-
     /** v142: the full LayoutParams for an applied
      *  kind — one place, used by buildWindow (fresh
      *  window starts at the current applied
@@ -854,18 +892,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 .TYPE_APPLICATION_OVERLAY,
             fullDisplayOverlayFlags(flags),
             PixelFormat.TRANSLUCENT).apply {
-            // v147: explicit TOP|LEFT + x (see
-            // capsuleOverlayWindowXPx) — gravity
-            // RIGHT made the anchor edge
-            // width-dependent. y is always the
-            // physical top; anchor is constant
-            // internal padding, no calibration.
-            gravity = Gravity.TOP or Gravity.LEFT
+            // v150: gravity-anchored to the dock
+            // edge, x=0 (see capsuleOverlayGravity)
+            // — placement uses NO display-width
+            // reading, so stale inner-surface
+            // metrics can never push the window
+            // off the cover edge again. y is
+            // always the physical top; anchor is
+            // constant internal padding, no
+            // calibration.
+            gravity = capsuleOverlayGravity(
+                islandLeft(prefs))
             fitInsetsTypes =
                 CAPSULE_OVERLAY_FIT_INSETS_TYPES
-            x = capsuleOverlayWindowXPx(
-                displayWidthPx(), w,
-                islandLeft(prefs))
+            x = 0
             y = 0
             softInputMode = if (replying)
                 WindowManager.LayoutParams
@@ -1019,39 +1059,25 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // the launcher capsule):
                             // the overlay composes the
                             // IDENTICAL CapsuleRoot home
-                            // composes — same root
-                            // dimensions/alignment/
+                            // composes — same alignment/
                             // padding/order/drivers.
-                            // The window is only a host:
-                            // requiredWidth(surface) +
-                            // compensating offset give
-                            // the root full-surface
-                            // internal geometry at ANY
-                            // window width (full/mini/
-                            // 36dp), so no internal
-                            // container is ever coerced
-                            // or re-anchored by a window
-                            // resize racing the morph;
-                            // the window only clips
-                            // invisible inward area,
-                            // like the home activity
-                            // edge. Offset recomposes
-                            // with appliedKind in the
-                            // same beat as the resize.
+                            // v150: the root simply
+                            // fills the gravity-anchored
+                            // window (no requiredWidth,
+                            // no compensating offset —
+                            // both needed a display-width
+                            // reading, and a wrong one
+                            // put the pancake off-screen
+                            // twice). Content is
+                            // edge-anchored inside the
+                            // root exactly like home, so
+                            // at any window width the
+                            // container's dock edge is
+                            // the window's dock edge is
+                            // the physical edge; the
+                            // settled shrink removes
+                            // only inward invisible area.
                             val surfaceDp = actualSurfaceDp()
-                            // v149: root width from the
-                            // SAME current-bounds px the
-                            // window x uses, exact
-                            // px/density — never rounded
-                            // dp, never maximum bounds.
-                            val density =
-                                resources.displayMetrics
-                                    .density
-                            val rootWidthDp =
-                                displayWidthPx() / density
-                            val windowWidthDp =
-                                windowDimsPx(appliedKind,
-                                    prefs).first / density
                             CapsuleRoot(prefs,
                                 islandLeft = islandLeft,
                                 expanded =
@@ -1105,14 +1131,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     surfaceDp.first,
                                 surfaceHeightDp =
                                     surfaceDp.second,
-                                rootModifier = Modifier
-                                    .requiredWidth(
-                                        rootWidthDp.dp)
-                                    .offset(x =
-                                        capsuleRootOffsetXDp(
-                                            rootWidthDp,
-                                            windowWidthDp,
-                                            islandLeft).dp))
+                                // v150: no host modifier
+                                // — root fills the
+                                // gravity-anchored
+                                // window, edge-anchored
+                                // content like home.
+                                rootModifier = Modifier)
                         }
                     }
                 }
@@ -1338,7 +1362,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         machine.goTo(capsuleMotionState(
             phase, expanded))
-        appliedKind = kindOf(machine.applied)
         val want = windowParams(
             kindOf(machine.applied), phase, prefs)
         val params = view.layoutParams

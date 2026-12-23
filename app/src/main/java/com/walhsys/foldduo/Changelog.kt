@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 155
+const val CURRENT_VERSION_CODE = 156
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.150.0", 156,
+        "Capsule edge handle anchored by the system",
+        "\u2022 You were right again: v149 still showed no capsule pancake over Amazon. The screen-size reading the capsule service gets on this phone still describes the inner display while you are on the cover screen, so placing the window by a calculated position put the edge handle beyond the cover screen's edge a second time. Calculating the position was the wrong approach, so it is gone.\n\u2022 Now the capsule window is anchored to the dock edge by Android itself \u2014 the same way the taskbar handle you can see in your video is anchored \u2014 with no screen-width calculation anywhere in its placement. The pancake rests visibly on the edge, the minimised pill anchors to the same edge, and the expanded card is fully on screen, on cover, inner and slab, both dock sides. The shared home capsule root simply fills that window with its content anchored to the edge exactly like home, so the retract animation is still the carbon copy and the edge never moves while it plays.\n\u2022 Installs straight over v149. No new permission, endpoint, default or gesture change.",
+        "A kapszula szélső fogantyúját a rendszer rögzíti",
+        "\u2022 Ismét igazad volt: a v149 továbbra sem mutatott kapszulapalacsintát az Amazon fölött. A képernyőméret, amit a kapszulaszolgáltatás ezen a telefonon kap, továbbra is a belső kijelzőt írja le, miközben a külső képernyőt használod, így a számított pozícióval történő elhelyezés másodszor is a külső képernyő szélén túlra tette a szélső fogantyút. A pozíció kiszámítása volt a rossz megközelítés, ezért megszűnt.\n\u2022 Mostantól a kapszula ablakát maga az Android rögzíti a dokk széléhez \u2014 ugyanúgy, ahogy a videódon látható tálcafogantyú rögzül \u2014, képernyőszélesség-számítás nélkül az elhelyezésében. A palacsinta láthatóan a szélen pihen, a kicsinyített pirula ugyanahhoz a szélhez rögzül, és a kinyitott kártya teljesen képernyőn van, külső, belső és lapos kijelzőn, mindkét dokkoldalon. A közös otthoni kapszulagyökér egyszerűen kitölti azt az ablakot, tartalma a széléhez rögzítve, pontosan mint otthon, így a visszahúzódás animációja továbbra is pontos másolat, és a szél sosem mozdul lejátszás közben.\n\u2022 Egyenesen a v149-re települ. Nincs új engedély, végpont, alapértelmezés- vagy gesztusváltozás."),
     ChangelogEntry("0.149.0", 155,
         "Capsule back on the cover screen edge",
         "\u2022 From your video: over Amazon there was no capsule pancake at all, and when a notification arrived the capsule appeared in the middle of the screen cut in half. Found it: the capsule window was being sized and placed using the largest screen the phone has \u2014 the inner display \u2014 even while you were on the cover screen. The minimised pill and edge handle were placed beyond the cover screen's edge, so they were simply off-screen, and the expanded card was shifted right and clipped in half.\n\u2022 Now the capsule uses only the screen actually in use \u2014 cover, inner, or a slab phone in either orientation \u2014 for its window size, position and the shared home geometry alike. The pancake rests visibly on the edge, the minimised pill anchors to the dock edge, and the expanded card is fully on screen, on both dock sides. The carbon-copy home animation, Weather fix and For now pill from v148 are unchanged.\n\u2022 Installs straight over v148. No new permission, endpoint, default or gesture change.",

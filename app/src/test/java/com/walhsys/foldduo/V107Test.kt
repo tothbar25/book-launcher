@@ -21,7 +21,7 @@ class V107Test {
             assertTrue(g.maxWidthDp + 38f <= w + 0.01f)
             assertTrue(g.minWidthDp <= g.maxWidthDp)
         }
-        assertEquals(380f,
+        assertEquals(359f,
             CAPSULE_EXPANDED_CONTAINER_WIDTH_DP, 0.01f)
     }
 

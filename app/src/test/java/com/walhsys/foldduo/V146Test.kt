@@ -128,11 +128,12 @@ class V146Test {
             IslandState.launcherLiveShowUntilMs.value)
     }
 
-    @Test fun versionIs146() {
-        assertEquals(152, CURRENT_VERSION_CODE)
-        assertEquals("0.146.0",
-            changelogEntries.first().version)
-        assertEquals(152, changelogEntries.first().code)
+    @Test fun versionAtLeast146() {
+        // Version-agnostic: exact pins cannot
+        // survive the next bump (v140 lesson).
+        assertTrue(CURRENT_VERSION_CODE >= 152)
+        assertEquals(CURRENT_VERSION_CODE,
+            changelogEntries.first().code)
     }
 }
 

@@ -4038,7 +4038,16 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // appear, morph transition, content — is the
     // same code on both surfaces. Fixed per call
     // site, never flips for an instance.
-    homeSurface: Boolean = true) {
+    homeSurface: Boolean = true,
+    // v147: surface dims override. Home leaves
+    // these null (activity configuration, the
+    // proven reading); the overlay passes its
+    // actual window-metrics surface, because a
+    // service configuration need not agree with
+    // the activity's and sized the expanded
+    // card / mini cap differently from home.
+    surfaceWidthDp: Int? = null,
+    surfaceHeightDp: Int? = null) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
     // pure rendering of it. Composing/disposing — app switch,
@@ -4227,8 +4236,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         badgeCounts = miniBadgeCounts,
                         timerText = miniTimerText,
                         fontScale = miniFontScale,
-                        screenWidthDp =
-                            capsuleConfig.screenWidthDp)
+                        screenWidthDp = surfaceWidthDp
+                            ?: capsuleConfig.screenWidthDp)
                     val railDp = miniLayout.containerWidthDp
                     // v84: wide bubble anchors its
                     // ACTUAL edge at the dock inset —
@@ -4318,10 +4327,10 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     CapsuleExpandedBubbles(
                         islandLeft = islandLeft,
                         dockPosition = dockPosition,
-                        screenWidthDp =
-                            capsuleConfig.screenWidthDp,
-                        screenHeightDp =
-                            capsuleConfig.screenHeightDp,
+                        screenWidthDp = surfaceWidthDp
+                            ?: capsuleConfig.screenWidthDp,
+                        screenHeightDp = surfaceHeightDp
+                            ?: capsuleConfig.screenHeightDp,
                         liveModifier = Modifier.capsuleSwipe(
                             islandLeft,
                             onEdge = {
@@ -7049,7 +7058,8 @@ fun searchApps(apps: List<AppEntry>, query: String, category: String? = null,
     // v146 describe-it: a described need ("edit my
     // photos") ranks concept matches in the same
     // list, below exact/prefix name matches.
-    val described = describeSearchApps(base, query)
+    val described = describeSearchApps(base, query,
+        intentBoosts = usage)
         .associate { it.app.packageName to it.score }
     return base.mapNotNull { app ->
         val score = minOf(predictiveScore(app, q),
@@ -13467,20 +13477,102 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 // explained, tap learns the
                                 // choice on-device (concept
                                 // only, never the raw query).
+                                // v147: Intent ranking +
+                                // feedback help here too
+                                // (standing rule) — same
+                                // boosts as plain search,
+                                // Don't-suggest honoured.
                                 val describeMatches = remember(
-                                    apps, q) {
+                                    apps, q, searchUsage,
+                                    SuggestionRefresh.tick) {
                                     if (q.length < 3) emptyList()
                                     else describeSearchApps(
                                         apps, query,
                                         DescribeLearning.load(
-                                            context)).take(4) }
-                                if (describeMatches.isNotEmpty()) {
+                                            context),
+                                        intentBoosts =
+                                            searchUsage,
+                                        suppressed = IntentStore
+                                            .suppressedPackages(
+                                                context))
+                                        .take(4) }
+                                // v147 deep settings: the
+                                // actual setting first,
+                                // explained ("screen
+                                // brighter" -> Brightness),
+                                // above app matches.
+                                val deepMatches = remember(q) {
+                                    if (q.length < 3) emptyList()
+                                    else describeDeepSettings(
+                                        query).take(3) }
+                                if (deepMatches.isNotEmpty() ||
+                                    describeMatches.isNotEmpty()) {
                                     Text(tr("Best matches"),
                                         color = theme.onSheet
                                             .copy(alpha = .75f),
                                         fontSize = 13.sp,
                                         fontWeight =
                                             FontWeight.SemiBold)
+                                    deepMatches.forEach { dm ->
+                                        Row(verticalAlignment =
+                                            Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    RecentSearches.save(
+                                                        context, query)
+                                                    onDismiss()
+                                                    val st = dm.setting
+                                                    if (st.route != null)
+                                                        SettingsLaunchRequest
+                                                            .pendingSection =
+                                                            st.route
+                                                    else try {
+                                                        context.startActivity(
+                                                            Intent(st.androidAction)
+                                                                .addFlags(
+                                                                    Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    } catch (e: Exception) {
+                                                        try {
+                                                            context.startActivity(
+                                                                Intent(Settings.ACTION_SETTINGS)
+                                                                    .addFlags(
+                                                                        Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                        } catch (e2: Exception) { }
+                                                    }
+                                                }.padding(
+                                                    horizontal = 10.dp,
+                                                    vertical = 8.dp)) {
+                                            Box(Modifier.size(38.dp)
+                                                .clip(currentIconShape())
+                                                .background(theme.onSheet
+                                                    .copy(alpha = .14f)),
+                                                contentAlignment =
+                                                    Alignment.Center) {
+                                                DuoGlyph("settings",
+                                                    theme.onSheet,
+                                                    20.dp) }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(tr(dm.setting.title),
+                                                    color = theme.onSheet,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                                Text(tr("Matches what you described") +
+                                                    " \u00b7 " +
+                                                    dm.setting.subtitle,
+                                                    color = theme.onSheet
+                                                        .copy(alpha = .55f),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
                                     describeMatches.forEach { m ->
                                         Row(verticalAlignment =
                                             Alignment.CenterVertically,

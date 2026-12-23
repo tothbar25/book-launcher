@@ -255,7 +255,7 @@ fun taskbarTriggerA11yActions(shown: Boolean):
  */
 fun a11yAnimationDurationMs(normalMs: Int,
                             animatorScale: Float): Int =
-    if (animatorScale <= 0f) 0 else normalMs
+    MotionPolicy.durationMs(normalMs, animatorScale)
 
 /** System animator duration scale (1 = normal, 0 = off). */
 fun animatorDurationScale(context: Context): Float = try {

@@ -1760,11 +1760,18 @@ fun capsuleExpandedGeometry(dockPosition: String,
     }
 
 /** Expanded container width the caller must allow:
- *  dock-rail margin (92) + card max (340) + slack.
- *  The old 380dp cap would squeeze the dock-clear
- *  card; LauncherCapsule's expanded widthIn and
- *  CapsulePancakeTransition both use this. */
-const val CAPSULE_EXPANDED_CONTAINER_WIDTH_DP = 380f
+ *  card max (340) + edge inset (19) exactly.
+ *  v147 tidy (For now card good, only expanded
+ *  width): the old 380dp carried 21dp invisible
+ *  slack on the inward side — stale from the
+ *  v105 92dp dock-rail margin that v107
+ *  replaced with the 19dp inset. Card position
+ *  and width are unchanged (anchored edge +
+ *  inset), settled screenshots identical; the
+ *  morph container simply ends where the card
+ *  stack ends, home and overlay alike. */
+const val CAPSULE_EXPANDED_CONTAINER_WIDTH_DP =
+    340f + CAPSULE_EXPANDED_EDGE_INSET_DP
 
 fun capsuleExpandedMaxHeightDp(dockPosition: String,
                                screenHeightDp: Int,
@@ -1911,7 +1918,8 @@ const val CAPSULE_MORPH_CLIP = true
  *  corner. Neither state is ever translucent
  *  or co-drawn. Pure, unit-tested. */
 const val CAPSULE_MORPH_CROSSFADE = false
-const val CAPSULE_MORPH_TWEEN_MS = 260
+const val CAPSULE_MORPH_TWEEN_MS =
+    BookMotionTokens.DURATION_MED
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
 
 /** v146 (Barney videos 22 Dec 23:00, overlay vs

@@ -5,6 +5,67 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.147.0 (153)
+- Capsule overlay anchor geometry (Barney:
+  animations not fixed, exactly as v146 —
+  repeated failure, geometry proved not
+  tweaked). Frame-by-frame: home root Box is
+  fixed full-width TopEnd/TopStart, container
+  dock-side edge = root edge in every state.
+  Overlay window width changes per state
+  (full expanded / mini / 36dp pancake) and
+  was placed gravity TOP|RIGHT x=0, so its
+  anchor edge was width-dependent system
+  placement (full flush, small inset) — the
+  flight at morph landing and bounce at the
+  settled shrink. Fix: explicit TOP|LEFT + x
+  via capsuleOverlayWindowXPx, anchor edge
+  invariant at every width both dock sides
+  (unit-tested); window fixed during
+  morph/squash, one settled shrink removing
+  only inward invisible area. Settled
+  calibration Y-move and small-window
+  blur-behind step removed; overlay container
+  single Box identical to LauncherCapsule
+  root; SideIsland sized from actual surface
+  dims, not service configuration.
+  Describe-it search / For now card preserved.
+- Brick M1 (Motion & Visual Engine): shared
+  BookMotionTokens + MotionPolicy folded in,
+  values identical to existing ladder/springs/
+  radii, capsule morph duration and a11y
+  collapse now read from them. Invisible,
+  screenshot-identical, no behaviour change.
+- Deep settings describe-it: Android Settings
+  intents (Brightness/Display, Wi-Fi,
+  Bluetooth, Accessibility, Sound, Battery,
+  Notifications, Apps, Security, Wallpaper,
+  Location, Language, Date & time) plus every
+  Boo(k) settings leaf indexed; explained best
+  match first ("screen brighter" ->
+  Brightness), category-only app matches
+  filtered down.
+- Brick M3 (HQ urgent): overlay capsule on
+  CapsuleMotionMachine (MotionEngine.kt) —
+  one driver for state/epoch/dwell/applied
+  window geometry; all postDelayed transition
+  timers deleted (morph-hold safety, retract,
+  deadline tick, raise retry, calibration);
+  dwell wakeup epoch-guarded, settle accepted
+  only from the owning segment (squash for
+  pancake, morph for minimised), shrink once
+  on settle, pending raise on settle. Home
+  capsule untouched reference, identical
+  260ms morph / 300ms squash, no springs.
+- Expanded width tidy: container 380 -> 359dp
+  (card max 340 + inset 19 exact, 21dp stale
+  slack removed); For now card unchanged,
+  settled position/width identical.
+- Intent everywhere: describe-it Best matches
+  and plain search described band now take
+  IntentStore.searchBoosts (tie-break band
+  only) and honour suppressedPackages.
+
 ## 0.146.0 (152)
 - Capsule overlay timing (Barney videos 22 Dec
   23:00, overlay vs launcher): launcher retract

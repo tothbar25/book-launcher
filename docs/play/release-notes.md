@@ -1,27 +1,27 @@
-# Release notes v146 (0.146.0)
+# Release notes v147 (0.147.0)
 
 ## en-GB / en-US
-• Live Capsule over other apps now rests like
-at home: expanded morphs once to minimised,
-stays for the full settled time, then squashes
-once to the edge handle — no double animation.
-• Swiping it out still pancakes immediately;
-a ringing call still stays full.
-• Describe-it search: describe what you need
-("edit my photos") instead of the exact name;
-explained best matches, learned on-device.
+• Live Capsule over other apps: anchor edge
+pinned to the same screen coordinate in
+every state, exactly like home — no flight
+left-to-right, no bounce before settling.
+• One Motion Engine state machine now owns
+overlay capsule transitions/dwell — no
+timer can double-play or shrink mid-morph.
+• Describe-it: "screen brighter" finds
+Brightness first; Intent ranking helps
+order matches. For now card unchanged.
 • No new permission.
 
 ## hu-HU
-• Az Élő Kapszula más alkalmazások fölött
-mostantól úgy pihen, mint otthon: kinyitottból
-egyszer minimálisba alakul, ott marad a teljes
-leülepedési ideig, aztán egyszer a szélső
-fogantyúba nyomódik — nincs dupla animáció.
-• Kihúzva továbbra is azonnal palacsintává
-válik; a csörgő hívás továbbra is teljes marad.
-• Írd le keresés: írd le, mire van szükséged
-("szerkesszem a fotóimat") a pontos név
-helyett; magyarázott legjobb találatok,
-eszközön tanulva.
+• Élő Kapszula más alkalmazások fölött: a
+rögzített szél minden állapotban ugyanazon a
+képernyő-koordinátán, pontosan mint otthon —
+nincs balról jobbra repülés, nincs pattanás
+leülepedés előtt.
+• Egyetlen Motion Engine állapotgép birtokolja
+az átfedő kapszula átmeneteit/pihenését —
+időzítő nem játszhat duplán. Az írd le
+keresés a Fényerőt találja meg előre;
+a Most kártya változatlan.
 • Nincs új engedély.

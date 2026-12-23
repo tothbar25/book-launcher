@@ -1914,6 +1914,27 @@ const val CAPSULE_MORPH_CROSSFADE = false
 const val CAPSULE_MORPH_TWEEN_MS = 260
 const val CAPSULE_BUBBLE_NESTED_SIZE_ANIM = false
 
+/** v146 (Barney videos 22 Dec 23:00, overlay vs
+ *  launcher): the launcher retract is perfect —
+ *  expanded morphs once to minimised and stays.
+ *  Over other apps the same retract landed on the
+ *  minimised pill and almost immediately squashed
+ *  to the pancake, reading as a double animation.
+ *  Root cause was timing, not the shared stack:
+ *  the automatic live retract pancaked in the
+ *  same beat it minimised (overlayPancaked set
+ *  with the mode flip), and plain minimise armed
+ *  its dwell deadline at the flip, so the morph
+ *  itself ate into the dwell. The minimised
+ *  dwell now starts when the morph LANDS: one
+ *  morph, a full settled dwell, then one squash.
+ *  Only an explicit swipe/long-press pancakes
+ *  immediately. Pure. */
+fun capsuleMinimisedDwellDeadlineMs(nowMs: Long,
+        morphMs: Int = CAPSULE_MORPH_TWEEN_MS,
+        dwellMs: Long = OVERLAY_AFTER_MINIMISE_MS): Long =
+    nowMs + morphMs + dwellMs
+
 /** Delay before the incoming content becomes
  *  visible (and the outgoing leaves): retract
  *  swaps at morph end, expand at morph start.
@@ -2048,6 +2069,10 @@ fun CapsuleExpandedBubbles(
                 }
             }
         if (footerContent != null) Box(
+            // v146: footer shares the notification
+            // bubbles' exact margin/width so the
+            // For now card lines up as one stack
+            // (dock overlay accepted, Barney).
             Modifier.padding(
                 start = if (islandLeft)
                     geo.dockSideMarginDp.dp else 0.dp,
@@ -2727,7 +2752,8 @@ object IslandState {
     fun swipeOutToPancake() {
         userPancaked.value = events.value.none {
             capsuleCallStaysFull(it.isCall, it.callRinging) }
-        minimise(liveRetract = true)
+        minimise(liveRetract = true,
+            explicitPancake = true)
     }
 
     fun tapOutsideExpanded() {
@@ -2736,51 +2762,53 @@ object IslandState {
                 replyEditing.value)) minimise()
     }
 
-    fun minimise(liveRetract: Boolean = false) {
+    fun minimise(liveRetract: Boolean = false,
+                 explicitPancake: Boolean = false) {
         mode.value = CapsuleMode.Minimised
         expandedByUser.value = false
         autoMinimiseAtMs.value = 0L
-        // v104: idle-minimising an expanded ongoing
-        // call retracts straight to the pancake in the
-        // one morph (like media, v59) — no minimised
-        // beat, no second animation. Only a ringing
-        // call (even alongside other capsules) lands
-        // on the bubble and stays full.
-        // v105: on HOME PROPER that automatic retract
-        // lands on the minimised bubble and stays
-        // there (Barney) — no pancake, no deadline.
-        // Over apps / Library / search it pancakes
-        // exactly as v104. An explicit swipe-out sets
-        // userPancaked before calling this, so home
-        // swipe still pancakes via that flag.
-        if (liveRetract && events.value.none {
+        val nowMs = System.currentTimeMillis()
+        // v146: an EXPLICIT swipe/long-press still
+        // pancakes immediately (one squash from
+        // wherever it is; ringing stays full). The
+        // AUTOMATIC live retract no longer does:
+        // v59/v104 set overlayPancaked in the same
+        // beat as the mode flip, so over other apps
+        // the morph landed on the minimised pill
+        // and the squash chained straight after it
+        // — Barney's overlay video, against the
+        // perfect launcher retract that lands and
+        // stays. Automatic retract now lands on
+        // the minimised bubble exactly like home,
+        // dwells a full settled period measured
+        // from the morph landing (not the flip),
+        // and only then squashes once to the
+        // pancake. Home proper arms no deadline at
+        // all (v105: the bubble stays).
+        if (explicitPancake && events.value.none {
                 capsuleCallStaysFull(it.isCall,
                     it.callRinging) }) {
-            // v59: ONE retract — expanded straight to the
-            // pancake. The old path minimised full for 2s
-            // THEN pancaked: two animations, and any tick
-            // in between re-expanded it (Barney video).
-            overlayPancaked.value = !launcherForeground.value
+            overlayPancaked.value =
+                !launcherForeground.value
             overlayShowUntilMs.value = 0L
-            // Past deadline = pancaked in-launcher too
-            // (Library/search). Home proper: no
-            // deadline, the bubble stays (v105).
             launcherLiveShowUntilMs.value =
                 if (onHomeProper()) 0L
-                else System.currentTimeMillis() - 1L
+                else nowMs - 1L
             notifyChanged()
             return
         }
         overlayPancaked.value = false
-        // v43: 2s after a minimise over another app, then
-        // pancake. On the launcher no overlay window at
-        // all (leaving pancakes immediately).
+        // Dwell deadline from the morph landing:
+        // flip + morph + full dwell. On the
+        // launcher no overlay window (leaving
+        // pancakes immediately, v44).
+        val dwellUntilMs =
+            capsuleMinimisedDwellDeadlineMs(nowMs)
         overlayShowUntilMs.value =
             if (launcherForeground.value) 0L
-            else System.currentTimeMillis() +
-                OVERLAY_AFTER_MINIMISE_MS
+            else dwellUntilMs
         launcherLiveShowUntilMs.value =
-            liveShowUntilMs(System.currentTimeMillis())
+            if (onHomeProper()) 0L else dwellUntilMs
         notifyChanged()
     }
 

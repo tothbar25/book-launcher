@@ -1,5 +1,6 @@
 package com.walhsys.foldduo
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,17 @@ fun IntentEngineSettings(prefs: Prefs) {
             "Show one smart suggestion under expanded notifications. Notifications stay first; it never expands the capsule by itself.",
             prefs.intentCapsuleEnabled) {
             prefs.updateIntentCapsuleEnabled(it) }
+        // v146 describe-it search example (settings
+        // surface; learning follows the same consent
+        // and reset as the rest of the Intent Engine).
+        Text(tr("Describe-it search"),
+            color = theme.onSheet, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 10.dp))
+        Text(tr("In search, describe what you need — \"edit my photos\", \"connect my headphones\" — instead of the exact name. Boo(k) explains each match and learns your pick on this phone only; your words are never stored."),
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(bottom = 6.dp))
         SettingSwitch("Show suggestion reasons",
             "Explain suggestions where there is room.",
             prefs.intentShowReasons) {
@@ -346,66 +358,102 @@ fun CapsuleIntentCard(prefs: Prefs,
         shape = RoundedCornerShape(24.dp),
         color = theme.islandBg,
         shadowElevation = 10.dp,
+        // v146: surface/radius/frosted glass match
+        // the notification bubbles, border is the
+        // Suggested/For now language — BookAiPurple
+        // 1.5dp like the suggested dock icon frame,
+        // sparkle in the header like the Suggested
+        // widget (Barney: smarter, like other
+        // suggested in launcher).
         modifier = Modifier.fillMaxWidth()
-            .padding(top = 2.dp)) {
+            .padding(top = 2.dp)
+            .border(1.5.dp,
+                BookAiPurple.copy(alpha = .9f),
+                RoundedCornerShape(24.dp))
+            .frostedGlass(theme, 24f)) {
+        // v146 layout (Barney screenshot): header
+        // row (For now · Continue + close), then
+        // icon + label + FULL reason wrapping,
+        // then Why this? on its own row — nothing
+        // cramped against the dock or clipped to
+        // one line. Identical home and overlay.
         Column(Modifier.padding(
-                horizontal = 12.dp, vertical = 10.dp)) {
+                horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)
-                    .clickable {
-                        IslandState.minimise()
-                        launchApp(context, app) }) {
-                    Row(verticalAlignment =
-                            Alignment.CenterVertically) {
-                        AppIcon(app, showLabel = false,
-                            onLongPress = {},
-                            iconSize = 40f,
-                            dragManaged = true,
-                            suggested = true,
-                            a11yEnabled = false)
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(tr("For now") + " · " +
-                                    tr("Continue"),
-                                color = theme.onIsland
-                                    .copy(alpha = .65f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold)
-                            Text(app.label,
-                                color = theme.onIsland,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1)
-                            if (prefs.intentShowReasons)
-                                IntentStore.reasonText(
-                                    ranking, pickApps)
-                                    ?.let { reason ->
-                                    Text(reason,
-                                        color = theme.onIsland
-                                            .copy(alpha = .65f),
-                                        fontSize = 12.sp,
-                                        maxLines = 1) }
-                        }
-                    }
-                }
-                TextButton(onClick = {
-                    whyOpen = !whyOpen }) {
-                    Text(tr("Why this?"),
-                        color = theme.onIsland,
-                        fontSize = 12.sp) }
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("For now") + " · " +
+                        tr("Continue"),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     dismissedPkg = app.packageName
                     IntentStore.feedback(context,
                         app.packageName,
-                        IntentFeedback.NOT_NOW) }) {
+                        IntentFeedback.NOT_NOW) },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
                     Text("✕", color = theme.onIsland,
                         fontSize = 14.sp) }
+            }
+            Row(verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth()
+                    .clickable {
+                        IslandState.minimise()
+                        launchApp(context, app) }
+                    .padding(top = 4.dp)) {
+                AppIcon(app, showLabel = false,
+                    onLongPress = {},
+                    iconSize = 40f,
+                    dragManaged = true,
+                    suggested = true,
+                    a11yEnabled = false)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(app.label,
+                        color = theme.onIsland,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        lineHeight = 19.sp)
+                    if (prefs.intentShowReasons)
+                        IntentStore.reasonText(
+                            ranking, pickApps)
+                            ?.let { reason ->
+                            Text(reason,
+                                color = theme.onIsland
+                                    .copy(alpha = .65f),
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                softWrap = true,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)) }
+                }
+            }
+            Row(Modifier.padding(top = 6.dp)) {
+                TextButton(onClick = {
+                    whyOpen = !whyOpen },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
+                    Text(tr("Why this?"),
+                        color = theme.onIsland,
+                        fontSize = 12.sp) }
             }
             if (whyOpen) {
                 Text(IntentStore.reasonText(ranking, pickApps)
                         ?: tr("This app is currently not suggested."),
                     color = theme.onIsland.copy(alpha = .75f),
                     fontSize = 12.sp, lineHeight = 17.sp,
+                    softWrap = true,
                     modifier = Modifier.padding(top = 6.dp))
                 Row {
                     TextButton(onClick = {

@@ -1,26 +1,27 @@
-# Release notes v145 (0.145.0)
+# Release notes v146 (0.146.0)
 
 ## en-GB / en-US
-• Live Capsule over other apps now uses the
-exact home-screen animation: one retract, no
-second play or duplicate pill.
-• Rotating with the taskbar or Library open no
-longer misplaces or duplicates the dock, search
-buttons or handle.
-• One For now suggestion can appear under
-capsule notifications; turn it off in Intent
-Engine settings.
+• Live Capsule over other apps now rests like
+at home: expanded morphs once to minimised,
+stays for the full settled time, then squashes
+once to the edge handle — no double animation.
+• Swiping it out still pancakes immediately;
+a ringing call still stays full.
+• Describe-it search: describe what you need
+("edit my photos") instead of the exact name;
+explained best matches, learned on-device.
 • No new permission.
 
 ## hu-HU
-• Az Élő Kapszula más alkalmazások fölött most
-a kezdőképernyőssel azonos animációt használja:
-egy visszahúzódás, második lejátszás és dupla
-pirula nélkül.
-• Nyitott tálcával vagy Könyvtárral forgatva a
-dokk, a keresőgombok és a fogantyú többé nem
-kerül rossz helyre és nem duplázódik.
-• Egy Most javaslat megjelenhet a kapszula
-értesítései alatt; a Szándékmotor
-beállításaiban kikapcsolható.
+• Az Élő Kapszula más alkalmazások fölött
+mostantól úgy pihen, mint otthon: kinyitottból
+egyszer minimálisba alakul, ott marad a teljes
+leülepedési ideig, aztán egyszer a szélső
+fogantyúba nyomódik — nincs dupla animáció.
+• Kihúzva továbbra is azonnal palacsintává
+válik; a csörgő hívás továbbra is teljes marad.
+• Írd le keresés: írd le, mire van szükséged
+("szerkesszem a fotóimat") a pontos név
+helyett; magyarázott legjobb találatok,
+eszközön tanulva.
 • Nincs új engedély.

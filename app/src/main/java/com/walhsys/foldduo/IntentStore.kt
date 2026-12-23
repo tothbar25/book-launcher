@@ -252,6 +252,9 @@ object IntentStore {
     }
 
     fun reset(context: Context) {
+        // v146: describe-it choices are learned
+        // data too — forget them with the profile.
+        DescribeLearning.clear(context)
         synchronized(lock) {
             generation++
             // Seeded marker with an empty profile: reset

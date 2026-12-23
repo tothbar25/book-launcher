@@ -217,7 +217,9 @@ class V145Test {
     }
 
     @Test fun versionAndChangelog() {
-        assertEquals(151, CURRENT_VERSION_CODE)
+        // Version-agnostic after v145 (exact pins
+        // can never pass after a bump).
+        assertTrue(CURRENT_VERSION_CODE >= 151)
         assertTrue(changelogEntries.any {
             it.code == 151 &&
                 it.version == "0.145.0" })

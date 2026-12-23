@@ -127,14 +127,21 @@ class V104CapsuleTest {
     }
 
     @Test fun idleExpandedOngoingRetractsStraightToPancake() {
+        // v146 supersedes the v104 straight-to-
+        // pancake: automatic retract lands on the
+        // minimised bubble and dwells (Barney
+        // overlay-vs-launcher videos 22 Dec).
         IslandState.events.value = listOf(call(false))
         IslandState.selectedKey.value = "call1"
         IslandState.mode.value = CapsuleMode.Expanded
+        val before = System.currentTimeMillis()
         IslandState.minimise(liveRetract = true)
         assertEquals(CapsuleMode.Minimised,
             IslandState.mode.value)
-        assertTrue(IslandState.overlayPancaked.value)
-        assertEquals(0L, IslandState.overlayShowUntilMs.value)
+        assertFalse(IslandState.overlayPancaked.value)
+        assertTrue(IslandState.overlayShowUntilMs.value >=
+            before + CAPSULE_MORPH_TWEEN_MS +
+                OVERLAY_AFTER_MINIMISE_MS)
     }
 
     @Test fun plainMinimiseGivesOngoingBubbleThreeSeconds() {

@@ -1741,7 +1741,17 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         // swallow touches meant for the page.
         if (p > 0.01f) Box(Modifier.graphicsLayer {
                 alpha = capsulePancakeInAlpha(p)
-                scaleX = 0.35f + 0.65f * p
+                // v146 (Barney overlay video): NO
+                // scaleX growth on the sliver. It
+                // grew leftwards from the edge while
+                // the capsule squashed rightwards,
+                // then the window shrink landed it —
+                // the pancake bounced back once
+                // before settling. The sliver now
+                // fades in at its final edge geometry
+                // (same right edge as minimised and
+                // expanded), one squash only.
+                scaleX = 1f
                 // v141: sliver centre on the bubble
                 // centre at every progress (see
                 // PANCAKE_CENTRE_OFFSET_DP) — no

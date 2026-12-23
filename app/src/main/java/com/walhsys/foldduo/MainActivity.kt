@@ -3834,7 +3834,10 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     }
     LaunchedEffect(summoned, library, expanded) {
         if (summoned && !expanded) {
-            delay(OVERLAY_SHOW_MS)
+            // v146: full dwell after the morph
+            // lands, same as the overlay deadline.
+            delay(OVERLAY_SHOW_MS +
+                CAPSULE_MORPH_TWEEN_MS)
             summoned = false
         }
     }
@@ -7043,8 +7046,14 @@ fun searchApps(apps: List<AppEntry>, query: String, category: String? = null,
     // actually opens win, then score, then A-Z — "mes" must
     // put Messages/Messenger above Measure, and the order must
     // be identical on every keystroke (no reordering lag).
+    // v146 describe-it: a described need ("edit my
+    // photos") ranks concept matches in the same
+    // list, below exact/prefix name matches.
+    val described = describeSearchApps(base, query)
+        .associate { it.app.packageName to it.score }
     return base.mapNotNull { app ->
-        val score = predictiveScore(app, q)
+        val score = minOf(predictiveScore(app, q),
+            described[app.packageName] ?: Int.MAX_VALUE)
         if (score == Int.MAX_VALUE) null else app to score
     }.sortedWith(compareBy({ it.second / 100 },
         { -(usage[it.first.packageName] ?: 0) },
@@ -13334,16 +13343,26 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     .take(12)
                             }
                         }
+                        // v146 describe-it: shortcuts also
+                        // match a described need ("connect
+                        // my headphones" -> Bluetooth).
+                        val describeIds = remember(q) {
+                            describeSettingsIds(query) }
                         val settingsShortcuts = listOf(
-                            "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
-                            "Bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS,
-                            "Display" to Settings.ACTION_DISPLAY_SETTINGS,
-                            "Battery" to Settings.ACTION_BATTERY_SAVER_SETTINGS,
-                            "Apps" to Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS,
-                            "Notifications" to Settings.ACTION_APP_NOTIFICATION_SETTINGS,
-                            "Wallpaper" to Intent.ACTION_SET_WALLPAPER,
-                            "Accessibility" to Settings.ACTION_ACCESSIBILITY_SETTINGS
-                        ).filter { q.isEmpty() || predictiveTextMatch(it.first, q) }
+                            Triple("Wi-Fi", Settings.ACTION_WIFI_SETTINGS, "wifi"),
+                            Triple("Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS, "bluetooth"),
+                            Triple("Display", Settings.ACTION_DISPLAY_SETTINGS, "display"),
+                            Triple("Battery", Settings.ACTION_BATTERY_SAVER_SETTINGS, "battery"),
+                            Triple("Apps", Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, "settings"),
+                            Triple("Notifications", Settings.ACTION_APP_NOTIFICATION_SETTINGS, "settings"),
+                            Triple("Wallpaper", Intent.ACTION_SET_WALLPAPER, "display"),
+                            Triple("Accessibility", Settings.ACTION_ACCESSIBILITY_SETTINGS, "accessibility"),
+                            Triple("Sound", Settings.ACTION_SOUND_SETTINGS, "music"),
+                            Triple("Security", Settings.ACTION_SECURITY_SETTINGS, "passwords")
+                        ).filter { q.isEmpty() ||
+                            predictiveTextMatch(it.first, q) ||
+                            it.third in describeIds }
+                            .map { it.first to it.second }
                         Column(Modifier.heightIn(max = contentMaxDp)
                             .verticalScrollWithEdgeFade()) {
                             if (q.isEmpty() && categoryFilter == null) {
@@ -13444,6 +13463,81 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     }
                                 }
                             } else {
+                                // v146 describe-it best matches:
+                                // explained, tap learns the
+                                // choice on-device (concept
+                                // only, never the raw query).
+                                val describeMatches = remember(
+                                    apps, q) {
+                                    if (q.length < 3) emptyList()
+                                    else describeSearchApps(
+                                        apps, query,
+                                        DescribeLearning.load(
+                                            context)).take(4) }
+                                if (describeMatches.isNotEmpty()) {
+                                    Text(tr("Best matches"),
+                                        color = theme.onSheet
+                                            .copy(alpha = .75f),
+                                        fontSize = 13.sp,
+                                        fontWeight =
+                                            FontWeight.SemiBold)
+                                    describeMatches.forEach { m ->
+                                        Row(verticalAlignment =
+                                            Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    DescribeLearning
+                                                        .record(context,
+                                                            m.concept.id,
+                                                            m.app.packageName)
+                                                    RecentSearches.save(
+                                                        context, query)
+                                                    onDismiss()
+                                                    launchApp(context,
+                                                        m.app)
+                                                }.padding(
+                                                    horizontal = 10.dp,
+                                                    vertical = 8.dp)) {
+                                            val mIcon =
+                                                displayIconOf(m.app)
+                                            if (mIcon != null) Image(
+                                                mIcon, null,
+                                                Modifier.size(38.dp)
+                                                    .clip(currentIconShape()))
+                                            else Box(Modifier.size(38.dp)
+                                                .clip(currentIconShape())
+                                                .background(theme.onSheet
+                                                    .copy(alpha = .14f)),
+                                                contentAlignment =
+                                                    Alignment.Center) {
+                                                Text(m.app.label.take(1),
+                                                    color = theme.onSheet,
+                                                    fontWeight =
+                                                        FontWeight.Bold) }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(m.app.label,
+                                                    color = theme.onSheet,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                                Text(tr("Matches what you described") +
+                                                    " \u00b7 " +
+                                                    tr(m.app.category),
+                                                    color = theme.onSheet
+                                                        .copy(alpha = .55f),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(tr(categoryFilter ?: "Apps"), color = theme.onSheet.copy(alpha = .75f),
                                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -13458,7 +13552,10 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 if (q.isNotEmpty()) {
                                     val catMatches = presentCategoryNames(apps).filter { c ->
                                             predictiveTextMatch(c, q) ||
-                                            predictiveTextMatch(tr(c), q) }
+                                            predictiveTextMatch(tr(c), q) ||
+                                            c in describeCategoryMatches(
+                                                presentCategoryNames(apps),
+                                                query) }
                                     if (catMatches.isNotEmpty() ||
                                         webSuggestions.isNotEmpty())
                                     FlowRow(Modifier.padding(vertical = 6.dp),
@@ -13743,7 +13840,7 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 decorationBox = { inner ->
                                     Box(contentAlignment =
                                         Alignment.CenterStart) {
-                                        if (query.isEmpty()) Text(tr("Search apps, contacts, files…"),
+                                        if (query.isEmpty()) Text(tr("Search, or describe what you need…"),
                                             color = theme.onSheet.copy(alpha = .55f), fontSize = 16.sp,
                                             lineHeight = 20.sp, maxLines = 1)
                                         inner()

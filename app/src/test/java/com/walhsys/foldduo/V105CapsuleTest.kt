@@ -179,16 +179,30 @@ class V105CapsuleTest {
     }
 
     @Test fun expandedIdleOverAppsStillPancakes() {
+        // v146: lands minimised first, dwells a
+        // full settled period after the morph,
+        // then the deadline pancakes — no chained
+        // squash straight after the morph.
         IslandState.events.value = listOf(
             ev("call", ongoing = true, isCall = true))
         IslandState.selectedKey.value = "call"
         IslandState.mode.value = CapsuleMode.Expanded
         IslandState.launcherForeground.value = false
+        val before = System.currentTimeMillis()
         IslandState.minimise(liveRetract = true)
-        assertTrue(IslandState.overlayPancaked.value)
-        assertEquals(0L, IslandState.overlayShowUntilMs.value)
-        assertTrue(IslandState.launcherLiveShowUntilMs.value
-            <= System.currentTimeMillis())
+        assertFalse(IslandState.overlayPancaked.value)
+        assertTrue(IslandState.overlayShowUntilMs.value >=
+            before + CAPSULE_MORPH_TWEEN_MS +
+                OVERLAY_AFTER_MINIMISE_MS)
+        assertEquals(IslandState.overlayShowUntilMs.value,
+            IslandState.launcherLiveShowUntilMs.value)
+        val deadline = IslandState.overlayShowUntilMs.value
+        assertEquals(1, overlayCapsulePhase(
+            true, false, false, false,
+            deadline - 1, deadline))
+        assertEquals(2, overlayCapsulePhase(
+            true, false, false, false,
+            deadline, deadline))
     }
 
     @Test fun explicitSwipeOnHomeStillPancakes() {

@@ -5,6 +5,69 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.146.0 (152)
+- Capsule overlay timing (Barney videos 22 Dec
+  23:00, overlay vs launcher): launcher retract
+  perfect — expanded morphs once to minimised
+  and stays. Overlay landed minimised then
+  almost immediately pancaked, reading as a
+  double animation. Root cause timing, not the
+  shared stack: automatic live retract set
+  overlayPancaked with the mode flip (v59/v104
+  straight-to-pancake), and plain minimise
+  armed the dwell deadline at the flip so the
+  260ms morph ate into it. Fix:
+  capsuleMinimisedDwellDeadlineMs = flip +
+  morph + full dwell; minimise() gains
+  explicitPancake — only swipe/long-press
+  pancakes immediately, automatic retract and
+  tap-outside land minimised and dwell, then
+  one squash at the deadline. Library summoned
+  dwell likewise measured from landing.
+  Ringing stays full, home proper arms no
+  deadline, shared capsule stack / For now
+  card / rotation / taskbar untouched.
+- Pancake bounce (Barney correction): sliver
+  scaleX growth removed — it grew leftwards
+  while the capsule squashed rightwards, then
+  the window shrink landed it, bouncing back
+  once. Sliver fades in at final edge geometry,
+  same right edge expanded/minimised/pancake,
+  one morph + later one squash, no spring/
+  overshoot anywhere in the path.
+- Describe-it search (Barney: go with it in
+  v146): natural-language intent search in
+  device search + Library ranking — describe
+  the need ("edit my photos", "connect my
+  headphones", "wake me up"), concept table
+  maps everyday words/use-case phrases to app
+  labels/categories/packages, settings
+  shortcuts and category chips, typo tolerant,
+  Best matches explained, For now/web provider
+  surfaces unchanged beside it. Learning stores
+  concept->chosen package counts only, capped,
+  same consent, cleared on Intent reset, never
+  the raw query, no telemetry/permission.
+  Tutorial + Intent settings examples.
+  Cross-reference: browser describe-it parity
+  named as its own next brick, concept table
+  is the shared source to port.
+- For now capsule card layout (Barney
+  screenshot): reason wraps in full (was
+  clipped "Usually after My"), header/close
+  and Why this? on their own rows, icon/text
+  aligned, surface/radius/frosted glass
+  matching the notification bubbles with the
+  Suggested purple border + sparkle header
+  (was borderless), same margin/width
+  as the notification stack. Same
+  launcher/overlay.
+- Preserved: no dock while search, built-in
+  status bar, swipe only pancakes, no split
+  screen, direct install-over, defaults/
+  visuals/Intent unchanged, no new
+  permission/endpoint/telemetry.
+
 ## 0.145.0 (151)
 - Capsule: Barney explicit instruction — "Just
   copy from the launcher's capsule animation

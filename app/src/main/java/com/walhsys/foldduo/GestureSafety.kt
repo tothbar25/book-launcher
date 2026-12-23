@@ -91,30 +91,38 @@ fun capsuleExclusionRects(phase: Int,
                           islandLeft: Boolean,
                           windowWidthDp: Float,
                           windowHeightDp: Float,
-                          anchorTopDp: Float): List<ExclusionRectDp> {
+                          anchorTopDp: Float,
+                          // v151: the capsule window is
+                          // fixed full-display in every
+                          // state, so the minimised rect
+                          // is the pill width at the dock
+                          // edge, never the window width.
+                          // 0 = legacy narrow window
+                          // (rect = whole window).
+                          miniWidthDp: Float = 0f):
+        List<ExclusionRectDp> {
     if (phase == 0 || replying ||
         windowWidthDp <= 0f || windowHeightDp <= 0f)
         return emptyList()
+    fun edgeRect(w: Float, h: Float):
+            ExclusionRectDp {
+        val top = anchorTopDp.coerceIn(0f,
+            (windowHeightDp - h).coerceAtLeast(0f))
+        val width = w.coerceIn(0f, windowWidthDp)
+        return if (islandLeft)
+            ExclusionRectDp(0f, top, width, top + h)
+        else ExclusionRectDp(windowWidthDp - width,
+            top, windowWidthDp, top + h)
+    }
     val rect = when {
-        phase == 2 -> {
-            val top = anchorTopDp.coerceIn(0f,
-                (windowHeightDp - 72f).coerceAtLeast(0f))
-            ExclusionRectDp(0f, top,
-                windowWidthDp, top + 72f) }
-        expanded -> {
-            val stripW = minOf(36f, windowWidthDp)
-            val top = anchorTopDp.coerceIn(0f,
-                (windowHeightDp - 72f).coerceAtLeast(0f))
-            if (islandLeft)
-                ExclusionRectDp(0f, top, stripW, top + 72f)
-            else ExclusionRectDp(windowWidthDp - stripW,
-                top, windowWidthDp, top + 72f)
-        }
-        else -> {
-            val top = anchorTopDp.coerceIn(0f,
-                (windowHeightDp - 60f).coerceAtLeast(0f))
-            ExclusionRectDp(0f, top,
-                windowWidthDp, top + 60f) }
+        // v151: 36dp strip at the dock edge of
+        // the fixed full-display window (was the
+        // whole 36dp pancake window).
+        phase == 2 -> edgeRect(36f, 72f)
+        expanded -> edgeRect(36f, 72f)
+        else -> edgeRect(
+            if (miniWidthDp > 0f) miniWidthDp
+            else windowWidthDp, 60f)
     }
     return exclusionLedger(listOf(rect),
         windowWidthDp, windowHeightDp)

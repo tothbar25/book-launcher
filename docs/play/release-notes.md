@@ -1,23 +1,26 @@
-# Release notes v150 (0.150.0)
+# Release notes v151 (0.151.0)
 
 ## en-GB / en-US
-• Live Capsule edge handle fixed properly:
-the capsule window is now anchored to the
-screen edge by Android itself, so the
-pancake rests visibly on the edge and the
-expanded card is fully on screen on cover,
-inner and slab phones.
-• Carbon-copy home capsule animation,
-For now pill without notifications and the
-Weather loading fix unchanged.
+• Live Capsule retract fixed properly:
+the overlay window now keeps one fixed
+full-screen size in every state, exactly
+like the home screen, so expanded,
+minimised and edge handle rest at the
+launcher's own positions with no flight
+or bounce over other apps.
+• Taps outside the capsule pass straight
+to the app underneath.
 • No new permission.
 
 ## hu-HU
-• Az élő kapszula szélső fogantyúja rendesen
-javítva: a kapszula ablakát most maga az
-Android rögzíti a képernyő széléhez, így a
-palacsinta láthatóan a szélen pihen, és a
-kinyitott kártya teljesen képernyőn van.
-• Az otthoni másolat animáció, a Most
-pirula és az időjárás-javítás változatlan.
+• Az élő kapszula visszahúzódása rendesen
+javítva: az átfedő ablak most minden
+állapotban egyetlen rögzített teljes
+képernyős méretet tart, pontosan mint a
+kezdőképernyő, így a kinyitott, a
+kicsinyített és a szélső fogantyú a
+kezdőképernyő saját pozícióiban pihen,
+repülés és pattanás nélkül.
+• A kapszulán kívüli koppintások egyenesen
+az alatta lévő alkalmazáshoz mennek.
 • Nincs új engedély.

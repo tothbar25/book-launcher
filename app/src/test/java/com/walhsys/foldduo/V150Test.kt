@@ -70,7 +70,8 @@ class V150Test {
 
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 156)
-        val top = changelogEntries.first()
+        val top = changelogEntries.first {
+            it.code == 156 }
         assertEquals("0.150.0", top.version)
         assertEquals(156, top.code)
         assertTrue(top.bodyEn.contains("edge"))

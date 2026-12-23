@@ -5,6 +5,32 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.151.0 (157)
+- Capsule fixed-size window (Barney 23 Dec
+  13:02 + two videos: launcher perfect,
+  overlay Amazon glitched again). Frame-dense:
+  expanded card same frame both videos
+  (left ~255px, right ~1035px/1080); home
+  pill rests inset; overlay pill lands
+  flush/cut only after window shrinks to
+  mini width, pancake vanish/reappear on
+  36dp shrink — gravity inset is width-
+  dependent. Fix combines proven parts:
+  v150 gravity TOP|dockside x=0 + window
+  size FIXED at expanded full-display
+  geometry in ALL states, latched per
+  surface (re-latch only on configuration
+  change); CapsuleRoot fills it like home.
+  Touch: supported OnComputeInternalInsets
+  TOUCHABLE_INSETS_REGION = capsule area
+  per state (full expanded catcher, pill
+  mini, 36dp strip pancake, empty hidden,
+  Undo union); setPhase forces insets
+  recompute on rect change with identical
+  geometry. Exclusion rects edge-anchored
+  in fixed window. V151Test latch/region/
+  exclusion/version. Play pack updated.
+
 ## 0.150.0 (156)
 - Capsule placement rework (Barney video
   23 Dec 12:27: home capsule correct; over

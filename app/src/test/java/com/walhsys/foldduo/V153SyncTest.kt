@@ -18,7 +18,7 @@ class V153SyncTest {
         assertNull(verifyEcosystemApp(
             "com.example.impostor",
             "2136e57dae239644028ab98ead402345c800ce53699884b8b06d3a218a6deb70"))
-        assertEquals(1,
+        assertEquals(2,
             ecosystemSiblings(LAUNCHER_PACKAGE).size)
     }
 

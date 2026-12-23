@@ -5,6 +5,33 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.155.0 (161)
+- Sync page as detailed as browser (Barney
+  23 Dec 17:33 screenshot): status + last sync +
+  Sync now, Boo(k) apps on this device incl.
+  Intent Locker (cert-pinned registry, presence
+  only), Your devices, Add a device QR/code +
+  check-words + paste-to-trust (shared protocol
+  pairingCode, QrCode encoder ported), What
+  syncs toggles (browsing in / launcher out,
+  gated in publish/consume).
+- Verification fix: warning "could not be
+  verified" for genuine browser. Causes: racing
+  joins overwrote single pending challenge;
+  only first presented cert checked. Fix:
+  join lock + retry, per-package pending map,
+  all signers + rotation history vs pin,
+  impostors still rejected, calm connecting
+  status, stale warning suppressed.
+- Settings review: export/import moved Your
+  data -> Sync, pointer left, keywords moved,
+  no duplicates. Support wording: Support
+  Boo(k), voluntary tip buttons (£1 tip etc),
+  no features locked ever, zero user-facing
+  coffee wording (Play products/merchant still
+  Console blocker). HU strings. V155Test.
+  Play pack updated.
+
 ## 0.154.0 (160)
 - Dead Settings menus (Barney videos 23 Dec
   16:16): Pop-ups + Intent Engine first rows

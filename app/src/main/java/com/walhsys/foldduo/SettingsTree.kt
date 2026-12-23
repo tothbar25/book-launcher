@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
  *   Learning & interests / Your data
  * About & access
  *   Default home app / Permissions & access /
- *   Buy the dev a coffee / Setup wizard / Version
+ *   Support Boo(k) / Setup wizard / Version
  *
  * Deep links use "top/leaf" paths (e.g. "home/clock");
  * legacy single-section ids still resolve.
@@ -156,7 +156,7 @@ val settingsTree: List<SettingsTop> = listOf(
                 "intent engine suggestions reasons habits context pause reset forget analytics"),
             SettingsLeaf("sync", "refresh", "Sync",
                 "Your devices and Boo(k) apps",
-                "sync devices browser pairing qr import intent engine sync your devices add device"),
+                "sync devices browser locker vault pairing qr import export transfer intent engine sync your devices add device what syncs data types sync now last sync"),
             SettingsLeaf("learning", "sparkle", "Learning & interests",
                 "What Boo(k) learns from",
                 "learning interests personalisation usage notifications search installed calendar location"),
@@ -165,7 +165,7 @@ val settingsTree: List<SettingsTop> = listOf(
                 "lock apps pin fingerprint biometric protect"),
             SettingsLeaf("data", "about", "Your data",
                 "Privacy summary",
-                "privacy data account ads analytics permissions network export import backup restore drive onedrive sync transfer settings file"))),
+                "privacy data account ads analytics permissions network backup restore drive onedrive settings file"))),
     SettingsTop("about", "about", "About & access",
         "Default home, permissions, wizard",
         "about default home permissions access setup wizard version",
@@ -185,8 +185,8 @@ val settingsTree: List<SettingsTop> = listOf(
             SettingsLeaf("changelog", "sparkle", "Changelog",
                 "What's new in each version",
                 "changelog whats new version update history"),
-            SettingsLeaf("support", "star", "Buy the dev a coffee",
-                "Support Boo(k) via Google Play",
+            SettingsLeaf("support", "star", "Support Boo(k)",
+                "Voluntary tip via Google Play",
                 "coffee support donate tip buy dev google play payment"),
             SettingsLeaf("version", "about", "Version",
                 "About Boo(k) Launcher",

@@ -29,10 +29,16 @@ data class EcosystemApp(
     val packageName: String,
     val displayName: String,
     /** Signing certificate SHA-256, lower-case hex. */
-    val certSha256: String
+    val certSha256: String,
+    /** True when the app hosts the SYNC_SERVICE bound
+     *  service for identity exchange. Intent Locker
+     *  is recognised by certificate + provider ping
+     *  only; it never receives sync packages. */
+    val syncService: Boolean = true
 )
 
 const val BROWSER_PACKAGE = "com.walhsys.bookbrowser"
+const val LOCKER_PACKAGE = "com.walhsys.intentlocker"
 
 /** Every Boo(k) ecosystem app recognised automatically
  *  on the same device. Certificates verified against
@@ -47,7 +53,13 @@ val ECOSYSTEM_APPS: List<EcosystemApp> = listOf(
     EcosystemApp(
         BROWSER_PACKAGE, "Boo(k) Browser",
         "2136e57dae239644028ab98ead402345c800ce536998" +
-            "84b8b06d3a218a6deb70")
+            "84b8b06d3a218a6deb70"),
+    // Intent Locker (vault), cert verified against
+    // shipped intent-locker-v010.apk 23 Dec 2026.
+    EcosystemApp(
+        LOCKER_PACKAGE, "Boo(k) Intent Locker",
+        "983702908e7ac0d248ee0d1e199b938b4022a6644e81b" +
+            "903a14a8f934946bccc", syncService = false)
 )
 
 fun normaliseCertSha256(raw: String): String =
@@ -57,12 +69,31 @@ fun normaliseCertSha256(raw: String): String =
  *  installed signing certificate matches the pin
  *  exactly. Anything else is an impostor: null. */
 fun verifyEcosystemApp(packageName: String,
-                       certSha256: String): EcosystemApp? {
+                       certSha256: String): EcosystemApp? =
+    verifyEcosystemAppAny(packageName, listOf(certSha256))
+
+/** v155: genuine installs may present several
+ *  certificates (multiple signers, signing-key
+ *  rotation history, Play re-signing lineage).
+ *  The pin matches if ANY presented certificate
+ *  matches exactly; an impostor matches none. */
+fun verifyEcosystemAppAny(packageName: String,
+                          certsSha256: List<String>):
+        EcosystemApp? {
     val app = ECOSYSTEM_APPS.firstOrNull {
         it.packageName == packageName } ?: return null
-    return if (normaliseCertSha256(certSha256) ==
-        app.certSha256) app else null
+    return if (certsSha256.any {
+            normaliseCertSha256(it) == app.certSha256 })
+        app else null
 }
+
+/** Calm status for a verified sibling whose identity
+ *  exchange has not completed yet. Never a warning:
+ *  the certificate already proved it is genuine. */
+fun syncConnectingLabel(displayName: String): String =
+    "$displayName is recognised on this device; " +
+        "Intent Engine sync will connect by itself " +
+        "when it is ready."
 
 /** Sibling apps (everyone except ourselves). */
 fun ecosystemSiblings(ownPackage: String): List<EcosystemApp> =

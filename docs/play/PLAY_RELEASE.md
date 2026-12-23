@@ -1,19 +1,19 @@
-# Boo(k) Launcher — Google Play release pack (v154)
+# Boo(k) Launcher — Google Play release pack (v155)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
 the bottom with exact steps. Updated 22 Dec 2026 for
-`com.walhsys.foldduo` 0.154.0 (versionCode 160).
+`com.walhsys.foldduo` 0.155.0 (versionCode 161).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v154.aab`
+- [x] Signed AAB: `out/book-launcher-v155.aab`
   (bundlePlayRelease, dedicated Play upload key —
   see signing note below). Play rejected the earlier
   debug-signed bundle; this one is not debug-signed.
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v154.apk`,
-  direct update over v153 (same package/pinned cert,
-  versionCode 160).
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v155.apk`,
+  direct update over v154 (same package/pinned cert,
+  versionCode 161).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: no native
   libraries at all (pure Kotlin/Compose), so 64-bit requirement
   is met by construction.
@@ -76,7 +76,7 @@ accept knowingly: the Play build's signing certificate
 differs from the sideloaded build's, so a Play install
 cannot update a sideloaded install (or vice versa) without
 uninstalling first. Export settings first (Settings →
-Privacy & learning → Your data, since v130) and import
+Privacy & learning → Sync → Export / import, since v155) and import
 after switching. That is normal for Play App Signing; the
 alternative (opting out / using an own key as the app
 signing key) is only possible for apps created before

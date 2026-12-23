@@ -1,5 +1,7 @@
 package com.walhsys.foldduo
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -11,11 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -226,12 +233,15 @@ fun IntentEngineSettings(prefs: Prefs) {
         })
 }
 
-/** v154 (Barney: "launcher does not have sync
- *  settings"): obvious Sync leaf under Privacy &
- *  learning. Same-device auto-recognition (no
- *  pairing), pause/off, Your devices; adding
- *  another device is parked honestly until the
- *  cross-device brick lands — no fake QR/import. */
+/** v154/v155 (Barney: "launcher does not have sync
+ *  settings", then "not as detailed as in the
+ *  browser"): Sync leaf mirroring the browser's
+ *  Sync page — status, Boo(k) apps on this device,
+ *  Your devices, Add a device (QR/code + paste to
+ *  trust), what syncs, export/import moved here
+ *  from Your data. Same-device auto-recognition,
+ *  no pairing; cross-device LAN/relay/host still
+ *  parked honestly (browser carries them). */
 @Composable
 fun SyncSettings(prefs: Prefs) {
     val context = LocalContext.current
@@ -239,26 +249,76 @@ fun SyncSettings(prefs: Prefs) {
     val store = remember { BookSyncStore(context) }
     var syncOn by remember { mutableStateOf(store.syncEnabled) }
     var autoOn by remember { mutableStateOf(store.autoEnabled) }
+    var shareOn by remember {
+        mutableStateOf(store.shareLauncherSuggestions) }
+    var receiveOn by remember {
+        mutableStateOf(store.receiveBrowsingSuggestions) }
     var status by remember { mutableStateOf(store.lastStatus) }
-    val browserInstalled = remember {
-        try {
-            context.packageManager
-                .getPackageInfo(BROWSER_PACKAGE, 0); true
-        } catch (e: Exception) { false } }
+    var busy by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    var showCode by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf("") }
+    var pairNote by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val identity = remember(tick) {
+        try { ensureSyncIdentity(store) }
+        catch (e: Exception) { null } }
+    val siblings = remember(tick) {
+        discoverVerifiedSiblings(context) }
+    val joined = remember(tick) {
+        autoAppPeers(store).map { it.appPackage } }
+    val paired = remember(tick) {
+        parsePairedDevices(store.pairedDevices)
+            .filter { it.source != "auto-app" } }
+    fun installed(pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0); true
+    } catch (e: Exception) { false }
     LaunchedEffect(syncOn, autoOn) {
         status = withContext(Dispatchers.IO) {
             if (syncOn && autoOn)
                 joinSameDeviceApps(context, store)
             else intentSyncStatusLabel(syncOn, autoOn,
-                emptyList()) } }
+                emptyList()) }
+        tick++
+    }
+    @Composable
+    fun head(text: String) {
+        Spacer(Modifier.height(16.dp))
+        Text(tr(text), color = theme.onSheet, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold)
+    }
+    @Composable
+    fun body(text: String) {
+        Text(tr(text),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 4.dp))
+    }
     Text(tr("Intent Engine sync is on automatically between Boo(k) apps on this device — they recognise each other, no pairing and no account. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    if (status.isNotBlank())
-        Text(tr(status),
-            color = theme.onSheet.copy(alpha = .65f),
-            fontSize = 12.sp, lineHeight = 17.sp,
-            modifier = Modifier.padding(top = 8.dp))
+    head("Sync status")
+    if (status.isNotBlank() &&
+            !status.contains("could not be verified"))
+        body(status)
+    body("Next sync: automatic — Boo(k) apps on this device sync as soon as new data is available, no waiting window.")
+    if (store.lastAt > 0) body("Last sync: " +
+        java.text.SimpleDateFormat("d MMM, HH:mm",
+            java.util.Locale.getDefault())
+            .format(java.util.Date(store.lastAt)) + ".")
+    Spacer(Modifier.height(8.dp))
+    Button(onClick = {
+        busy = true
+        Thread {
+            val s = try { joinSameDeviceApps(context, store) }
+                catch (e: Exception) { status }
+            android.os.Handler(
+                android.os.Looper.getMainLooper()).post {
+                status = s; busy = false; tick++ }
+        }.start()
+    }, enabled = !busy && syncOn && autoOn,
+        shape = RoundedCornerShape(50)) {
+        Text(tr("Sync now")) }
     Spacer(Modifier.height(8.dp))
     SettingSwitch("Sync",
         "Pause or turn off all Intent Engine sync.",
@@ -269,26 +329,143 @@ fun SyncSettings(prefs: Prefs) {
         "Boo(k) Browser and Launcher recognise each other automatically — no pairing. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone.",
         autoOn) {
         autoOn = it; store.autoEnabled = it }
-    Spacer(Modifier.height(14.dp))
-    Text(tr("Your devices"), color = theme.onSheet,
-        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    Text(tr("This device") + " \u00b7 " +
-            tr("Boo(k) Launcher"),
-        color = theme.onSheet, fontSize = 14.sp,
-        modifier = Modifier.padding(top = 8.dp))
-    Text(tr(if (browserInstalled)
-            "Boo(k) Browser \u00b7 recognised automatically on this device"
-        else "Boo(k) Browser is not installed on this device"),
-        color = theme.onSheet.copy(alpha = .68f),
-        fontSize = 13.sp, lineHeight = 18.sp,
-        modifier = Modifier.padding(top = 4.dp))
-    Spacer(Modifier.height(14.dp))
-    Text(tr("Add another device"), color = theme.onSheet,
-        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    Text(tr("Coming in a later update: add a phone or tablet with a QR code so your devices sync with each other. It is not available yet, so there is nothing to set up here today."),
-        color = theme.onSheet.copy(alpha = .68f),
-        fontSize = 13.sp, lineHeight = 18.sp,
-        modifier = Modifier.padding(top = 6.dp))
+    head("Boo(k) apps on this device")
+    body("Boo(k) Launcher · this app")
+    for (app in ecosystemSiblings(LAUNCHER_PACKAGE)) {
+        val recognised = siblings.any {
+            it.packageName == app.packageName }
+        body(app.displayName + " · " + when {
+            app.packageName in joined ->
+                tr("syncing automatically")
+            recognised && app.syncService ->
+                tr("recognised automatically, connecting")
+            recognised ->
+                tr("recognised automatically")
+            installed(app.packageName) ->
+                tr("installed, not verified as a Boo(k) app")
+            else -> tr("not installed on this device")
+        })
+    }
+    head("Your devices")
+    body("This device · " +
+        (store.deviceName.ifBlank { "Boo(k) Launcher" }))
+    if (paired.isEmpty())
+        body("No other devices yet. Add one below with its QR code or pairing code.")
+    for (d in paired) body(d.identity.deviceName +
+        if (d.lastImportAt > 0) " · " + tr("last sync") +
+            " " + java.text.SimpleDateFormat("d MMM, HH:mm",
+                java.util.Locale.getDefault())
+                .format(java.util.Date(d.lastImportAt))
+        else "")
+    head("Add a device")
+    body("On the other device open Settings, Sync, and show its pairing QR or code. Paste it here and check the check-words match both screens before trusting it. Pairing is mutual — do the same back the other way. Cross-device automatic sync over Wi-Fi is coming in a later update; pairing now means your devices are ready for it.")
+    if (identity != null) {
+        body("Check-words for this device:")
+        Text(identity.fingerprintWords, color = theme.onSheet,
+            fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { showCode = !showCode },
+            shape = RoundedCornerShape(50)) {
+            Text(tr(if (showCode) "Hide pairing QR & code"
+                else "Show pairing QR & code"),
+                color = theme.onSheet) }
+        if (showCode) {
+            val code = remember(identity) {
+                pairingCode(identity) }
+            val matrix = remember(code) {
+                QrCode.encode(code) }
+            if (matrix != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(Color.White).padding(14.dp)) {
+                    Canvas(Modifier.size(210.dp)) {
+                        val n = matrix.size
+                        val cell = size.minDimension / (n + 8)
+                        for (y in 0 until n)
+                            for (x in 0 until n)
+                                if (matrix[y][x]) drawRect(
+                                    Color(0xFF16182B),
+                                    topLeft = androidx.compose.ui
+                                        .geometry.Offset(
+                                            (x + 4) * cell,
+                                            (y + 4) * cell),
+                                    size = androidx.compose.ui
+                                        .geometry.Size(
+                                            cell + 0.5f,
+                                            cell + 0.5f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(code, color = theme.onSheet.copy(alpha = .65f),
+                fontSize = 11.sp, lineHeight = 15.sp)
+            Spacer(Modifier.height(6.dp))
+            Row {
+                OutlinedButton(onClick = {
+                    clipboard.setText(
+                        androidx.compose.ui.text
+                            .AnnotatedString(code))
+                    pairNote = tr("Pairing code copied")
+                }, shape = RoundedCornerShape(50)) {
+                    Text(tr("Copy code"), color = theme.onSheet) }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = {
+                    val i = android.content.Intent(
+                        android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent
+                            .EXTRA_TEXT, code)
+                    context.startActivity(
+                        android.content.Intent.createChooser(
+                            i, tr("Share code")))
+                }, shape = RoundedCornerShape(50)) {
+                    Text(tr("Share code"), color = theme.onSheet) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(pasted, { pasted = it },
+            Modifier.fillMaxWidth(), singleLine = false,
+            label = { Text(tr("Paste pairing code")) })
+        Spacer(Modifier.height(6.dp))
+        Button(onClick = {
+            val peer = parsePairingCode(pasted)
+            pairNote = if (peer == null)
+                tr("That code could not be read. Check it and try again.")
+            else {
+                val all = parsePairedDevices(
+                    store.pairedDevices)
+                all.removeAll {
+                    it.identity.fingerprint ==
+                        peer.fingerprint }
+                all.add(PairedDevice(peer,
+                    System.currentTimeMillis()))
+                store.pairedDevices =
+                    serialisePairedDevices(all)
+                pasted = ""; tick++
+                tr("Device trusted. Do the same on the other device so pairing is mutual.")
+            }
+        }, enabled = pasted.isNotBlank(),
+            shape = RoundedCornerShape(50)) {
+            Text(tr("Trust this device")) }
+        pairNote?.let { body(it) }
+    }
+    head("What syncs")
+    SettingSwitch("Browsing suggestions in For now",
+        "Continue browsing suggestions from Boo(k) Browser. Only the site, title and reason travel — never private tabs, raw searches or full web addresses.",
+        receiveOn) {
+        receiveOn = it
+        store.receiveBrowsingSuggestions = it
+        if (!it) BrowsingForNowState.pick = null }
+    SettingSwitch("App suggestions to Boo(k) Browser",
+        "Your top app suggestions, with their reasons. Locked, hidden and sensitive apps never travel.",
+        shareOn) {
+        shareOn = it; store.shareLauncherSuggestions = it
+        if (it) store.lastPublishHash = "" }
+    body("Nothing else syncs from the launcher today. Search text, notification text, calendar titles, precise location and your learned habits never travel.")
+    head("Export / import")
+    body("Moved here from Your data: save or restore your launcher settings, layout and categories as a file.")
+    BackupSettings()
 }
 
 @Composable

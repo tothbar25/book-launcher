@@ -1,33 +1,34 @@
-# Release notes v154 (0.154.0)
+# Release notes v155 (0.155.0)
 
 ## en-GB / en-US
-• Settings menus respond again: the
-overlay capsule and taskbar handle
-now hide while Boo(k) Settings is
-open, so they cannot eat taps on
-the top menu row.
-• Every settings row audited; menu
-pages switch cleanly with no
-overlapping text.
-• Sync has its own page in Privacy
-& learning: Your devices, Browser
-recognised automatically, pause/off.
-Adding another device comes later.
+• Sync page in full, like the
+browser: status, last sync, Sync
+now, Boo(k) apps on this device,
+Your devices, Add a device with
+pairing QR/code, What syncs.
+• Export/import of settings moved
+into Sync, pointer left in Your
+data.
+• Genuine Boo(k) apps verify
+reliably; no false verification
+warning. Impostors still rejected.
 • No new permission.
 
 ## hu-HU
-• A Beállítások menük újra
-reagálnak: az átfedő kapszula és a
-tálcafogantyú elrejtőzik, amíg a
-Boo(k) Beállítások nyitva van, így
-nem lophatják el a felső menüsor
-koppintásait.
-• Minden beállítássor átvizsgálva;
-a menüoldalak tisztán váltanak,
-átfedő szöveg nélkül.
-• A Szinkron saját oldalt kapott az
-Adatvédelem és tanulás alatt: Az
-eszközeid, Browser automatikusan
-felismerve, szüneteltetés/kikapcsolás.
-Másik eszköz hozzáadása később érkezik.
+• Szinkronoldal teljes
+részletességgel, mint a
+böngészőben: állapot, utolsó
+szinkron, Szinkronizálás most,
+Boo(k) alkalmazások ezen az
+eszközön, Az eszközeid, Eszköz
+hozzáadása párosító QR-kóddal,
+Mi szinkronizál.
+• A beállítások exportálása/
+importálása a Szinkronba költözött,
+mutató maradt az Adataid részben.
+• A valódi Boo(k) alkalmazások
+megbízhatóan hitelesítődnek; nincs
+hamis hitelesítési figyelmeztetés.
+A hamisítványokat továbbra is
+elutasítjuk.
 • Nincs új engedély.

@@ -254,9 +254,13 @@ fun CoffeeSupport() {
     val combination = customPounds?.let { coffeeCombination(it) }
         ?: emptyList()
     Column {
-        Text(tr("Buy the dev a coffee"),
+        Text(tr("Support Boo(k)"),
             color = theme.onSheet, fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold)
+        Text(tr("A voluntary tip to support development. Every feature stays free for everyone — nothing is ever locked behind a tip."),
+            color = theme.onSheet.copy(alpha = .72f),
+            fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()) {
@@ -267,7 +271,7 @@ fun CoffeeSupport() {
                         billing.products.containsKey(id),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.weight(1f).height(54.dp)) {
-                    Text(billing.priceLabel(id, pounds),
+                    Text("£$pounds " + tr("tip"),
                         color = theme.onSheet, fontSize = 17.sp,
                         fontWeight = FontWeight.Bold)
                 }
@@ -294,7 +298,7 @@ fun CoffeeSupport() {
                 shape = RoundedCornerShape(50)) {
                 Text(if (customPounds != null &&
                     combination.isNotEmpty())
-                    tr("Pay") + " £$customPounds" else tr("Pay"))
+                    tr("Tip") + " £$customPounds" else tr("Tip"))
             }
         }
         if (combination.size > 1) Text(
@@ -309,7 +313,7 @@ fun CoffeeSupport() {
             color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
             modifier = Modifier.padding(top = 8.dp))
         if (billing.thankYou) Text(
-            tr("Thank you — coffee received."),
+            tr("Thank you — tip received."),
             color = theme.link, fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 12.dp))

@@ -32,9 +32,8 @@ class V154Test {
             nowMs = 0L, showUntilMs = Long.MAX_VALUE))
     }
     @Test fun versionBumped() {
-        assertEquals(160, CURRENT_VERSION_CODE)
-        assertEquals("0.154.0",
-            changelogEntries.first().version)
-        assertEquals(160, changelogEntries.first().code)
+        assertTrue(CURRENT_VERSION_CODE >= 160)
+        assertTrue(changelogEntries.any {
+            it.version == "0.154.0" && it.code == 160 })
     }
 }

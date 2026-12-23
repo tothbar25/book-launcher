@@ -184,6 +184,14 @@ class BookSyncStore(context: Context) {
         get() = sp.getLong("syncLogSeq", 0L)
         set(v) = sp.edit().putLong("syncLogSeq", v)
             .apply()
+    var shareLauncherSuggestions: Boolean
+        get() = sp.getBoolean("syncShareLauncher", true)
+        set(v) = sp.edit()
+            .putBoolean("syncShareLauncher", v).apply()
+    var receiveBrowsingSuggestions: Boolean
+        get() = sp.getBoolean("syncReceiveBrowsing", true)
+        set(v) = sp.edit()
+            .putBoolean("syncReceiveBrowsing", v).apply()
     var logHead: String
         get() = sp.getString("syncLogHead", "genesis")
             ?: "genesis"
@@ -260,16 +268,30 @@ fun keystoreAgree(ephemeralPublicKeyX509: ByteArray):
 
 fun installedCertSha256(ctx: Context,
                         packageName: String): String? =
-    try {
-        val info = ctx.packageManager.getPackageInfo(
-            packageName,
-            PackageManager.PackageInfoFlags.of(
-                PackageManager
-                    .GET_SIGNING_CERTIFICATES.toLong()))
-        val signer = info.signingInfo
-            ?.apkContentsSigners?.firstOrNull()
-        signer?.let { syncSha256Hex(it.toByteArray()) }
-    } catch (e: Exception) { null }
+    installedCertsSha256(ctx, packageName).firstOrNull()
+
+/** v155: every certificate an install presents —
+ *  current signers plus rotation history. Checking
+ *  only the first signer rejected genuine installs
+ *  whose first presented cert was not the pinned
+ *  one (Barney screenshot 23 Dec 17:33). */
+fun installedCertsSha256(ctx: Context,
+                         packageName: String):
+        List<String> = try {
+    val info = ctx.packageManager.getPackageInfo(
+        packageName,
+        PackageManager.PackageInfoFlags.of(
+            PackageManager
+                .GET_SIGNING_CERTIFICATES.toLong()))
+    val si = info.signingInfo
+    val all = mutableListOf<String>()
+    si?.apkContentsSigners?.forEach {
+        all.add(syncSha256Hex(it.toByteArray())) }
+    if (si?.hasMultipleSigners() == false)
+        si.signingCertificateHistory?.forEach {
+            all.add(syncSha256Hex(it.toByteArray())) }
+    all.distinct()
+} catch (e: Exception) { emptyList() }
 
 fun logSyncAppReject(store: BookSyncStore, what: String) {
     val line = "${System.currentTimeMillis()}" +
@@ -284,11 +306,12 @@ fun discoverVerifiedSiblings(ctx: Context,
         List<EcosystemApp> =
     ecosystemSiblings(LAUNCHER_PACKAGE)
         .mapNotNull { app ->
-            val cert = installedCertSha256(ctx,
+            val certs = installedCertsSha256(ctx,
                 app.packageName)
-                ?: return@mapNotNull null
-            val verified = verifyEcosystemApp(
-                app.packageName, cert)
+            if (certs.isEmpty())
+                return@mapNotNull null
+            val verified = verifyEcosystemAppAny(
+                app.packageName, certs)
             if (verified == null && store != null) {
                 val note = "${app.packageName} " +
                     "(certificate does not match the " +
@@ -328,7 +351,7 @@ private fun freshNonce(): String =
     syncB64(ByteArray(24).also {
         SecureRandom().nextBytes(it) })
 
-fun autoJoinSibling(ctx: Context, store: BookSyncStore,
+private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
                     app: EcosystemApp): String {
     val own = ensureSyncIdentity(store)
     val latch = CountDownLatch(1)
@@ -408,15 +431,41 @@ fun autoJoinSibling(ctx: Context, store: BookSyncStore,
 private fun rejected(store: BookSyncStore,
                      app: EcosystemApp,
                      why: String): String {
+    // Advanced log only. The app already passed the
+    // pinned-certificate check, so it is genuine;
+    // a transient challenge failure must never read
+    // as a scary verification warning (v155).
     logSyncAppReject(store,
         "${app.packageName} ($why)")
-    return "Intent Engine sync is on. A same-device " +
-        "app could not be verified and was ignored."
+    return syncConnectingLabel(app.displayName)
+}
+
+/** v155: one retry for a verified sibling. Two
+ *  joins racing (app start kick + opening Sync
+ *  settings) used to overwrite the single pending
+ *  challenge on the other side, so the first
+ *  proof failed and Barney saw "could not be
+ *  verified" for the genuine browser. */
+fun autoJoinSibling(ctx: Context, store: BookSyncStore,
+                    app: EcosystemApp): String {
+    val first = autoJoinSiblingOnce(ctx, store, app)
+    if (autoAppPeers(store).any {
+            it.appPackage == app.packageName })
+        return first
+    Thread.sleep(400)
+    return autoJoinSiblingOnce(ctx, store, app)
 }
 
 /** Discover + auto-join verified siblings, then
  *  publish. No prompt, no UI. Background thread. */
+private val syncJoinLock = Any()
+
 fun joinSameDeviceApps(ctx: Context,
+                       store: BookSyncStore): String =
+    synchronized(syncJoinLock) {
+        joinSameDeviceAppsLocked(ctx, store) }
+
+private fun joinSameDeviceAppsLocked(ctx: Context,
                        store: BookSyncStore): String {
     if (!store.syncEnabled || !store.autoEnabled)
         return intentSyncStatusLabel(store.syncEnabled,
@@ -426,8 +475,15 @@ fun joinSameDeviceApps(ctx: Context,
     var status = intentSyncStatusLabel(true, true,
         siblings.map { it.displayName })
     for (app in siblings)
-        if (app.packageName !in joined)
+        if (app.syncService &&
+                app.packageName !in joined)
             status = autoJoinSibling(ctx, store, app)
+    // A stale warning from an older build must not
+    // outlive a verified/joined sibling.
+    if (siblings.isNotEmpty() &&
+            status.contains("could not be verified"))
+        status = intentSyncStatusLabel(true, true,
+            siblings.map { it.displayName })
     store.lastStatus = status
     store.lastAt = System.currentTimeMillis()
     publishSyncToBrowser(ctx, store)
@@ -438,9 +494,15 @@ fun joinSameDeviceApps(ctx: Context,
  *  Calling UID authenticated by Android; only a
  *  pinned-certificate ecosystem package answers. */
 class SyncAppService : Service() {
-    private var pendingNonce: String = ""
-    private var pendingIdentity: SyncIdentity? = null
-    private var pendingApp: EcosystemApp? = null
+    // v155: pending challenge per calling package,
+    // not one slot — concurrent HELLOs from the
+    // same genuine app no longer clobber each other.
+    private data class Pending(val nonce: String,
+        val identity: SyncIdentity,
+        val app: EcosystemApp)
+    private val pending =
+        java.util.concurrent.ConcurrentHashMap<
+            String, Pending>()
 
     private fun verifiedCaller(claimed: String):
             EcosystemApp? {
@@ -448,9 +510,9 @@ class SyncAppService : Service() {
             .getPackagesForUid(Binder.getCallingUid())
             ?: return null
         if (claimed !in pkgs) return null
-        val cert = installedCertSha256(this, claimed)
-            ?: return null
-        return verifyEcosystemApp(claimed, cert)
+        val certs = installedCertsSha256(this, claimed)
+        if (certs.isEmpty()) return null
+        return verifyEcosystemAppAny(claimed, certs)
     }
 
     private val binder = object : Binder() {
@@ -478,36 +540,30 @@ class SyncAppService : Service() {
                         reply?.writeInt(0); return true
                     }
                     val own = ensureSyncIdentity(store)
-                    pendingNonce = freshNonce()
-                    pendingIdentity = identity
-                    pendingApp = app
+                    val nonceB = freshNonce()
+                    pending[claimed] =
+                        Pending(nonceB, identity, app)
                     reply?.writeInt(1)
                     reply?.writeString(pairingCode(own))
                     reply?.writeString(syncB64(keystoreSign(
                         autoJoinChallengeBytes(nonceA,
                             claimed, LAUNCHER_PACKAGE))))
-                    reply?.writeString(pendingNonce)
+                    reply?.writeString(nonceB)
                     true
                 }
                 TX_PROVE -> {
                     val claimed = data.readString() ?: ""
                     val proof = data.readString() ?: ""
-                    val app = pendingApp
-                    val identity = pendingIdentity
-                    val ok = app != null &&
-                        identity != null &&
-                        claimed == app.packageName &&
+                    val pend = pending.remove(claimed)
+                    val ok = pend != null &&
                         verifiedCaller(claimed) != null &&
-                        verifyAutoJoinProof(identity,
-                            pendingNonce, LAUNCHER_PACKAGE,
+                        verifyAutoJoinProof(pend.identity,
+                            pend.nonce, LAUNCHER_PACKAGE,
                             claimed, proof)
                     if (ok) recordAutoAppPeer(
-                        store, app!!, identity!!)
+                        store, pend!!.app, pend.identity)
                     else logSyncAppReject(store,
                         "$claimed (identity proof failed)")
-                    pendingNonce = ""
-                    pendingIdentity = null
-                    pendingApp = null
                     reply?.writeInt(if (ok) 1 else 0)
                     true
                 }
@@ -557,7 +613,8 @@ fun launcherSuggestionRecords(ctx: Context):
 
 fun publishSyncToBrowser(ctx: Context,
                          store: BookSyncStore): String? {
-    if (!store.syncEnabled || !store.autoEnabled)
+    if (!store.syncEnabled || !store.autoEnabled ||
+            !store.shareLauncherSuggestions)
         return null
     val peers = autoAppPeers(store)
     if (peers.isEmpty()) return null
@@ -606,7 +663,8 @@ fun publishSyncToBrowser(ctx: Context,
 fun consumeSyncFromApp(ctx: Context,
                        store: BookSyncStore,
                        pkg: String): String {
-    if (!store.syncEnabled || !store.autoEnabled)
+    if (!store.syncEnabled || !store.autoEnabled ||
+            !store.receiveBrowsingSuggestions)
         return "Intent Engine sync is paused."
     val own = ensureSyncIdentity(store)
     return when (val opened = decryptSyncPackage(pkg,

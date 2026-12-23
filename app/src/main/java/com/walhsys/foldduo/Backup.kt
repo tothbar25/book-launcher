@@ -341,7 +341,8 @@ val BACKUP_DEVICE_KEYS = setOf(
     "syncSuppressedHosts", "syncNotNowHosts",
     "syncAppLastPublishHash", "syncAppLastStatus",
     "syncAppLastAt", "syncAppRejectLog",
-    "syncLogSeq", "syncLogHead")
+    "syncLogSeq", "syncLogHead",
+    "syncShareLauncher", "syncReceiveBrowsing")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

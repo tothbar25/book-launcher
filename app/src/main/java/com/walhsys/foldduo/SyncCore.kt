@@ -71,7 +71,10 @@ enum class SyncCategory(val id: String, val label: String,
     BROWSER_SUGGESTIONS("browser.suggestions",
         "Share For now with launcher", false),
     LAUNCHER_SUGGESTIONS("launcher.suggestions",
-        "Launcher suggestions in Discover", true)
+        "Launcher suggestions in Discover", true),
+    // v156 wipe epoch (sync-protocol §15): always
+    // travels, never scoped out by toggles/pause.
+    WIPE("shared.wipe", "Wipe my data", true)
 }
 
 val SYNC_NAMESPACE_RE = Regex(
@@ -154,6 +157,9 @@ fun filterSyncRecords(records: List<SyncRecord>): List<SyncRecord> =
                         "visits")
                 SyncCategory.LAUNCHER_SUGGESTIONS ->
                     k in setOf("label", "package", "reason")
+                SyncCategory.WIPE ->
+                    k in setOf("v", "epoch", "categories",
+                        "at", "level")
                 else -> true
             }
         }

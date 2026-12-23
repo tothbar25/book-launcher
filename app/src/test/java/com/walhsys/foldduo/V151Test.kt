@@ -90,16 +90,18 @@ class V151Test {
         assertEquals(72f, pancake.heightDp, 0.01f)
         assertEquals(411f, pancake.right, 0.01f)
 
-        // Expanded: whole window (tap-outside
-        // catcher, as the old expanded window).
+        // Expanded: visible card column only
+        // (v156; tap-outside via ACTION_OUTSIDE).
         val expanded = capsuleTouchableRectDp(
             phase = 1, expanded = true,
             islandLeft = false,
             windowWidthDp = 411f,
             windowHeightDp = 914f,
             anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(411f, expanded.widthDp, 0.01f)
-        assertEquals(914f, expanded.heightDp, 0.01f)
+        assertEquals(359f, expanded.widthDp, 0.01f)
+        assertEquals(411f, expanded.right, 0.01f)
+        assertEquals(56f, expanded.top, 0.01f)
+        assertEquals(914f, expanded.bottom, 0.01f)
 
         // Hidden: empty — eats nothing.
         val hidden = capsuleTouchableRectDp(

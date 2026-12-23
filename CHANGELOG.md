@@ -5,6 +5,72 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.156.0 (162)
+- Settings taxonomy (HQ): Sync + Your data move
+  into the Intent Engine menu — Privacy &
+  learning leaves are now Wipe my data (first),
+  Intent Engine (suggestions, then Sync, then
+  Your data sections on one page), Learning &
+  interests, Locked apps. No duplicate leaves;
+  privacy/sync, privacy/data, sync, data deep
+  links resolve to privacy/intent pointers;
+  keywords merged onto the Intent leaf so
+  settings search + describe-it still find sync,
+  export/import, devices, QR, vault, data.
+- Wipe my data (Barney spec + sync-protocol
+  §15): 3 levels — forget learned; wipe synced
+  data per category (passwords/2FA plainly
+  labelled, never in level 1); wipe everything
+  + revoke pairings + destroy sync keys +
+  fresh identity. Flow: pick -> plain summary +
+  export offer -> fresh stored-PIN or strong
+  biometric/device-credential confirmation
+  (even if unlocked; neither enrolled = setup
+  route, never unauthenticated) -> level 3
+  types WIPE, levels 1-2 confirm dialog.
+  Cancel/fail wipes nothing, choices kept.
+- Epoch propagation: signed shared.wipe epoch
+  record {v,epoch,categories,at,level} +
+  per-namespace tombstones, published to
+  same-device Boo(k) apps overriding sync pause
+  for the wipe only; consume is epoch-first
+  with stale-package guard (pre-wipe records
+  rejected, new data lands). Epochs kept
+  forever in book_sync (device-only in Backup).
+  Launcher wipes what it holds (learned profile,
+  describe-it counts, suggestion records,
+  suppressed hosts); other categories wipe in
+  the holding app on epoch arrival, status
+  stated plainly. Honest limits in UI (own
+  export files, offline device).
+- Discoverability: first Privacy row, line on
+  Intent page Your data section, describe-it
+  "wipe my data / delete everything / forget
+  me" -> privacy/wipe. HU strings. V156Test.
+  Play pack updated.
+- Handshake spam (HQ screenshot, browser
+  rejecting launcher identity repeatedly):
+  join backoff per sibling (1m/5m/15m/1h cap,
+  persisted, explicit Sync now forces),
+  reject-log dedupe (browser mirror). Cert
+  check already any-presented-cert (v155).
+- Capsule touch region (HQ video, Muse app
+  hogged): expanded region shrunk from whole
+  window to visible card column only;
+  tap-outside retracts via ACTION_OUTSIDE and
+  the tap reaches the app underneath.
+  Minimised/pancake/hidden regions already
+  pill/strip/empty; taskbar trigger audited
+  NOT_TOUCH_MODAL strip only.
+- Refusal codes (protocol amendment 23 Dec):
+  server paused/unverified/bad-identity/
+  proof-failed, client plain status, explicit
+  component bind + BIND_IMPORTANT (browser
+  v0.9.4 mirror).
+- Support page: duplicate Support headings
+  removed (card title only), tip buttons
+  single-line, £10 no longer wraps/clips.
+
 ## 0.155.0 (161)
 - Sync page as detailed as browser (Barney
   23 Dec 17:33 screenshot): status + last sync +

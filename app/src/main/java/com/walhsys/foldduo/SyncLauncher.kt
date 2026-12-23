@@ -192,6 +192,23 @@ class BookSyncStore(context: Context) {
         get() = sp.getBoolean("syncReceiveBrowsing", true)
         set(v) = sp.edit()
             .putBoolean("syncReceiveBrowsing", v).apply()
+    // v156 wipe epochs (shared.wipe records) kept
+    // forever as the stale-package guard, plus the
+    // plain per-app/device wipe status line.
+    var wipeEpochs: String
+        get() = sp.getString("syncWipeEpochs", "") ?: ""
+        set(v) = sp.edit().putString("syncWipeEpochs", v)
+            .apply()
+    var wipeStatus: String
+        get() = sp.getString("syncWipeStatus", "") ?: ""
+        set(v) = sp.edit().putString("syncWipeStatus", v)
+            .apply()
+    // v156 handshake backoff per sibling package:
+    // "pkg|failures|lastAttemptAt" lines.
+    var joinBackoff: String
+        get() = sp.getString("syncJoinBackoff", "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncJoinBackoff", v).apply()
     var logHead: String
         get() = sp.getString("syncLogHead", "genesis")
             ?: "genesis"
@@ -241,6 +258,20 @@ fun ensureSyncIdentity(store: BookSyncStore):
             (Build.MODEL ?: "This device").take(60)
     return SyncIdentity("Boo(k) Launcher", signPub,
         agreePub)
+}
+
+/** v156 wipe level 3: destroy the sync identity
+ *  keys (crypto-shredding). ensureSyncIdentity
+ *  then mints a fresh identity; the wiped one
+ *  cannot rejoin. */
+fun destroySyncIdentityKeys() {
+    try {
+        val ks = syncKeyStore()
+        for (alias in listOf(SYNC_SIGN_ALIAS,
+                SYNC_AGREE_ALIAS))
+            if (ks.containsAlias(alias))
+                ks.deleteEntry(alias)
+    } catch (e: Exception) { }
 }
 
 fun keystoreSign(data: ByteArray): ByteArray {
@@ -294,11 +325,36 @@ fun installedCertsSha256(ctx: Context,
 } catch (e: Exception) { emptyList() }
 
 fun logSyncAppReject(store: BookSyncStore, what: String) {
-    val line = "${System.currentTimeMillis()}" +
-        " — rejected: $what"
-    store.rejectLog =
-        (line + "\n" + store.rejectLog)
-            .lines().take(12).joinToString("\n")
+    // v156: dedupe — repeated identical rejections
+    // refresh one line, never spam the log.
+    store.rejectLog = dedupeRejectLog(store.rejectLog,
+        "rejected: $what",
+        "${System.currentTimeMillis()}")
+}
+
+fun joinBackoffState(store: BookSyncStore,
+                     pkg: String): Pair<Int, Long> {
+    for (line in store.joinBackoff.lines()) {
+        val parts = line.split("|")
+        if (parts.size == 3 && parts[0] == pkg)
+            return (parts[1].toIntOrNull() ?: 0) to
+                (parts[2].toLongOrNull() ?: 0L)
+    }
+    return 0 to 0L
+}
+
+fun recordJoinOutcome(store: BookSyncStore,
+                      pkg: String, joined: Boolean) {
+    val lines = store.joinBackoff.lines()
+        .filter { it.isNotBlank() &&
+            !it.startsWith("$pkg|") }
+        .toMutableList()
+    if (!joined) {
+        val (failures, _) = joinBackoffState(store, pkg)
+        lines.add("$pkg|${failures + 1}|" +
+            System.currentTimeMillis())
+    }
+    store.joinBackoff = lines.joinToString("\n")
 }
 
 fun discoverVerifiedSiblings(ctx: Context,
@@ -364,11 +420,23 @@ private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
         override fun onServiceDisconnected(
                 name: ComponentName?) { }
     }
-    val intent = Intent(SYNC_SERVICE_ACTION)
-        .setPackage(app.packageName)
-    val bound = try {
-        ctx.bindService(intent, conn,
-            Context.BIND_AUTO_CREATE)
+    // v156 (browser v0.9.4 mirror): bind the
+    // sibling service explicitly by class so
+    // resolution can never land elsewhere;
+    // action+package fallback.
+    val explicit = Intent(SYNC_SERVICE_ACTION)
+        .setClassName(app.packageName,
+            app.packageName + ".SyncAppService")
+    var bound = try {
+        ctx.bindService(explicit, conn,
+            Context.BIND_AUTO_CREATE or
+                Context.BIND_IMPORTANT)
+    } catch (e: Exception) { false }
+    if (!bound) bound = try {
+        ctx.bindService(Intent(SYNC_SERVICE_ACTION)
+            .setPackage(app.packageName), conn,
+            Context.BIND_AUTO_CREATE or
+                Context.BIND_IMPORTANT)
     } catch (e: Exception) { false }
     if (!bound || !latch.await(5, TimeUnit.SECONDS) ||
             binder == null) {
@@ -388,10 +456,22 @@ private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
             data.writeString(LAUNCHER_PACKAGE)
             data.writeString(pairingCode(own))
             data.writeString(nonceA)
-            if (!binder!!.transact(TX_HELLO, data,
-                    reply, 0) || reply.readInt() != 1)
+            val helloOk = binder!!.transact(
+                TX_HELLO, data, reply, 0)
+            val helloCode = if (helloOk)
+                reply.readInt() else 0
+            if (!helloOk || helloCode != 1) {
+                val reason = try {
+                    if (reply.dataAvail() > 0)
+                        reply.readString() ?: ""
+                    else ""
+                } catch (e: Exception) { "" }
                 return rejected(store, app,
-                    "identity exchange refused")
+                    "identity exchange refused" +
+                        if (reason.isNotBlank())
+                            " ($reason)" else "",
+                    reason)
+            }
             peerIdentity = parsePairingCode(
                 reply.readString() ?: "")
                 ?: return rejected(store, app,
@@ -411,10 +491,22 @@ private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
             data2.writeString(syncB64(keystoreSign(
                 autoJoinChallengeBytes(nonceB,
                     app.packageName, LAUNCHER_PACKAGE))))
-            if (!binder!!.transact(TX_PROVE, data2,
-                    reply2, 0) || reply2.readInt() != 1)
+            val proveOk = binder!!.transact(
+                TX_PROVE, data2, reply2, 0)
+            val proveCode = if (proveOk)
+                reply2.readInt() else 0
+            if (!proveOk || proveCode != 1) {
+                val reason = try {
+                    if (reply2.dataAvail() > 0)
+                        reply2.readString() ?: ""
+                    else ""
+                } catch (e: Exception) { "" }
                 return rejected(store, app,
-                    "our identity proof was refused")
+                    "our identity proof was refused" +
+                        if (reason.isNotBlank())
+                            " ($reason)" else "",
+                    reason)
+            }
         } finally { data2.recycle(); reply2.recycle() }
         recordAutoAppPeer(store, app, peerIdentity)
         return store.lastStatus
@@ -430,14 +522,15 @@ private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
 
 private fun rejected(store: BookSyncStore,
                      app: EcosystemApp,
-                     why: String): String {
+                     why: String,
+                     reason: String = ""): String {
     // Advanced log only. The app already passed the
     // pinned-certificate check, so it is genuine;
     // a transient challenge failure must never read
     // as a scary verification warning (v155).
     logSyncAppReject(store,
         "${app.packageName} ($why)")
-    return syncConnectingLabel(app.displayName)
+    return syncRefusalLabel(app.displayName, reason)
 }
 
 /** v155: one retry for a verified sibling. Two
@@ -461,12 +554,14 @@ fun autoJoinSibling(ctx: Context, store: BookSyncStore,
 private val syncJoinLock = Any()
 
 fun joinSameDeviceApps(ctx: Context,
-                       store: BookSyncStore): String =
+                       store: BookSyncStore,
+                       force: Boolean = false): String =
     synchronized(syncJoinLock) {
-        joinSameDeviceAppsLocked(ctx, store) }
+        joinSameDeviceAppsLocked(ctx, store, force) }
 
 private fun joinSameDeviceAppsLocked(ctx: Context,
-                       store: BookSyncStore): String {
+                       store: BookSyncStore,
+                       force: Boolean = false): String {
     if (!store.syncEnabled || !store.autoEnabled)
         return intentSyncStatusLabel(store.syncEnabled,
             store.autoEnabled, emptyList())
@@ -476,8 +571,20 @@ private fun joinSameDeviceAppsLocked(ctx: Context,
         siblings.map { it.displayName })
     for (app in siblings)
         if (app.syncService &&
-                app.packageName !in joined)
+                app.packageName !in joined) {
+            // v156 backoff: no spam retries when the
+            // other app keeps refusing the handshake.
+            // Explicit Sync now (force) always tries.
+            val (failures, lastAt) =
+                joinBackoffState(store, app.packageName)
+            if (!force && joinBackoffActive(failures,
+                    lastAt, System.currentTimeMillis()))
+                continue
             status = autoJoinSibling(ctx, store, app)
+            recordJoinOutcome(store, app.packageName,
+                autoAppPeers(store).any {
+                    it.appPackage == app.packageName })
+        }
     // A stale warning from an older build must not
     // outlive a verified/joined sibling.
     if (siblings.isNotEmpty() &&
@@ -521,7 +628,9 @@ class SyncAppService : Service() {
                                 flags: Int): Boolean {
             val store = BookSyncStore(this@SyncAppService)
             if (!store.syncEnabled || !store.autoEnabled) {
-                reply?.writeInt(0); return true
+                reply?.writeInt(0)
+                reply?.writeString("paused")
+                return true
             }
             return when (code) {
                 TX_HELLO -> {
@@ -531,13 +640,17 @@ class SyncAppService : Service() {
                         logSyncAppReject(store,
                             "$claimed (not a verified " +
                                 "Boo(k) app)")
-                        reply?.writeInt(0); return true
+                        reply?.writeInt(0)
+                        reply?.writeString("unverified")
+                        return true
                     }
                     val identity = parsePairingCode(
                         data.readString() ?: "")
                     val nonceA = data.readString() ?: ""
                     if (identity == null) {
-                        reply?.writeInt(0); return true
+                        reply?.writeInt(0)
+                        reply?.writeString("bad-identity")
+                        return true
                     }
                     val own = ensureSyncIdentity(store)
                     val nonceB = freshNonce()
@@ -565,6 +678,8 @@ class SyncAppService : Service() {
                     else logSyncAppReject(store,
                         "$claimed (identity proof failed)")
                     reply?.writeInt(if (ok) 1 else 0)
+                    if (!ok) reply?.writeString(
+                        "proof-failed")
                     true
                 }
                 else -> super.onTransact(code, data,
@@ -663,9 +778,12 @@ fun publishSyncToBrowser(ctx: Context,
 fun consumeSyncFromApp(ctx: Context,
                        store: BookSyncStore,
                        pkg: String): String {
-    if (!store.syncEnabled || !store.autoEnabled ||
-            !store.receiveBrowsingSuggestions)
-        return "Intent Engine sync is paused."
+    // v156: an explicit wipe epoch always travels
+    // and applies even while sync is paused (§15);
+    // suggestion data still honours the pause.
+    val paused = !store.syncEnabled ||
+        !store.autoEnabled ||
+        !store.receiveBrowsingSuggestions
     val own = ensureSyncIdentity(store)
     return when (val opened = decryptSyncPackage(pkg,
             own.fingerprint, { keystoreAgree(it) },
@@ -695,20 +813,44 @@ fun consumeSyncFromApp(ctx: Context,
                 // inside signed updates (records list
                 // is empty by protocol); verify each
                 // update before applying its record.
-                applyBrowserSuggestions(store,
-                    opened.records +
-                        opened.updates
-                            .filter { it.verify() }
-                            .map { it.record })
+                val incoming = opened.records +
+                    opened.updates
+                        .filter { it.verify() }
+                        .map { it.record }
+                // v156 epoch first: a wipe applies
+                // BEFORE any old data in the same
+                // package, and the stale guard then
+                // rejects pre-wipe records outright.
+                val epochs = incoming
+                    .mapNotNull { parseWipeEpoch(it) }
+                for (epoch in epochs) {
+                    recordWipeEpoch(store, epoch)
+                    applyWipeLocally(ctx, store, epoch)
+                }
+                if (epochs.isNotEmpty())
+                    store.wipeStatus =
+                        "Wipe applied on this phone " +
+                            "in Boo(k) Launcher."
+                val guard = storedWipeEpochs(store)
+                if (!paused)
+                    applyBrowserSuggestions(store,
+                        incoming.filter {
+                            !wipeRejectsRecord(it,
+                                guard) })
                 store.lastAt = System.currentTimeMillis()
-                store.lastStatus =
-                    "Synced with " +
-                        "${sender.identity.deviceName} " +
-                        "on this device just now."
+                store.lastStatus = if (epochs.isNotEmpty())
+                    store.wipeStatus
+                else if (paused)
+                    "Intent Engine sync is paused."
+                else "Synced with " +
+                    "${sender.identity.deviceName} " +
+                    "on this device just now."
                 refreshBrowsingForNow(ctx, store)
                 // Answer with our suggestions so both
-                // sides converge in one exchange.
-                publishSyncToBrowser(ctx, store)
+                // sides converge in one exchange
+                // (publish honours its own toggles).
+                if (!paused)
+                    publishSyncToBrowser(ctx, store)
                 store.lastStatus
             }
         }

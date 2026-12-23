@@ -168,3 +168,52 @@ fun intentSyncStatusLabel(syncEnabled: Boolean,
                 " on this device. No pairing needed — " +
                 "recognised automatically."
     }
+
+/** v156 reject-log dedupe (browser mirror): same
+ *  note replaces its old line with a fresh
+ *  timestamp, never spams copies. Pure. */
+fun dedupeRejectLog(existing: String, note: String,
+                    timeLabel: String): String {
+    val kept = existing.lines().filter {
+        it.isNotBlank() && !it.endsWith(note) }
+    return (listOf("$timeLabel — $note") + kept)
+        .take(12).joinToString("\n")
+}
+
+/** v156 join backoff: a sibling whose identity
+ *  exchange keeps failing is retried with growing
+ *  gaps (1m, 5m, 15m, 1h cap) instead of on every
+ *  app start / settings open — no spam retries
+ *  against the other app. Pure. */
+fun joinBackoffMs(failures: Int): Long = when {
+    failures <= 0 -> 0L
+    failures == 1 -> 60_000L
+    failures == 2 -> 300_000L
+    failures == 3 -> 900_000L
+    else -> 3_600_000L
+}
+
+fun joinBackoffActive(failures: Int, lastAttemptAt: Long,
+                      now: Long): Boolean =
+    failures > 0 && lastAttemptAt > 0 &&
+        now - lastAttemptAt < joinBackoffMs(failures)
+
+/** v156 refusal reason codes (protocol amendment
+ *  23 Dec, browser v0.9.4 mirror): server reply 0
+ *  may append paused/unverified/bad-identity/
+ *  proof-failed. Plain status for a cert-verified
+ *  sibling — never rejected/ignored wording. */
+fun syncRefusalLabel(displayName: String,
+                     reason: String): String =
+    when (reason) {
+    "paused" -> "$displayName is recognised on " +
+        "this device; sync is paused in " +
+        "$displayName, so they will connect by " +
+        "itself when it is switched back on there."
+    "unverified" -> "$displayName is recognised " +
+        "on this device but could not verify this " +
+        "app yet; they will keep trying by " +
+        "themselves. Updating both Boo(k) apps " +
+        "usually fixes this."
+    else -> syncConnectingLabel(displayName)
+}

@@ -63,17 +63,15 @@ class V155Test {
         assertNotNull(QrCode.encode(pairingCode(id)))
     }
     @Test fun syncLeafKeywordsCoverMovedItems() {
-        val leaf = settingsLeaf("privacy", "sync")!!
+        // v156: sync + your data keywords live on
+        // the Intent Engine leaf, no duplicates.
+        val leaf = settingsLeaf("privacy", "intent")!!
         for (kw in listOf("export", "import", "qr",
-                "devices", "vault"))
+                "devices", "vault", "sync", "data"))
             assertTrue(kw, kw in leaf.keywords)
-        val data = settingsLeaf("privacy", "data")!!
-        assertFalse("export" in data.keywords)
-    }
-    @Test fun versionBumped() {
-        assertEquals(161, CURRENT_VERSION_CODE)
-        assertEquals("0.155.0",
-            changelogEntries.first().version)
-        assertEquals(161, changelogEntries.first().code)
+        assertEquals(null,
+            settingsLeaf("privacy", "sync"))
+        assertEquals(null,
+            settingsLeaf("privacy", "data"))
     }
 }

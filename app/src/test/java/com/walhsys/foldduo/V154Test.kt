@@ -9,11 +9,14 @@ import org.junit.Test
  *  Sync settings leaf. */
 class V154Test {
     @Test fun syncLeafResolves() {
-        assertEquals("privacy" to "sync",
+        // v156: Sync moved into the Intent Engine
+        // page; old paths are pointers there.
+        assertEquals("privacy" to "intent",
             resolveSettingsPath("sync"))
-        assertEquals("privacy" to "sync",
+        assertEquals("privacy" to "intent",
             resolveSettingsPath("privacy/sync"))
-        assertTrue(settingsLeaf("privacy", "sync") != null)
+        assertTrue(settingsLeaf("privacy", "intent")
+            != null)
     }
     @Test fun everyLeafUniquePerTop() {
         for (top in settingsTree) {

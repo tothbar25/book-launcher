@@ -538,6 +538,15 @@ fun describeDeepSettings(
                         if (t.length <= 5) 1 else 2 })
                 points += 1
         }
+        // v156: exact phrase in keywords ("forget
+        // me", "wipe my data") is a strong signal
+        // on its own — single-token scoring left
+        // "forget me" under the threshold.
+        val phrase = query.trim().lowercase()
+        if (phrase.length >= 4 &&
+                (s.title + " " + s.keywords)
+                    .lowercase().contains(phrase))
+            points += 4
         // Title word hit is the strongest signal.
         val titleWords = s.title.lowercase()
             .split(Regex("[^a-z0-9-]+")).toSet()

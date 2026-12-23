@@ -1,34 +1,36 @@
-# Release notes v155 (0.155.0)
+# Release notes v156 (0.156.0)
 
 ## en-GB / en-US
-• Sync page in full, like the
-browser: status, last sync, Sync
-now, Boo(k) apps on this device,
-Your devices, Add a device with
-pairing QR/code, What syncs.
-• Export/import of settings moved
-into Sync, pointer left in Your
-data.
-• Genuine Boo(k) apps verify
-reliably; no false verification
-warning. Impostors still rejected.
+• Sync and Your data now live
+inside the Intent Engine page:
+suggestions, Sync, Your data,
+one page, no duplicates.
+• Wipe my data, first row under
+Privacy & learning: forget what
+Intent learned, wipe synced data
+by category, or wipe everything
+and start again.
+• Fresh fingerprint, device PIN
+or stored PIN confirmation before
+anything wipes; type WIPE for
+everything. Cancel wipes nothing.
 • No new permission.
 
 ## hu-HU
-• Szinkronoldal teljes
-részletességgel, mint a
-böngészőben: állapot, utolsó
-szinkron, Szinkronizálás most,
-Boo(k) alkalmazások ezen az
-eszközön, Az eszközeid, Eszköz
-hozzáadása párosító QR-kóddal,
-Mi szinkronizál.
-• A beállítások exportálása/
-importálása a Szinkronba költözött,
-mutató maradt az Adataid részben.
-• A valódi Boo(k) alkalmazások
-megbízhatóan hitelesítődnek; nincs
-hamis hitelesítési figyelmeztetés.
-A hamisítványokat továbbra is
-elutasítjuk.
+• A Szinkron és az Adataid
+mostantól a Szándékmotor oldalon
+él: javaslatok, Szinkron,
+Adataid, egy oldal, duplikálás
+nélkül.
+• Adataim törlése, első sor az
+Adatvédelem és tanulás alatt:
+felejtsd el, amit a Szándékmotor
+megtanult, törölj szinkronizált
+adatokat kategóriánként, vagy
+törölj mindent és kezdj újra.
+• Friss ujjlenyomat-, eszköz-PIN-
+vagy tárolt PIN-megerősítés,
+mielőtt bármi törlődne; a minden
+törléséhez írd be: WIPE. A
+megszakítás semmit sem töröl.
 • Nincs új engedély.

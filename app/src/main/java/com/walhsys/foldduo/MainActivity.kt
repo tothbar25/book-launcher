@@ -15459,14 +15459,45 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 shape = RoundedCornerShape(50)) { Text(tr("Try it now")) }
         }
 
+        // v156 taxonomy (HQ): sync and your data
+        // belong to the Intent Engine menu — one
+        // page, no duplicate leaves. Old
+        // privacy/sync and privacy/data deep links
+        // resolve here (SettingsTree pointers).
+        if (section == "privacy" && sub == "wipe")
+            SettingsCard("lock", "Wipe my data") {
+            WipeSettings(prefs)
+        }
         if (section == "privacy" && sub == "intent")
             SettingsCard("ai", "Intent Engine") {
             IntentEngineSettings(prefs)
-        }
-        if (section == "privacy" && sub == "sync")
-            SettingsCard("refresh", "Sync") {
+            Spacer(Modifier.height(20.dp))
+            Text(tr("Sync"), color = theme.onSheet,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp)
+            Spacer(Modifier.height(6.dp))
             SyncSettings(prefs)
-            }
+            Spacer(Modifier.height(20.dp))
+            Text(tr("Your data"), color = theme.onSheet,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(tr("No account, ads or analytics. On-device only; network only for feeds, weather and searches you submit."),
+                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
+                lineHeight = 19.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(tr("Everything Boo(k) learns stays on this phone, is excluded from backup, and is deleted when you uninstall. Permissions are optional and can be turned off any time in Android Settings."),
+                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
+                lineHeight = 19.sp)
+            Text(tr("Your data stays yours. Wipe it from every Boo(k) app and device anytime in Settings, Privacy & learning, Wipe my data."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp,
+                modifier = Modifier.padding(top = 8.dp))
+            // v137: changed-from-default, reset all
+            // changed, named undo snapshots.
+            SafetyNetSettings { top, leaf ->
+                section = top; sub = leaf }
+        }
         if (section == "privacy" && sub == "learning")
             SettingsCard("news", "Learning & interests") {
             Button(onClick = onInterests, shape = RoundedCornerShape(50)) {
@@ -15523,7 +15554,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         }
 
         if (section == "about" && sub == "support")
-            SettingsCard("about", "Support") { CoffeeSupport() }
+            SettingsCard("about", "Support Boo(k)") { CoffeeSupport() }
         if (section == "about" && sub == "wizard")
             SettingsCard("about", "Setup wizard") {
 
@@ -15543,30 +15574,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         if (section == "privacy" && sub == "locked")
             SettingsCard("lock", "Locked apps") {
             LockedAppsSettings(prefs)
-        }
-        if (section == "privacy" && sub == "data")
-            SettingsCard("about", "Your data") {
-            Text(tr("No account, ads or analytics. On-device only; network only for feeds, weather and searches you submit."),
-                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
-                lineHeight = 19.sp)
-            Spacer(Modifier.height(8.dp))
-            // v125: in-app privacy summary. No external
-            // policy link until the hosted URL is live
-            // and verified (Play pack in docs/play/).
-            Text(tr("Everything Boo(k) learns stays on this phone, is excluded from backup, and is deleted when you uninstall. Permissions are optional and can be turned off any time in Android Settings."),
-                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
-                lineHeight = 19.sp)
-            // v155: export/import moved into Sync
-            // (Privacy & learning > Sync > Export /
-            // import); pointer only here, no duplicate.
-            Text(tr("Export and import of your settings moved to Privacy & learning, Sync, Export / import."),
-                color = theme.onSheet.copy(alpha = .72f),
-                fontSize = 13.sp, lineHeight = 19.sp,
-                modifier = Modifier.padding(top = 8.dp))
-            // v137: changed-from-default, reset all
-            // changed, named undo snapshots.
-            SafetyNetSettings { top, leaf ->
-                section = top; sub = leaf }
         }
         if (section == "about" && sub == "changelog")
             SettingsCard("sparkle", "Changelog") {

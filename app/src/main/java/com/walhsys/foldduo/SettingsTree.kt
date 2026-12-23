@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.sp
  * Search & assistant
  *   Boo(k) Search / AI assistant
  * Privacy & learning
- *   Learning & interests / Your data
+ *   Wipe my data / Intent Engine (suggestions,
+ *   sync and your data) / Learning & interests /
+ *   Locked apps
  * About & access
  *   Default home app / Permissions & access /
  *   Support Boo(k) / Setup wizard / Version
@@ -147,25 +149,27 @@ val settingsTree: List<SettingsTop> = listOf(
             SettingsLeaf("haptics", "sparkle", "Haptic feedback",
                 "Ticks and intensity",
                 "haptic feedback vibration intensity ticks"))),
+    // v156 (HQ taxonomy): sync and your data belong
+    // to the Intent Engine menu — one page, sections
+    // for suggestions, Sync and Your data, no
+    // duplicate leaves. Wipe my data sits first
+    // (Barney: let users know, never buried).
     SettingsTop("privacy", "lock", "Privacy & learning",
-        "Learning toggles and your data",
-        "privacy learning interests personalisation data permissions tracking",
+        "Wipe, Intent Engine, learning",
+        "privacy learning interests personalisation data permissions tracking wipe delete forget sync devices",
         listOf(
+            SettingsLeaf("wipe", "lock", "Wipe my data",
+                "Forget or wipe everywhere",
+                "wipe my data delete everything forget me erase remove learned synced passwords start again"),
             SettingsLeaf("intent", "ai", "Intent Engine",
-                "Suggestions, reasons, controls",
-                "intent engine suggestions reasons habits context pause reset forget analytics"),
-            SettingsLeaf("sync", "refresh", "Sync",
-                "Your devices and Boo(k) apps",
-                "sync devices browser locker vault pairing qr import export transfer intent engine sync your devices add device what syncs data types sync now last sync"),
+                "Suggestions, sync and your data",
+                "intent engine suggestions reasons habits context pause reset forget analytics sync devices browser locker vault pairing qr import export transfer your devices add device what syncs data types sync now last sync your data privacy account ads backup restore drive onedrive settings file"),
             SettingsLeaf("learning", "sparkle", "Learning & interests",
                 "What Boo(k) learns from",
                 "learning interests personalisation usage notifications search installed calendar location"),
             SettingsLeaf("locked", "lock", "Locked apps",
                 "PIN / fingerprint to open",
-                "lock apps pin fingerprint biometric protect"),
-            SettingsLeaf("data", "about", "Your data",
-                "Privacy summary",
-                "privacy data account ads analytics permissions network backup restore drive onedrive settings file"))),
+                "lock apps pin fingerprint biometric protect"))),
     SettingsTop("about", "about", "About & access",
         "Default home, permissions, wizard",
         "about default home permissions access setup wizard version",
@@ -205,6 +209,11 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
     if ('/' in request) {
         val top = request.substringBefore('/')
         val leaf = request.substringAfter('/')
+        // v156 pointers: Sync and Your data moved
+        // into the Intent Engine page.
+        if (top == "privacy" && leaf in
+                listOf("sync", "data"))
+            return "privacy" to "intent"
         return if (settingsLeaf(top, leaf) != null)
             top to leaf
         else if (settingsTop(top) != null) top to null
@@ -225,7 +234,8 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
         "language" -> "appearance" to "language"
         "privacy" -> "privacy" to null
         "intent" -> "privacy" to "intent"
-        "sync" -> "privacy" to "sync"
+        "sync", "data" -> "privacy" to "intent"
+        "wipe" -> "privacy" to "wipe"
         "locked" -> "privacy" to "locked"
         "coffee", "support" -> "about" to "support"
         "about" -> "about" to null

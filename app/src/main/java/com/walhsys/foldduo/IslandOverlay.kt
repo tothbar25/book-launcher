@@ -564,9 +564,25 @@ fun capsuleTouchableRectDp(phase: Int,
     if (phase == 0 || windowWidthDp <= 0f ||
             windowHeightDp <= 0f)
         return ExclusionRectDp(0f, 0f, 0f, 0f)
-    if (phase == 1 && expanded)
-        return ExclusionRectDp(0f, 0f,
-            windowWidthDp, windowHeightDp)
+    if (phase == 1 && expanded) {
+        // v156 (HQ video: overlay hogged the Muse
+        // app): expanded region is the visible card
+        // column only, never the whole window.
+        // Tap-outside still retracts via
+        // FLAG_WATCH_OUTSIDE_TOUCH/ACTION_OUTSIDE
+        // (v153), and the outside tap now also
+        // reaches the app underneath instead of
+        // being eaten by an invisible catcher.
+        val w = CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
+            .coerceIn(0f, windowWidthDp)
+        val top = anchorTopDp.coerceIn(0f,
+            windowHeightDp)
+        return if (islandLeft)
+            ExclusionRectDp(0f, top, w,
+                windowHeightDp)
+        else ExclusionRectDp(windowWidthDp - w,
+            top, windowWidthDp, windowHeightDp)
+    }
     val baseW = if (phase == 2) 36f else miniWidthDp
     val baseH = if (phase == 2) 72f else 60f
     val w = maxOf(baseW, undoWidthDp)

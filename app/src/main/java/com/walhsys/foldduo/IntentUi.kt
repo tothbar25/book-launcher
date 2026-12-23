@@ -102,7 +102,7 @@ fun IntentEngineSettings(prefs: Prefs) {
                     color = theme.onSheet)
             }
         }
-        Text(tr("Sync with Boo(k) Browser and your other devices lives in Privacy & learning \u203a Sync."),
+        Text(tr("Sync with Boo(k) Browser and your other devices, and your data, are below on this page."),
             color = theme.onSheet.copy(alpha = .65f),
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(vertical = 6.dp))
@@ -310,7 +310,7 @@ fun SyncSettings(prefs: Prefs) {
     Button(onClick = {
         busy = true
         Thread {
-            val s = try { joinSameDeviceApps(context, store) }
+            val s = try { joinSameDeviceApps(context, store, force = true) }
                 catch (e: Exception) { status }
             android.os.Handler(
                 android.os.Looper.getMainLooper()).post {
@@ -464,7 +464,7 @@ fun SyncSettings(prefs: Prefs) {
         if (it) store.lastPublishHash = "" }
     body("Nothing else syncs from the launcher today. Search text, notification text, calendar titles, precise location and your learned habits never travel.")
     head("Export / import")
-    body("Moved here from Your data: save or restore your launcher settings, layout and categories as a file.")
+    body("Save or restore your launcher settings, layout and categories as a file.")
     BackupSettings()
 }
 

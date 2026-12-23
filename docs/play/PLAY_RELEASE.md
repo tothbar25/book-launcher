@@ -1,19 +1,19 @@
-# Boo(k) Launcher — Google Play release pack (v155)
+# Boo(k) Launcher — Google Play release pack (v156)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
 the bottom with exact steps. Updated 22 Dec 2026 for
-`com.walhsys.foldduo` 0.155.0 (versionCode 161).
+`com.walhsys.foldduo` 0.156.0 (versionCode 162).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v155.aab`
+- [x] Signed AAB: `out/book-launcher-v156.aab`
   (bundlePlayRelease, dedicated Play upload key —
   see signing note below). Play rejected the earlier
   debug-signed bundle; this one is not debug-signed.
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v155.apk`,
-  direct update over v154 (same package/pinned cert,
-  versionCode 161).
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v156.apk`,
+  direct update over v155 (same package/pinned cert,
+  versionCode 162).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: no native
   libraries at all (pure Kotlin/Compose), so 64-bit requirement
   is met by construction.
@@ -24,7 +24,7 @@ the bottom with exact steps. Updated 22 Dec 2026 for
 - [x] Privacy policy: `PRIVACY_POLICY.md`,
   `docs/privacy-policy.md`, hosted-ready
   `docs/privacy-policy.html`. In-app summary in
-  Settings → Privacy & learning → Your data (no external link
+  Settings → Privacy & learning → Intent Engine (Your data section); Wipe my data is the first Privacy row (no external link
   shipped until the URL is live and verified).
 - [x] Declarations pack: `declarations.md` (exact Console answers
   per sensitive permission), `data-safety.md`,

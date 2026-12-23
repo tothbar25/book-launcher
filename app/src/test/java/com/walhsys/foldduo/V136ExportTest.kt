@@ -21,8 +21,8 @@ class V136ExportTest {
         assertEquals(15, BACKUP_LEARNED_KEYS.size)
         assertEquals(4, BACKUP_SECRET_KEYS.size)
         assertEquals(13, BACKUP_GEOMETRY_KEYS.size)
-        assertEquals(40, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync
-        assertEquals(177, BACKUP_KNOWN_KEYS.size)
+        assertEquals(43, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff
+        assertEquals(180, BACKUP_KNOWN_KEYS.size)
         // Classes are disjoint (sizes add up).
         assertEquals(BACKUP_KNOWN_KEYS.size,
             BACKUP_EXPORT_KEYS.size +

@@ -254,9 +254,9 @@ fun CoffeeSupport() {
     val combination = customPounds?.let { coffeeCombination(it) }
         ?: emptyList()
     Column {
-        Text(tr("Support Boo(k)"),
-            color = theme.onSheet, fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold)
+        // v156: no inner heading — the settings card
+        // already titles this page (duplicate
+        // "Support" headings in Barney's screenshot).
         Text(tr("A voluntary tip to support development. Every feature stays free for everyone — nothing is ever locked behind a tip."),
             color = theme.onSheet.copy(alpha = .72f),
             fontSize = 13.sp, lineHeight = 18.sp,
@@ -270,10 +270,18 @@ fun CoffeeSupport() {
                     enabled = !billing.busy &&
                         billing.products.containsKey(id),
                     shape = RoundedCornerShape(18.dp),
+                    // v156: £10 tip wrapped/clipped in
+                    // the equal-width row — tighter
+                    // padding, smaller label, one line.
+                    contentPadding = androidx.compose
+                        .foundation.layout.PaddingValues(
+                            horizontal = 2.dp,
+                            vertical = 8.dp),
                     modifier = Modifier.weight(1f).height(54.dp)) {
                     Text("£$pounds " + tr("tip"),
-                        color = theme.onSheet, fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold)
+                        color = theme.onSheet, fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -298,7 +306,8 @@ fun CoffeeSupport() {
                 shape = RoundedCornerShape(50)) {
                 Text(if (customPounds != null &&
                     combination.isNotEmpty())
-                    tr("Tip") + " £$customPounds" else tr("Tip"))
+                    tr("Tip") + " £$customPounds" else tr("Tip"),
+                    maxLines = 1, softWrap = false)
             }
         }
         if (combination.size > 1) Text(

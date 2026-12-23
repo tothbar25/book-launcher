@@ -46,16 +46,15 @@ class V153Test {
     }
 
     @Test fun expandedRegionFullMinimisedPill() {
-        // The rect the forced dispatch applies:
-        // full window expanded (catcher hears
-        // outside taps), pill rect minimised
-        // (taps pass to the app after retract).
+        // v156: card column expanded (outside
+        // taps retract via ACTION_OUTSIDE and
+        // reach the app), pill rect minimised.
         val full = capsuleTouchableRectDp(
             phase = 1, expanded = true,
             islandLeft = false, windowWidthDp = 411f,
             windowHeightDp = 914f, anchorTopDp = 56f,
             miniWidthDp = 120f)
-        assertEquals(0f, full.left, 0.01f)
+        assertEquals(411f - 359f, full.left, 0.01f)
         assertEquals(411f, full.right, 0.01f)
         assertEquals(914f, full.bottom, 0.01f)
         val pill = capsuleTouchableRectDp(

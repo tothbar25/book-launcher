@@ -145,7 +145,7 @@ val settingsTree: List<SettingsTop> = listOf(
         listOf(
             SettingsLeaf("gestures", "gesture", "Gestures",
                 "Page edit, swipes, double tap",
-                "gesture swipe down up double tap lock pinch long press page edit notifications quick settings"),
+                "gesture swipe down up double tap lock pinch long press page edit notifications quick settings gesture statistics stats blocked failing"),
             SettingsLeaf("haptics", "sparkle", "Haptic feedback",
                 "Ticks and intensity",
                 "haptic feedback vibration intensity ticks"))),

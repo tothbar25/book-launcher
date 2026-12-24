@@ -559,7 +559,10 @@ fun capsuleTouchableRectDp(phase: Int,
                            anchorTopDp: Float,
                            miniWidthDp: Float,
                            undoWidthDp: Float = 0f,
-                           undoHeightDp: Float = 0f):
+                           undoHeightDp: Float = 0f,
+                           expandedWidthDp: Float =
+                               CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
+                           expandedHeightDp: Float = 0f):
         ExclusionRectDp {
     if (phase == 0 || windowWidthDp <= 0f ||
             windowHeightDp <= 0f)
@@ -568,20 +571,27 @@ fun capsuleTouchableRectDp(phase: Int,
         // v156 (HQ video: overlay hogged the Muse
         // app): expanded region is the visible card
         // column only, never the whole window.
-        // Tap-outside still retracts via
-        // FLAG_WATCH_OUTSIDE_TOUCH/ACTION_OUTSIDE
-        // (v153), and the outside tap now also
-        // reaches the app underneath instead of
-        // being eaten by an invisible catcher.
-        val w = CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
+        // v157: bounded to the card's real geometry
+        // too — width from capsuleExpandedGeometry
+        // for this surface (narrow cover screens get
+        // a narrower card, not the 359dp container),
+        // height anchor + expanded max height, not
+        // the full display height. Taps below/beside
+        // the card reach the app underneath AND
+        // retract via FLAG_WATCH_OUTSIDE_TOUCH /
+        // ACTION_OUTSIDE (v153).
+        val w = expandedWidthDp
             .coerceIn(0f, windowWidthDp)
         val top = anchorTopDp.coerceIn(0f,
             windowHeightDp)
+        val bottom = if (expandedHeightDp > 0f)
+            (top + expandedHeightDp)
+                .coerceIn(top, windowHeightDp)
+        else windowHeightDp
         return if (islandLeft)
-            ExclusionRectDp(0f, top, w,
-                windowHeightDp)
+            ExclusionRectDp(0f, top, w, bottom)
         else ExclusionRectDp(windowWidthDp - w,
-            top, windowWidthDp, windowHeightDp)
+            top, windowWidthDp, bottom)
     }
     val baseW = if (phase == 2) 36f else miniWidthDp
     val baseH = if (phase == 2) 72f else 60f
@@ -1314,7 +1324,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
             undoHeightDp = if (undoActive)
                 undoPillWindowHeightDp(
                     resources.configuration.fontScale)
-                    .toFloat() else 0f)
+                    .toFloat() else 0f,
+            // v157 bounded expanded region (above).
+            expandedWidthDp =
+                capsuleExpandedGeometry(
+                    capsuleDockPosition(prefs),
+                    actualSurfaceDp().first)
+                    .maxWidthDp +
+                    CAPSULE_EXPANDED_EDGE_INSET_DP,
+            // +72dp card-top slack so the region
+            // can never clip the card's own buttons.
+            expandedHeightDp =
+                capsuleExpandedMaxHeightDp(
+                    capsuleDockPosition(prefs),
+                    actualSurfaceDp().second) + 72f)
         return android.graphics.Rect(
             (rect.left * density).toInt(),
             (rect.top * density).toInt(),

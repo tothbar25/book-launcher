@@ -15277,6 +15277,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(i)
             }, shape = RoundedCornerShape(50)) { Text(tr("Open accessibility settings")) }
+            GestureStatsSettings()
         }
 
         if (section == "gestures" && sub == "haptics")

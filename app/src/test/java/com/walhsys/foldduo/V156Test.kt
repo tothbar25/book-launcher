@@ -195,10 +195,11 @@ class V156Test {
     }
 
     @Test fun versionBumped() {
-        assertEquals(162, CURRENT_VERSION_CODE)
-        assertEquals("0.156.0",
+        // v157 superseded the version pin.
+        assertEquals(163, CURRENT_VERSION_CODE)
+        assertEquals("0.157.0",
             changelogEntries.first().version)
-        assertEquals(162, changelogEntries.first().code)
+        assertEquals(163, changelogEntries.first().code)
         assertNotNull(settingsLeaf("privacy", "wipe"))
     }
 }

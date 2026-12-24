@@ -249,6 +249,8 @@ fun applyWipeLocally(ctx: Context,
         try { ensureSyncIdentity(store) }
         catch (e: Exception) { }
     }
+    // v157: gesture stats are learned data.
+    GestureStats.reset(ctx)
     SuggestionRefresh.tick++
     BrowsingForNowState.tick++
 }
@@ -284,11 +286,15 @@ fun publishWipeEpoch(ctx: Context,
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
     if (text.length > 400_000) return false
-    val intent = Intent(SYNC_APP_ACTION)
-        .setPackage(BROWSER_PACKAGE)
-        .putExtra("bookSyncPackage", text)
-        .putExtra("bookSyncAutomatic", true)
-    ctx.sendBroadcast(intent)
+    // v157: wipe epoch to every auto peer
+    // (browser + Intent Vault), not browser only.
+    for (peer in peers) {
+        if (peer.appPackage.isBlank()) continue
+        ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
+            .setPackage(peer.appPackage)
+            .putExtra("bookSyncPackage", text)
+            .putExtra("bookSyncAutomatic", true))
+    }
     return true
 }
 

@@ -36,8 +36,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <queries>
+        <!-- v157 coordinated communicator: sibling
+             packages AND their provider authorities,
+             so Android 11+ package visibility can
+             never hide a genuine Boo(k) app from
+             getPackageInfo / provider call. -->
         <package android:name="com.walhsys.bookbrowser"/>
         <package android:name="com.walhsys.intentlocker"/>
+        <provider android:authorities="com.walhsys.bookbrowser.provider"/>
+        <provider android:authorities="com.walhsys.intentlocker.provider"/>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
         <!-- v54 third-party icon packs: standard theme discovery
@@ -206,5 +213,15 @@
         <receiver android:name=".SyncAppReceiver" android:exported="true">
             <intent-filter><action android:name="com.walhsys.ecosystem.SYNC"/></intent-filter>
         </receiver>
+        <!-- v157 provider communicator (shared contract,
+             all Boo(k) apps): identity exchange via
+             call("sync-hello"/"sync-prove"/"ping").
+             Exported because siblings are other
+             packages; trust is system-supplied calling
+             package + pinned certificate + signed
+             challenge, never the extras. -->
+        <provider android:name=".SyncProvider"
+            android:authorities="com.walhsys.foldduo.provider"
+            android:exported="true"/>
     </application>
 </manifest>

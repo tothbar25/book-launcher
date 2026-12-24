@@ -5,6 +5,63 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.157.0 (163)
+- Coordinated communicator (URGENT, browser
+  rejecting launcher identity): identity
+  investigation — pairingCode/parse identical
+  launcher vs browser (byte-for-byte modulo
+  helper names), syncEnabled/auto defaults ON
+  both apps, launcher manifest already had
+  <queries> + QUERY_ALL_PACKAGES. Remaining
+  refusal roots: (1) getPackagesForUid /
+  getPackageInfo package-visibility filtering
+  on the sibling side, (2) per-package single
+  pending challenge clobbered by concurrent
+  HELLOs from the same genuine sibling.
+  Fix: shared provider contract all Boo(k)
+  apps — authorities <package>.provider,
+  call sync-hello/sync-prove/ping, extras
+  claimedPackage/pairingCode/nonce/proof ->
+  code/reason/pairingCode/proof/nonce;
+  getCallingPackage is system-supplied and
+  visibility-proof; cert pin (any presented)
+  + signed challenge unchanged. Client tries
+  provider first, bound SYNC_SERVICE fallback
+  for older siblings. Server core shared by
+  service+provider; pending keyed
+  claimed|nonce, PROVE echoes nonce (old
+  clients fall back to latest slot).
+  <queries> now packages + provider
+  authorities for both siblings. Registry:
+  all 3 apps syncService=true (Vault full
+  peer) + providerAuthority. Publish + wipe
+  broadcast to every auto peer, not browser
+  only.
+- Capsule touch hogging: expanded region
+  bounded to card geometry (surface width
+  via capsuleExpandedGeometry + inset,
+  anchor + expanded max height + 72dp slack)
+  instead of 359dp x full-height column.
+  Tap-outside retract unchanged; home
+  capsule/taskbar untouched.
+- Gesture data hooks: opt-in (default OFF)
+  on-device aggregate counts only
+  (fired/blocked/cancelled per gesture id;
+  no positions/timings/apps), Settings >
+  Gestures summary worst-blocked first +
+  reset, describe-it keywords, cleared by
+  Wipe. Hooks: swipe down/up fired+blocked,
+  double-tap, long-press edit, pinch edit.
+- Queued audit, nothing parked: sync
+  settings/Intent home (v156), Support tip
+  (v155/156), wipe (v156), describe-it deep
+  settings (v147+156), browsing For now
+  (v153), M1 tokens (v147), expanded width
+  (v147, touch bound above), tap-outside
+  (v153/156) verified present; gesture
+  hooks + communicator were the gaps.
+- HU strings. V157Test. Play pack updated.
+
 ## 0.156.0 (162)
 - Settings taxonomy (HQ): Sync + Your data move
   into the Intent Engine menu — Privacy &

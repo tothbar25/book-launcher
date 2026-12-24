@@ -32,7 +32,8 @@ class V155Test {
     @Test fun lockerRecognisedPresenceOnly() {
         val locker = ECOSYSTEM_APPS.first {
             it.packageName == LOCKER_PACKAGE }
-        assertFalse(locker.syncService)
+        // v157: Vault is a full sync peer now.
+        assertTrue(locker.syncService)
         assertNotNull(verifyEcosystemAppAny(
             LOCKER_PACKAGE, listOf(locker.certSha256)))
         assertTrue(ecosystemSiblings(LAUNCHER_PACKAGE)

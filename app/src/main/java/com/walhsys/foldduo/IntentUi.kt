@@ -69,7 +69,7 @@ fun IntentEngineSettings(prefs: Prefs) {
     Text(tr("Boo(k) learns what you are likely to do next from app launches, time of day, app order and which screen you are using. Habits are learned separately for each screen, so cover-screen behaviour does not overwrite inner-screen behaviour."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    Text(tr("Everything stays on this phone. No account and no analytics upload. Boo(k) apps on this device can sync suggestions with each other automatically; search text, notification text, calendar titles and precise location are not stored by the Intent Engine."),
+    Text(tr("Everything stays on this phone. No account, no analytics upload."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp,
         modifier = Modifier.padding(top = 8.dp))
@@ -102,7 +102,7 @@ fun IntentEngineSettings(prefs: Prefs) {
                     color = theme.onSheet)
             }
         }
-        Text(tr("Sync with Boo(k) Browser and your other devices, and your data, are below on this page."),
+        Text(tr("Intent Network and your data are below."),
             color = theme.onSheet.copy(alpha = .65f),
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(vertical = 6.dp))
@@ -259,14 +259,22 @@ fun SyncSettings(prefs: Prefs) {
     var showCode by remember { mutableStateOf(false) }
     var pasted by remember { mutableStateOf("") }
     var pairNote by remember { mutableStateOf<String?>(null) }
+    var profileOn by remember {
+        mutableStateOf(store.receiveIntentProfile) }
+    var profileRevealed by remember {
+        mutableStateOf(false) }
+    var revokeTarget by remember {
+        mutableStateOf<PairedDevice?>(null) }
+    var securityNote by remember {
+        mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val identity = remember(tick) {
         try { ensureSyncIdentity(store) }
         catch (e: Exception) { null } }
     val siblings = remember(tick) {
         discoverVerifiedSiblings(context) }
-    val joined = remember(tick) {
-        autoAppPeers(store).map { it.appPackage } }
+    val autoPeers = remember(tick) {
+        autoAppPeers(store) }
     val paired = remember(tick) {
         parsePairedDevices(store.pairedDevices)
             .filter { it.source != "auto-app" } }
@@ -274,9 +282,17 @@ fun SyncSettings(prefs: Prefs) {
         context.packageManager.getPackageInfo(pkg, 0); true
     } catch (e: Exception) { false }
     LaunchedEffect(syncOn, autoOn) {
+        // v160 one-truth: opening Sync runs a fresh
+        // foreground handshake probe to both
+        // siblings (force bypasses join backoff and
+        // re-probes joined peers); the per-app
+        // status below updates in place from the
+        // probe outcome, never from a ping or a
+        // stale join record.
         status = withContext(Dispatchers.IO) {
             if (syncOn && autoOn)
-                joinSameDeviceApps(context, store)
+                joinSameDeviceApps(context, store,
+                    force = true)
             else intentSyncStatusLabel(syncOn, autoOn,
                 emptyList()) }
         tick++
@@ -294,14 +310,14 @@ fun SyncSettings(prefs: Prefs) {
             fontSize = 13.sp, lineHeight = 18.sp,
             modifier = Modifier.padding(top = 4.dp))
     }
-    Text(tr("Intent Engine sync is on automatically between Boo(k) apps on this device — they recognise each other, no pairing and no account. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone."),
+    Text(tr("Intent Network connects Boo(k) apps on this device automatically — no pairing, no account. Nothing leaves this phone."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    head("Sync status")
+    head("Intent Network status")
     if (status.isNotBlank() &&
             !status.contains("could not be verified"))
         body(status)
-    body("Next sync: automatic — Boo(k) apps on this device sync as soon as new data is available, no waiting window.")
+    
     if (store.lastAt > 0) body("Last sync: " +
         java.text.SimpleDateFormat("d MMM, HH:mm",
             java.util.Locale.getDefault())
@@ -321,44 +337,125 @@ fun SyncSettings(prefs: Prefs) {
         Text(tr("Sync now")) }
     Spacer(Modifier.height(8.dp))
     SettingSwitch("Sync",
-        "Pause or turn off all Intent Engine sync.",
+        "Pause or turn off the Intent Network.",
         syncOn) {
         syncOn = it; store.syncEnabled = it }
     if (syncOn) SettingSwitch(
-        "Sync with Boo(k) apps on this device",
-        "Boo(k) Browser and Launcher recognise each other automatically — no pairing. Browsing suggestions can appear in For now, and app suggestions go to the browser. Nothing leaves this phone.",
+        "Intent Network on this device",
+        "Boo(k) apps recognise each other automatically.",
         autoOn) {
         autoOn = it; store.autoEnabled = it }
     head("Boo(k) apps on this device")
     body("Boo(k) Launcher · this app")
     for (app in ecosystemSiblings(LAUNCHER_PACKAGE)) {
+        // v160 one-truth status per sibling:
+        // Connected · live only after a mutual
+        // verified exchange (joined +
+        // lastVerifiedAt); Couldn't verify only
+        // after a fresh probe failure, with the
+        // plain reason code underneath.
         val recognised = siblings.any {
             it.packageName == app.packageName }
-        body(app.displayName + " · " + when {
-            app.packageName in joined ->
-                tr("syncing automatically")
-            recognised && app.syncService ->
-                tr("recognised automatically, connecting")
-            recognised ->
-                tr("recognised automatically")
-            installed(app.packageName) ->
-                tr("installed, not verified as a Boo(k) app")
-            else -> tr("not installed on this device")
-        })
+        val peer = autoPeers.firstOrNull {
+            it.appPackage == app.packageName }
+        val (outcome, reason, probeAt) =
+            parseSiblingLink(store.siblingLink,
+                app.packageName)
+        val link = siblingLinkStatus(
+            installed = installed(app.packageName),
+            certVerified = recognised,
+            joined = peer != null,
+            syncOn = syncOn && autoOn,
+            lastVerifiedAt =
+                peer?.lastVerifiedAt ?: 0L,
+            probeOutcome = outcome,
+            probeReason = reason,
+            probeAt = probeAt,
+            now = System.currentTimeMillis())
+        body(app.displayName + " · " +
+            tr(siblingLinkLabel(link)))
+        when (link) {
+            SiblingLinkStatus.COULDNT_VERIFY ->
+                body(syncRefusalLabel(app.displayName,
+                    if (recognised) reason
+                    else SYNC_REASON_CERT_MISMATCH))
+            SiblingLinkStatus.PAUSED ->
+                if (syncOn && autoOn)
+                    body(syncRefusalLabel(
+                        app.displayName,
+                        SYNC_REASON_PAUSED))
+            SiblingLinkStatus.CONNECTING ->
+                body(app.displayName +
+                    " is recognised; checking the " +
+                    "signed exchange now.")
+            else -> { }
+        }
     }
     head("Your devices")
     body("This device · " +
         (store.deviceName.ifBlank { "Boo(k) Launcher" }))
     if (paired.isEmpty())
         body("No other devices yet. Add one below with its QR code or pairing code.")
-    for (d in paired) body(d.identity.deviceName +
-        if (d.lastImportAt > 0) " · " + tr("last sync") +
-            " " + java.text.SimpleDateFormat("d MMM, HH:mm",
-                java.util.Locale.getDefault())
-                .format(java.util.Date(d.lastImportAt))
-        else "")
+    for (d in paired) {
+        body(d.identity.deviceName +
+            if (d.lastImportAt > 0) " · " +
+                tr("last sync") + " " +
+                java.text.SimpleDateFormat(
+                    "d MMM, HH:mm",
+                    java.util.Locale.getDefault())
+                    .format(java.util.Date(
+                        d.lastImportAt))
+            else "")
+        // v159 stolen/lost device: revoke behind a
+        // fresh step-up, plain summary first.
+        OutlinedButton(onClick = { revokeTarget = d },
+            shape = RoundedCornerShape(50)) {
+            Text(tr("Revoke this device (stolen or lost)"),
+                color = theme.onSheet) }
+    }
+    securityNote?.let { body(it) }
+    revokeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { revokeTarget = null },
+            title = { Text(tr("Revoke this device?")) },
+            text = { Text(tr("Boo(k) apps and your other devices will reject sync updates from this device from now on, and it cannot rejoin with the same identity. Data it already synced stays. This cannot be undone — pair it again as a new device if it turns up.")) },
+            confirmButton = {
+                Button(onClick = {
+                    revokeTarget = null
+                    promptStepUpAuth(context,
+                        "Revoke this device",
+                        "Confirm it is you before revoking",
+                        onSuccess = {
+                            Thread {
+                                val sent = try {
+                                    revokePairedDevice(
+                                        context, store,
+                                        target.identity)
+                                } catch (e: Exception) {
+                                    false }
+                                android.os.Handler(
+                                    android.os.Looper
+                                        .getMainLooper())
+                                    .post {
+                                        securityNote = tr(
+                                            if (sent)
+                                                "Device revoked and sent to Boo(k) apps on this device."
+                                            else
+                                                "Device revoked here. Boo(k) apps on this device get the revocation when they next sync.")
+                                        tick++ }
+                            }.start()
+                        },
+                        onError = { securityNote = it })
+                }) { Text(tr("Revoke device")) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    revokeTarget = null }) {
+                    Text(tr("Cancel")) }
+            })
+    }
     head("Add a device")
-    body("On the other device open Settings, Sync, and show its pairing QR or code. Paste it here and check the check-words match both screens before trusting it. Pairing is mutual — do the same back the other way. Cross-device automatic sync over Wi-Fi is coming in a later update; pairing now means your devices are ready for it.")
+    body("Show the pairing QR or code on the other device, paste it here, and check the check-words match. Pairing is mutual.")
     if (identity != null) {
         body("Check-words for this device:")
         Text(identity.fingerprintWords, color = theme.onSheet,
@@ -450,7 +547,7 @@ fun SyncSettings(prefs: Prefs) {
             Text(tr("Trust this device")) }
         pairNote?.let { body(it) }
     }
-    head("What syncs")
+    head("What the Intent Network shares")
     SettingSwitch("Browsing suggestions in For now",
         "Continue browsing suggestions from Boo(k) Browser. Only the site, title and reason travel — never private tabs, raw searches or full web addresses.",
         receiveOn) {
@@ -462,7 +559,63 @@ fun SyncSettings(prefs: Prefs) {
         shareOn) {
         shareOn = it; store.shareLauncherSuggestions = it
         if (it) store.lastPublishHash = "" }
-    body("Nothing else syncs from the launcher today. Search text, notification text, calendar titles, precise location and your learned habits never travel.")
+    SettingSwitch("Intent Profile for autofill",
+        "Your name, home and work address, phone and email from Intent Vault, for form autofill suggestions. It arrives encrypted, is stored encrypted on this phone, and is only shown after you confirm it is you. The launcher never edits or shares it.",
+        profileOn) {
+        profileOn = it
+        store.receiveIntentProfile = it
+        if (!it) {
+            clearIntentProfile(store)
+            profileRevealed = false
+            tick++
+        } }
+    if (profileOn) {
+        val profile = remember(tick) {
+            loadIntentProfile(store) }
+        if (profile == null || profile.isEmpty)
+            body("No Intent Profile received yet. Set it up in Intent Vault and it will arrive here encrypted when the apps next sync.")
+        else {
+            for (field in profile.presentFields)
+                body(tr(intentProfileFieldLabel(field)) +
+                    " · " + if (profileRevealed)
+                        profile.valueOf(field)
+                    else maskProfileValue(field,
+                        profile.valueOf(field)))
+            Spacer(Modifier.height(6.dp))
+            if (!profileRevealed)
+                OutlinedButton(onClick = {
+                    promptStepUpAuth(context,
+                        "Intent Profile",
+                        "Confirm it is you to view your profile",
+                        onSuccess = {
+                            profileRevealed = true },
+                        onError = {
+                            securityNote = it })
+                }, shape = RoundedCornerShape(50)) {
+                    Text(tr("View profile"),
+                        color = theme.onSheet) }
+            else {
+                for (s in intentProfileSuggestions(
+                        profile, ""))
+                    OutlinedButton(onClick = {
+                        clipboard.setText(
+                            androidx.compose.ui.text
+                                .AnnotatedString(s.value))
+                        securityNote = tr(s.label) +
+                            " " + tr("copied")
+                    }, shape = RoundedCornerShape(50)) {
+                        Text(tr("Copy") + " " +
+                            tr(s.label),
+                            color = theme.onSheet) }
+                OutlinedButton(onClick = {
+                    profileRevealed = false },
+                    shape = RoundedCornerShape(50)) {
+                    Text(tr("Hide profile"),
+                        color = theme.onSheet) }
+            }
+        }
+    }
+    body("Search text, notification text, calendar titles, precise location and learned habits never travel.")
     head("Export / import")
     body("Save or restore your launcher settings, layout and categories as a file.")
     BackupSettings()
@@ -654,11 +807,11 @@ fun CapsuleIntentCard(prefs: Prefs,
     val (app, ranking) = appPick
     if (app.packageName ==
             CapsuleIntentState.dismissedPkg) return
-    androidx.compose.material3.Surface(
+    CapsuleSolidSurface(
         shape = RoundedCornerShape(24.dp),
-        color = theme.islandBg,
-        shadowElevation = 10.dp,
-        // v146: surface/radius/frosted glass match
+        borderColor = BookAiPurple,
+        borderWidth = 1.5.dp,
+        // v165 opaque expanded card; v146: radius match
         // the notification bubbles, border is the
         // Suggested/For now language — BookAiPurple
         // 1.5dp like the suggested dock icon frame,
@@ -666,11 +819,7 @@ fun CapsuleIntentCard(prefs: Prefs,
         // widget (Barney: smarter, like other
         // suggested in launcher).
         modifier = Modifier.fillMaxWidth()
-            .padding(top = 2.dp)
-            .border(1.5.dp,
-                BookAiPurple.copy(alpha = .9f),
-                RoundedCornerShape(24.dp))
-            .frostedGlass(theme, 24f)) {
+            .padding(top = 2.dp)) {
         // v146 layout (Barney screenshot): header
         // row (For now · Continue + close), then
         // icon + label + FULL reason wrapping,
@@ -801,16 +950,12 @@ fun BrowsingForNowCard(prefs: Prefs) {
     val theme = LocalDuoTheme.current
     var whyOpen by remember { mutableStateOf(false) }
     val pick = BrowsingForNowState.pick ?: return
-    androidx.compose.material3.Surface(
+    CapsuleSolidSurface(
         shape = RoundedCornerShape(24.dp),
-        color = theme.islandBg,
-        shadowElevation = 10.dp,
+        borderColor = BookAiPurple,
+        borderWidth = 1.5.dp,
         modifier = Modifier.fillMaxWidth()
-            .padding(top = 2.dp)
-            .border(1.5.dp,
-                BookAiPurple.copy(alpha = .9f),
-                RoundedCornerShape(24.dp))
-            .frostedGlass(theme, 24f)) {
+            .padding(top = 2.dp)) {
         Column(Modifier.padding(
                 horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment =

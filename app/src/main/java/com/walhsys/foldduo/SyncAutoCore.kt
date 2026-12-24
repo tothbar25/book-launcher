@@ -70,7 +70,7 @@ val ECOSYSTEM_APPS: List<EcosystemApp> = listOf(
     // shipped intent-locker-v010.apk 23 Dec 2026.
     // v157: syncService = true (full peer).
     EcosystemApp(
-        LOCKER_PACKAGE, "Boo(k) Intent Locker",
+        LOCKER_PACKAGE, "Boo(k) Intent Vault",
         "983702908e7ac0d248ee0d1e199b938b4022a6644e81b" +
             "903a14a8f934946bccc", syncService = true)
 )
@@ -105,7 +105,7 @@ fun verifyEcosystemAppAny(packageName: String,
  *  the certificate already proved it is genuine. */
 fun syncConnectingLabel(displayName: String): String =
     "$displayName is recognised on this device; " +
-        "Intent Engine sync will connect by itself " +
+        "Intent Network will connect by itself " +
         "when it is ready."
 
 /** Sibling apps (everyone except ourselves). */
@@ -133,6 +133,43 @@ fun verifyAutoJoinProof(identity: SyncIdentity,
         nonceB64, challengerPackage, proverPackage))
     v.verify(syncUnb64(signatureB64))
 } catch (e: Exception) { false }
+
+/** Signed ACK closing the mutual exchange (one-truth
+ *  contract, all apps): after PROVE verifies, the
+ *  server signs these bytes with its identity key
+ *  and returns them in the PROVE reply (proof extra
+ *  / trailing parcel string, pairing identity
+ *  alongside). The initiator records joined +
+ *  lastVerifiedAt only after verifying this ACK
+ *  against the identity from HELLO. A bare code 1
+ *  from an older sibling is still accepted (its
+ *  server recorded us before replying), but a
+ *  present ACK that does not verify is
+ *  proof-failed, never live. Domain-separated from
+ *  the challenge bytes so an ACK can never be
+ *  replayed as a proof. Pure. */
+fun autoJoinAckBytes(nonceB64: String,
+                     serverPackage: String,
+                     initiatorPackage: String):
+        ByteArray =
+    ("BOOKAUTO1-ACK|$nonceB64|$serverPackage|" +
+        initiatorPackage).toByteArray(Charsets.UTF_8)
+
+fun verifyAutoJoinAck(identity: SyncIdentity,
+                      nonceB64: String,
+                      serverPackage: String,
+                      initiatorPackage: String,
+                      signatureB64: String): Boolean {
+    if (signatureB64.isBlank()) return false
+    return try {
+        val v = Signature.getInstance("SHA256withECDSA")
+        v.initVerify(ecPublicKey(
+            syncUnb64(identity.signPublicKeyB64)))
+        v.update(autoJoinAckBytes(nonceB64,
+            serverPackage, initiatorPackage))
+        v.verify(syncUnb64(signatureB64))
+    } catch (e: Exception) { false }
+}
 
 enum class AutoJoinDecision {
     /** Verified sibling present: join now, no prompt. */
@@ -167,16 +204,16 @@ fun intentSyncStatusLabel(syncEnabled: Boolean,
                           siblingNames: List<String>): String =
     when {
         !syncEnabled ->
-            "Intent Engine sync is off (sync is paused)."
+            "Intent Network is off (sync is paused)."
         !autoEnabled ->
-            "Intent Engine sync with apps on this device " +
+            "Intent Network with apps on this device " +
                 "is paused."
         siblingNames.isEmpty() ->
-            "Intent Engine sync is on. No other Boo(k) " +
+            "Intent Network is on. No other Boo(k) " +
                 "app found on this device yet — it will " +
                 "connect by itself when one is installed."
         else ->
-            "Intent Engine sync is on with " +
+            "Intent Network is on with " +
                 siblingNames.joinToString(", ") +
                 " on this device. No pairing needed — " +
                 "recognised automatically."
@@ -211,24 +248,70 @@ fun joinBackoffActive(failures: Int, lastAttemptAt: Long,
     failures > 0 && lastAttemptAt > 0 &&
         now - lastAttemptAt < joinBackoffMs(failures)
 
-/** v156 refusal reason codes (protocol amendment
- *  23 Dec, browser v0.9.4 mirror): server reply 0
- *  may append paused/unverified/bad-identity/
- *  proof-failed. Plain status for a cert-verified
- *  sibling — never rejected/ignored wording. */
+/** Handshake reason codes — one set, all apps
+ *  (one-truth contract): proof-failed /
+ *  cert-mismatch / paused / timeout / no-answer.
+ *  Legacy wire reasons map onto it: "unverified" =
+ *  pinned certificate did not match,
+ *  "bad-identity" = identity could not be proven.
+ *  Unknown/blank reads as the caller's fallback
+ *  (what actually happened on this side). Pure. */
+const val SYNC_REASON_PROOF_FAILED = "proof-failed"
+const val SYNC_REASON_CERT_MISMATCH = "cert-mismatch"
+const val SYNC_REASON_PAUSED = "paused"
+const val SYNC_REASON_TIMEOUT = "timeout"
+const val SYNC_REASON_NO_ANSWER = "no-answer"
+
+fun normaliseSyncReason(raw: String,
+                        fallback: String): String =
+    when (raw.trim().lowercase()) {
+        SYNC_REASON_PROOF_FAILED,
+        SYNC_REASON_CERT_MISMATCH,
+        SYNC_REASON_PAUSED,
+        SYNC_REASON_TIMEOUT,
+        SYNC_REASON_NO_ANSWER -> raw.trim().lowercase()
+        "unverified" -> SYNC_REASON_CERT_MISMATCH
+        "bad-identity" -> SYNC_REASON_PROOF_FAILED
+        else -> fallback.ifBlank {
+            SYNC_REASON_NO_ANSWER }
+    }
+
+/** Plain words for a reason code, code kept visible
+ *  so it can be quoted exactly. Pure. */
+fun syncReasonPlain(reason: String): String =
+    when (normaliseSyncReason(reason,
+            SYNC_REASON_NO_ANSWER)) {
+        SYNC_REASON_PROOF_FAILED ->
+            "identity proof didn't verify " +
+                "(proof-failed)"
+        SYNC_REASON_CERT_MISMATCH ->
+            "signing certificate doesn't match the " +
+                "pinned Boo(k) certificate " +
+                "(cert-mismatch)"
+        SYNC_REASON_PAUSED ->
+            "sync is paused in that app (paused)"
+        SYNC_REASON_TIMEOUT ->
+            "the check timed out (timeout)"
+        else -> "that app didn't answer (no-answer)"
+    }
+
+/** Plain status for a refused handshake. Paused in
+ *  the sibling is calm; every other fresh refusal
+ *  is Couldn't verify with the plain reason code. */
 fun syncRefusalLabel(displayName: String,
                      reason: String): String =
-    when (reason) {
-    "paused" -> "$displayName is recognised on " +
-        "this device; sync is paused in " +
-        "$displayName, so they will connect by " +
-        "itself when it is switched back on there."
-    "unverified" -> "$displayName is recognised " +
-        "on this device but could not verify this " +
-        "app yet; they will keep trying by " +
-        "themselves. Updating both Boo(k) apps " +
-        "usually fixes this."
-    else -> syncConnectingLabel(displayName)
+    when (normaliseSyncReason(reason,
+            SYNC_REASON_NO_ANSWER)) {
+    SYNC_REASON_PAUSED ->
+        "$displayName is recognised on this " +
+            "device; sync is paused in " +
+            "$displayName, so they will connect by " +
+            "itself when it is switched back on " +
+            "there. (paused)"
+    else -> "Couldn't verify $displayName: " +
+        syncReasonPlain(reason) + ". They will " +
+        "keep trying by themselves; updating " +
+        "both Boo(k) apps usually fixes this."
 }
 
 /** v157 communicator contract (all Boo(k) apps):
@@ -257,3 +340,188 @@ const val SYNC_EXTRA_REASON = "reason"
  *  no nonce fall back to the latest slot. Pure. */
 fun syncPendingKey(claimed: String, nonce: String):
         String = "$claimed|$nonce"
+
+/** Take a pending challenge (one-truth contract,
+ *  Vault v0.4.4): a non-blank echoed nonce takes
+ *  the EXACT claimed|nonce slot — an unknown echo
+ *  returns null and touches nothing (never consume
+ *  another HELLO's pending; the caller answers
+ *  timeout). That latest-pending fallback for an
+ *  unknown echo cascaded proof-failed across
+ *  racing HELLOs (rejected foldduo). Only a blank
+ *  echo (older binder client that sends no nonce)
+ *  falls back to that package's latest slot; the
+ *  proof still must verify against it. Values are
+ *  (createdAt, pending). Pure. */
+fun <T> takePendingChallenge(
+        pending: MutableMap<String, Pair<Long, T>>,
+        claimed: String, nonceEcho: String): T? {
+    if (nonceEcho.isNotBlank())
+        return pending.remove(
+            syncPendingKey(claimed, nonceEcho))?.second
+    val best = pending.entries
+        .filter { it.key.startsWith("$claimed|") }
+        .maxByOrNull { it.value.first } ?: return null
+    return pending.remove(best.key)?.second
+}
+
+/** ONE-TRUTH communicator status (v160, same
+ *  contract in all three apps; Barney screenshots
+ *  24 Dec: Browser live / Launcher couldn't verify
+ *  / Vault connecting for the same reality).
+ *  Connected · live ONLY after a mutual verified
+ *  exchange completed: HELLO -> challenge -> PROVE
+ *  verified -> signed ACK verified by the
+ *  initiator; both sides record joined +
+ *  lastVerifiedAt. A ping answered, a recognised
+ *  certificate, or a stale join record alone is
+ *  NEVER live. Couldn't verify only after a fresh
+ *  probe failure (or a certificate mismatch
+ *  checked just now), with the plain reason code;
+ *  stale failures expire, and reset on success and
+ *  on app update. Opening the Sync screen runs a
+ *  fresh foreground probe to both siblings
+ *  (bypassing join backoff) and the status updates
+ *  in place. Pure derivation, Vault mirror. */
+enum class SiblingLinkStatus {
+    CONNECTED_LIVE, CONNECTING, COULDNT_VERIFY,
+    PAUSED, NOT_INSTALLED
+}
+
+/** Persisted per-sibling probe outcomes. */
+const val SIBLING_PROBE_NONE = ""
+const val SIBLING_PROBE_PROBING = "probing"
+const val SIBLING_PROBE_LIVE = "live"
+const val SIBLING_PROBE_FAILED = "failed"
+
+/** A failure only drives Couldn't verify while
+ *  fresh and no older than the last verified
+ *  exchange. */
+const val SIBLING_FAILURE_FRESH_MS = 15 * 60_000L
+
+fun siblingFailureFresh(probeAt: Long,
+                        lastVerifiedAt: Long,
+                        now: Long): Boolean =
+    probeAt > 0 && probeAt >= lastVerifiedAt &&
+        now - probeAt < SIBLING_FAILURE_FRESH_MS
+
+/** The one derivation. Joined alone (legacy record
+ *  with no lastVerifiedAt) is Connecting, not live:
+ *  the foreground probe re-verifies and stamps it.
+ *  Legacy outcomes map in: "couldnt-verify" =
+ *  failed, "paused-there" = failed/paused,
+ *  "connecting" = probing. Join backoff/failure
+ *  counts never drive this status. Pure. */
+fun siblingLinkStatus(
+        installed: Boolean,
+        certVerified: Boolean,
+        joined: Boolean,
+        syncOn: Boolean,
+        lastVerifiedAt: Long,
+        probeOutcome: String,
+        probeReason: String,
+        probeAt: Long,
+        now: Long): SiblingLinkStatus {
+    if (!installed)
+        return SiblingLinkStatus.NOT_INSTALLED
+    if (!syncOn) return SiblingLinkStatus.PAUSED
+    if (!certVerified)
+        return SiblingLinkStatus.COULDNT_VERIFY
+    val verified = joined && lastVerifiedAt > 0
+    val outcome = when (probeOutcome) {
+        "couldnt-verify" -> SIBLING_PROBE_FAILED
+        "paused-there" -> SIBLING_PROBE_FAILED
+        "connecting" -> SIBLING_PROBE_PROBING
+        else -> probeOutcome
+    }
+    val reason = if (probeOutcome == "paused-there")
+        SYNC_REASON_PAUSED else probeReason
+    if (outcome == SIBLING_PROBE_LIVE && verified)
+        return SiblingLinkStatus.CONNECTED_LIVE
+    if (outcome == SIBLING_PROBE_FAILED &&
+            siblingFailureFresh(probeAt,
+                lastVerifiedAt, now))
+        return if (normaliseSyncReason(reason,
+                SYNC_REASON_NO_ANSWER) ==
+                SYNC_REASON_PAUSED)
+            SiblingLinkStatus.PAUSED
+        else SiblingLinkStatus.COULDNT_VERIFY
+    if (verified)
+        return SiblingLinkStatus.CONNECTED_LIVE
+    return SiblingLinkStatus.CONNECTING
+}
+
+/** Short status label shown after the app name. */
+fun siblingLinkLabel(status: SiblingLinkStatus):
+        String = when (status) {
+    SiblingLinkStatus.CONNECTED_LIVE ->
+        "Connected \u00b7 live"
+    SiblingLinkStatus.CONNECTING -> "Connecting\u2026"
+    SiblingLinkStatus.COULDNT_VERIFY ->
+        "Couldn't verify"
+    SiblingLinkStatus.PAUSED -> "Paused"
+    SiblingLinkStatus.NOT_INSTALLED ->
+        "not installed on this device"
+}
+
+/** Headline over per-sibling states (one-truth
+ *  contract): Connected · live only when EVERY
+ *  installed sibling is live; any Couldn't verify
+ *  makes the headline Couldn't verify; Paused
+ *  when sync is off here; otherwise Connecting…
+ *  (including no sibling installed yet). Pure. */
+fun siblingHeadlineStatus(
+        states: List<SiblingLinkStatus>,
+        syncOn: Boolean): SiblingLinkStatus {
+    if (!syncOn) return SiblingLinkStatus.PAUSED
+    val installed = states.filter {
+        it != SiblingLinkStatus.NOT_INSTALLED }
+    if (installed.isNotEmpty() && installed.all {
+            it == SiblingLinkStatus.CONNECTED_LIVE })
+        return SiblingLinkStatus.CONNECTED_LIVE
+    if (installed.any {
+            it == SiblingLinkStatus.COULDNT_VERIFY })
+        return SiblingLinkStatus.COULDNT_VERIFY
+    return SiblingLinkStatus.CONNECTING
+}
+
+/** Persisted per-sibling probe outcome lines:
+ *  "pkg|outcome|reason|at", outcome probing /
+ *  live / failed (legacy connecting /
+ *  couldnt-verify / paused-there still parse and
+ *  map in siblingLinkStatus). Pure helpers so the
+ *  store format is pinned by tests. */
+fun siblingLinkLine(pkg: String, outcome: String,
+                    reason: String, at: Long): String =
+    "$pkg|$outcome|${reason.replace('|', '/')}|$at"
+
+fun parseSiblingLink(text: String, pkg: String):
+        Triple<String, String, Long> {
+    for (line in text.lines()) {
+        val p = line.split("|")
+        if (p.size == 4 && p[0] == pkg)
+            return Triple(p[1], p[2],
+                p[3].toLongOrNull() ?: 0L)
+    }
+    return Triple("", "", 0L)
+}
+
+fun withSiblingLink(text: String, pkg: String,
+                    outcome: String, reason: String,
+                    at: Long): String =
+    (listOf(siblingLinkLine(pkg, outcome, reason, at)) +
+        text.lines().filter {
+            it.isNotBlank() &&
+                !it.startsWith("$pkg|") })
+        .joinToString("\n")
+
+/** Drop reject-log lines for one sibling (a fresh
+ *  verified exchange resets its stale failures).
+ *  Lines are "time — rejected: pkg (reason)".
+ *  Pure. */
+fun clearRejectsFor(log: String, pkg: String): String =
+    log.lines().filter {
+        it.isNotBlank() &&
+            !it.contains("rejected: $pkg ") &&
+            !it.contains("rejected: $pkg(")
+    }.joinToString("\n")

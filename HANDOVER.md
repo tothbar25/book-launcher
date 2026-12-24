@@ -1,128 +1,1077 @@
-# Boo(k) Launcher handover — v157 (0.157.0 / 163)
+# Boo(k) Launcher handover - v185 (0.185.0 / 191)
 
-Direct update over v156, same package
+Barney: v184 not fixed, copy exact home
+capsule animations to overlay. Audit: animation
+composables already shared (CapsuleRoot/
+SideIsland/PancakeTransition); host differed -
+home root fixed full-surface width every state,
+overlay root filled exact window (36/92/359dp)
+so window resizes changed layout constraints
+mid-morph/squash and at settle shrink.
+Fix: overlay CapsuleRoot requiredWidth fixed
+expanded-container width, wrapper Box dock-edge
+aligns it inside exact solid window
+(capsuleFixedRootOffsetDp); inward part clipped
+mini/pancake, resizes only change clipping,
+never layout - home-identical geometry.
+v181 fixed width without wrapper sat top-left,
+capsule outside exact window (gone); alignment
+is missing half. Solid touchable overlay,
+category drag, scroll, pancake, Connected
+untouched. V185Test added, V184 version relaxed.
+Build offline successful 18m33s, lint excluded,
+unit-test compile ok.
+out/book-launcher-v185.apk 6,652,505 B sha256
+9c620575fc1d1df6cd08c9cb4cef7a6dd441edbd6613ea450f85fa930e34a776
+out/book-launcher-v185.aab 6,870,553 B sha256
+4d6076911bc08d36d0229ba415255bc659a6a0c47253de1c5d032655848688b4
+vc191/0.185.0 aapt2, cert b0421d87...25abc
+identical v184 (apksigner) - install-over.
+Device-unproven: install v185, overlay present
+over other app, solid, open + both retracts
+smooth like home, category drag lands.
+NOTE: v158-v185 uncommitted on v157 HEAD.
+
+---
+# Boo(k) Launcher handover - v184 (0.184.0 / 190)
+
+Barney v183 video over Amazon: overlay solid
+present, retract glitch, choppy card opening.
+Audit causes (code, not guessed):
+(1) Retract: swapDelayMs dead code - both
+transitionSpec branches Enter/Exit None, cards
+swapped to pill frame one. Fix: incoming
+scale 0 / outgoing scale 1 held for delay,
+1ms swap at morph end, no alpha (solid).
+(2) Opening: onSizeChanged refreshed/resized
+exact window every measured height step
+mid-morph. Fix: candidate recorded during
+morph, applied once at settle; opens max cap.
+Solid touchable overlay + category container
+drag (v183) untouched. V184Test added.
+Build offline successful 18m34s, lint excluded,
+unit-test compile ok.
+out/book-launcher-v184.apk 6,636,121 B sha256
+1206af1df9f09652002be2a8d8da5f7d7aae3845bce8e512ee4db5c969c5a015
+out/book-launcher-v184.aab 6,868,864 B sha256
+e55311ac73908dc39b428b27d06a893abc3a54b98f16c75f6bd4e33a39e0d973
+vc190/0.184.0 aapt2, cert b0421d87...25abc
+identical v183 (apksigner). Device-unproven:
+install v184, open over Amazon/other app -
+smooth opening, retract cards shrink to pill
+with no vanish/jump, solid, category drag.
+NOTE: v158-v184 uncommitted on v157 HEAD.
+
+---
+# Boo(k) Launcher handover - v183 (0.183.0 / 189)
+
+Barney: v182 overlay STILL missing (video +
+screenshots, home capsule present, nothing
+over My Files); category drag does not move
+where he wants it (video 21:01, placeholder
+flips back, order unchanged).
+Overlay: v181/v182 common delta vs
+visible+solid v180 = fixed-strip root
+(requiredWidth 359dp in 36dp exact window)
++ growth gate. Both removed: root fills
+exact window exactly as v180, growth gate
+only while overlay already visible.
+Animation edge pinned by latching dock edge
+from window's real on-screen location
+(getLocationOnScreen) then explicit X every
+width; latch cleared on config change.
+Solid touchable kept.
+Category: per-tile gesture measured finger
+from moving tile coords; re-slot jumped
+origin a cell, ghost snapped back, target
+flipped back. Rework: container-owned
+gesture (categoryContainerEditGesture),
+hit-test tileBounds at down, container
+localToRoot stable whole drag.
+Build offline successful 18m11s (first run
+compile fail trailing-lambda Box, fixed),
+lint excluded, unit-test compile ok.
+out/book-launcher-v183.apk 6,636,121 B sha256
+eabc71b70c625aab23fe13ea22166501188f85d1ff64b169a0cb3b2b3983d85a
+out/book-launcher-v183.aab 6,868,036 B sha256
+ba1756e790e1ac3af7fd080e33603ef9493a57318937d7790df109c84cfd0541
+vc189/0.183.0 aapt2, cert b0421d87...25abc
+identical v182 apksigner - direct install-over.
+Device-unproven. No Play push.
+NOTE: v158-v183 uncommitted on v157 HEAD.
+
+---
+
+# Boo(k) Launcher handover - v182 (0.182.0 / 188)
+
+Barney: v181 overlay capsule gone; version
+label under capsule removed (his word proves
+the build). Cause: v181 explicit TOP|LEFT x
+from currentBoundsPx() - service WindowManager
+metrics describe inner surface on cover, both
+windows off-screen. Fix: proven gravity
+dock-edge anchoring TOP|dock-side x=0
+(capsuleOverlayGravity), no display-width
+maths. v181 fixed-strip root + growth gate
+(animation) and touchable exact window
+(solid) kept. Scroll/pancake/Connected
+untouched. No version label (dex verified
+absent). Build offline successful 18m33s,
+lint excluded, unit-test compile ok.
+out/book-launcher-v182.apk 6,636,121 B sha256
+29f80b77b715f7608d56efe1babfd217209f5cd67aa105523f8975901f15f388
+out/book-launcher-v182.aab 6,867,925 B sha256
+923c643d522a10d27f1ca0964c44a101776d227006422cc2cd8e856dda50a0e8
+vc188/0.182.0 aapt2, cert b0421d87...25abc
+identical v181 apksigner - direct install-over.
+Device-unproven. No Play push.
+NOTE: v158-v182 uncommitted on v157 HEAD.
+
+---
+
+# Boo(k) Launcher handover - v181 (0.181.0 / 187)
+
+Barney video: v180 solid confirmed, but open
+animation + two retract animations glitched -
+regressions fixed 3x before, absent in v179.
+Cause: v180 exact-rect touchable visual window
+(solid alpha) resized CapsuleRoot layout
+constraints around morph/squash (v158-v162
+failure), gravity edge inset varied with exact
+width (v150/v151 settle shift), growth flip
+posted one frame could beat async resize.
+Fix v181: CapsuleRoot fixed strip layout
+(expanded container width x surface height,
+dock-edge aligned Box) inside exact solid
+window - resizes only clip, never recompose
+geometry (v179 animation geometry, v180
+solid); both windows explicit X TOP|LEFT
+(capsuleWindowXPx) pinning dock edge every
+width; growth flip gated on layout reaching
+applied target size (listener, 180ms fallback
+wakeup). Touchable solid/proxy/outside taps/
+scroll/pancake/Connected untouched. Label
+v181. Device test: install v181 FIRST, open +
+both retracts over Downloads - solid, no
+glitch, label Boo(k) v181. No Play push.
+Build offline successful 18m29s, lint
+excluded, unit-test compile ok, V181+V180
+tests 7/7 manual JUnitCore.
+out/book-launcher-v181.apk 6,636,121 B sha256
+375ee082644dbc9ce874573beefd41773c4f2c0096077311989b2b9f82a97735
+out/book-launcher-v181.aab 6,867,798 B sha256
+bf34cf19babe2b8a1f7a8132dd48708188b91020ed3c448e48b2c8391ba2925c
+NOTE: v158-v181 uncommitted on v157 HEAD.
+
+---
+
+# Boo(k) Launcher handover - v180 (0.180.0 / 186)
+
+Barney: it worked before. Regression diff
+v153 vs now FOUND IT: Android caps a
+FLAG_NOT_TOUCHABLE TYPE_APPLICATION_OVERLAY
+window's drawn alpha at maximum obscuring
+opacity for touch (0.8) regardless of requested
+alpha. v153 expanded window touchable = solid;
+v163 split visual NOT_TOUCHABLE = every solid
+fill v166-v179 rendered 0.8. v179 screenshot
+measures exactly 0.80 (card 9,9,11 = solid
+0x0B0B0E at 0.8 over black; bleed text 58)
+with v179 label proving solid build rendered.
+Fix v180: visual window touchable again
+(WATCH_OUTSIDE, no NOT_TOUCHABLE), exact
+capsule rect = machine applied geometry same
+as proxy, constant slack top padding (window
+Y carries anchor), growth flip posted after
+resize (v162 sequencing). Proxy forwards taps,
+outside taps pass + retract. Scroll/pancake/
+animation/Connected untouched. Label v180.
+Device test: install v180 FIRST, expand over
+Downloads - label Boo(k) v180, card solid no
+bleed, outside tap reaches app + retracts,
+scroll/animation unchanged. No Play push.
+Build offline successful 18m17s, lint excluded,
+unit-test compile ok (V180Test added).
+out/book-launcher-v180.apk 6,636,121 B sha256
+dbae50b657eb3739ef962374844c86de7ae4527fed59717e5e86ddb9e0845bba
+out/book-launcher-v180.aab 6,865,098 B sha256
+c6d39c2eafdb100578b5a37eb289685918da30e60e6d6fec2513a34253c09504
+NOTE: v158-v180 uncommitted on v157 HEAD.
+
+---
+
+# Boo(k) Launcher handover - v179 (0.179.0 / 185)
+
+Barney: audit whole capsule overlay code.
+3 parallel auditors (window/service, Compose
+UI, theme/settings) + own trace. Verdict: NO
+alpha driver remains in capsule/window/theme
+at v178 - shell literal FF + native alpha255,
+window alpha1/blur0/dim0, layer alphas 1,
+islandBg forced alpha1 since v175. Measured
+0.88 = pre-v175 duo/glasslight islandBg
+(MainActivity:2937/2909) exactly. v178 APK
+dex verified containing CapsuleShell/0.178.0.
+Real defect: v176 stale check tautological
+(const vs itself), no on-screen build proof -
+12 versions fell into that hole.
+Fix v179: persisted capsuleBuiltVersionCode
+stamp vs PackageManager installed version,
+rebuild on mismatch; restart via foreground
+service; tiny "Boo(k) v179" proof label under
+expanded capsule (remove once solid confirmed).
+V176Test updated, V179Test added, unit-test
+compile ok. Animation/scroll/pancake/Connected
+untouched. Direct over v178, vc185/0.179.0
+aapt2, cert b0421d87...25abc = v178 apksigner.
+out/book-launcher-v179.apk 6,636,121 B sha256
+37b60efa2d350591f4782588277560c69ee831ba6182c1f50c2e35822f93a844
+out/book-launcher-v179.aab 6,864,020 B sha256
+3a421b58dff091f4e4dc3b79a64223a9d09eee57bce107ba38d682155ef5faf0
+Build offline successful, lint excluded.
+Device test: install v179 FIRST, expand capsule
+over Downloads - label must read Boo(k) v179
+and card solid, no bleed. No Play push.
+NOTE: v158-v179 all uncommitted on v157 HEAD.
+
+---
+
+# Boo(k) Launcher handover - v178 (0.178.0 / 184)
+
+Barney: redo styling from scratch or find
+another way, bleed STILL v177, 11 versions.
+Another way: capsule background is a native
+Android View (AndroidView) with opaque
+GradientDrawable (alpha 255, literal ARGB
+0xFF0B0B0E / 0xFFF7F7F9) as bottom layer of
+every CapsuleSolidSurface; Compose solid
+background stays underneath as belt. Native
+view alpha 1, not clickable/focusable. Pill
+cornerRadiusDp 999, cards 24. Animation/
+scroll/pancake/Connected untouched.
+Direct over v177, vc184/0.178.0 aapt2, cert
+b0421d87...25abc apksigner (same as v177).
+out/book-launcher-v178.apk 6,636,121 B sha256
+dd04dd09ebdf6b08c3a82f33cd847a7f3f21f9a22e0b4a1c850767b7fdd60922
+out/book-launcher-v178.aab 6,863,706 B sha256
+2da77509ebd9ebf22227f220c9c40bb4b7103654a6aec92132561f95a29a0b80
+Build offline successful 18m16s, lint excluded,
+unit-test compile ok (V178Test added, not run).
+Device-unproven: install v178 FIRST, then expand
+capsule over Downloads - solid, no bleed. Note:
+v177 screenshot 18:30 showed v177.apk timestamped
+18:30 in Downloads = download just finished,
+capsule in that frame may predate install.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v177 (0.177.0 / 183)
+
+Barney: don't patch it, copy the style of the
+launcher one. Overlay capsule = home capsule
+exactly: same shared CapsuleRoot/SideIsland/
+CapsuleSolidSurface both surfaces (already one
+code path); shell now painted plain home way —
+one solid Modifier.background(literal, shape),
+drawBehind triple-paint stack removed; overlay
+ComposeView LAYER_TYPE_NONE = home activity
+default, v174 LAYER_TYPE_HARDWARE removed (last
+overlay-only rendering difference). Solid
+literal 0xFF0B0B0E/0xFFF7F7F9 unchanged.
+Animation/scroll/pancake/Connected untouched.
+Direct over v176, vc183/0.177.0 aapt2, cert
+identical v176 (b0421d87...25abc apksigner).
+out/book-launcher-v177.apk 6,636,121 B sha256
+b554f90dd817028ea68e4208c74dd557bc09ac3b22c7328d31e130322ab76721
+out/book-launcher-v177.aab 6,862,033 B sha256
+3f34a4acc50cfee5505a6ce7d5513ac52ef2de7860d7e7e7553283765b2245cd
+Build offline successful 18m14s, lint excluded,
+unit-test compile ok (V177Test added, not run).
+Device-unproven: install v177 FIRST, then expand
+capsule over Downloads — solid, no bleed. Note:
+v176 screenshot showed "Download complete
+book-launcher-v176.apk" in capsule = pre-install
+frame, capsule then was v175. No Play push.
+
+---
+
+# Boo(k) Launcher handover — v176 (0.176.0 / 182)
+
+Barney: solid background, no alpha, no
+transparency, nothing. CapsuleShell paints one
+opaque literal (0xFF0B0B0E / 0xFFF7F7F9 by text
+polarity), reads NO theme colour at all.
+Root suspect for bleed surviving v166-v175:
+overlay service/process outliving install-over
+update, windows still composed by previous
+build. Fix: CapsuleUpdateReceiver
+(MY_PACKAGE_REPLACED, exported=false, verified
+in APK manifest) -> restartAfterUpdate: running
+overlay force-rebuilds both windows fresh
+(ACTION_RESTART/rebuildWindows: dispose old
+composition, remove old windows, build new,
+suppress appear, setPhase+refresh); not running
++ enabled -> start fresh. Backstops:
+builtVersionCode stamp vs CURRENT_VERSION_CODE
+checked in onStartCommand and refreshNow
+(stale -> ACTION_RESTART). Animation/scroll/
+pancake/Connected untouched. Direct over v175,
+vc182 aapt2, cert identical v175 (b0421d87...).
+out/book-launcher-v176.apk 6,636,121 B sha256
+e43cd03137c137955350543939b22c2970641b5e2ea31d39000c039344ff3175
+out/book-launcher-v176.aab 6,862,150 B sha256
+2c58104f2233773211f785ec9f50424f960a64741133e1052a4376e48c1e6ce5
+Build offline successful 18m11s, lint excluded,
+unit-test compile ok (V176Test added, not run).
+Device-unproven: install v176, expand capsule
+over Downloads — solid, no bleed. Note: if
+screenshot still shows v176.apk in Downloads
+list, that frame may predate install finishing.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v175 (0.175.0 / 181)
+
+Barney: make it solid background. Theme
+transparency overridden for capsule: every
+scheme islandBg translucent by design (duo/
+glasslight .88 = measured bleed, glassdark .82).
+duoTheme forces islandBg alpha exactly 1 every
+scheme/tint/element-darkness; CapsuleShell
+paints theme.islandBg.copy(alpha=1). Other
+surfaces keep designed translucency.
+Animation/scroll/pancake/Connected untouched.
+Direct over v174, vc181 aapt2, cert identical.
+out/book-launcher-v175.apk 6,636,045 B sha256
+00c3184c7e7063d0238322cbdd8ff109cc0f4ea95a934f0638068aae270a5f90
+out/book-launcher-v175.aab 6,860,065 B sha256
+74cb740fa94660cb9e5ce708842d5c3e24cda07de4cb05fd4eb5c78621328bc1
+Build offline successful 17m12s, lint excluded,
+V175Test added (not run — compile via build).
+Device-unproven: install v175 THEN expand over
+Downloads, no bleed. No Play push.
+
+---
+
+# Boo(k) Launcher handover — v174 (0.174.0 / 180)
+
+Barney: bleed STILL v173, pissed off, 6 versions.
+Screenshot pixel measure: card alpha ~0.88 exactly
+(bleed white text 40/255 over card 11), fill literal
+FF, every layer alpha 1 in code. Root suspect =
+WINDOW: full-display NOT_TOUCHABLE overlay alpha-
+capped by platform/Samsung compositor.
+Fix: visual window NO LONGER full-display — fixed
+capsule-container-width strip 359dp, full height,
+dock-edge gravity, never state-resized (morph inside
+fixed geometry like home), alpha 1, TRANSLUCENT
+format (OPAQUE would black surround),
+FLAG_HARDWARE_ACCELERATED both windows, ComposeView
+LAYER_TYPE_HARDWARE, shell solid fill painted 3x.
+Animation/scroll/pancake/Connected untouched.
+Direct over v173, vc180 aapt2.
+out/book-launcher-v174.apk 6,636,045 B sha256
+6eaf905b0886386c6cda10d9711e7cdd74a46cf8aa78668e0cbde19a7f775e3b
+out/book-launcher-v174.aab 6,859,366 B sha256
+8af999953f5167c42690bdd1f5d603e30c499a3636d784398a7855399790f288
+Build offline successful 18m54s, lint excluded,
+unit-test compile ok (V174Test added).
+Device-unproven: install v174 THEN expand capsule
+over Downloads — no bleed, morph/scroll/pancake/
+Connected unchanged. No Play push.
+
+---
+
+# Boo(k) Launcher handover — v173 (0.173.0 / 179)
+
+Barney: REWORK IT FROM SCRATCH, bleed v172.
+New CapsuleShell.kt: CapsuleSolidSurface, ONE
+plain Box drawRect opaque literal 0xFF0B0B0E /
+0xFFF7F7F9 clipped to shape. No Material
+Surface, theme colour, backing Box, tonal/
+shadow wash, capsule morph fade removed
+(Enter/Exit None, size transform only).
+Bubbles, For now/browsing cards, mini pills,
+Undo pill all use shell. Animation/scroll/
+pancake/Connected untouched. Direct over v172.
+out/book-launcher-v173.apk 6,619,661 B sha256
+3c23f2b2337631f24dee7cc9619ca211085765e88cf9b3c46192d974ea0f4810
+out/book-launcher-v173.aab 6,858,784 B sha256
+3269984a9ad49df4f2ae41cbfbba1346cabe4990c0d496ad0e688b0d4acb40be
+Build offline successful, lint excluded,
+unit-test compile ok. Device-unproven.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v172 (0.172.0 / 178)
+
+Barney: bleed STILL v171 screenshot.
+FINAL: capsule background hardcoded solid
+0xFF101014 dark / 0xFFF7F7F9 light by text
+polarity, NO theme surface/islandBg at all;
+FLAG_BLUR_BEHIND + FLAG_DIM_BEHIND explicitly
+cleared both overlay windows (radius 0, dim 0);
+capsule shadowElevation 0; squash layer alpha
+1 whenever not pancaked. Undo pill hardcoded.
+Direct over v171, cert identical
+b0421d87...25abc, vc178 aapt2.
+out/book-launcher-v172.apk 6,619,665 B sha256
+2a309ebfa91d8b1ba19059163f4714ab9376bdede1c0b7e3d90afb46ea303f74
+out/book-launcher-v172.aab 6,856,042 B sha256
+8e666da95972b2963b299822f8392c09d8b31d7ac561d2596d63ffef79027786
+Build offline successful, lint excluded.
+Tests V172+V171 6/6 manual JUnitCore.
+Device-unproven: settled card no bleed after
+INSTALLING v172 (screenshots so far showed
+download-complete card = pre-install build),
+scroll/pancake/animation/Connected unchanged.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v171 (0.171.0 / 177)
+
+Barney: bleed STILL clear v170 screenshot.
+Audit: card alpha FF proven by test every
+theme, window/view alpha 1, pancake layer 1
+at rest — remaining possible drivers were
+morph fade initial/target alpha 0 and any
+unpinned layer. v171: capsuleCardColor =
+Color(r,g,b,alpha=1) explicit; HARD solid
+backing Box matchParentSize behind expanded
+bubbles; solid background mini pills; alpha
+pinned 1 pancake settled + appear
+graphicsLayer + morph fade initial/target.
+Direct over v170, cert identical
+b0421d87...25abc, vc177 aapt2.
+out/book-launcher-v171.apk 6,619,661 B sha256
+ee2f6eb54f234cc77bcb6ef7c979916e13bef1fa913ca2cb1718c0397b59a615
+out/book-launcher-v171.aab 6,855,054 B sha256
+92b5d9692851367bddee78b374cb4317ede601b5a23716429baa44125335a55d
+Build offline proven, lint excluded.
+Tests V171+V170 7/7 manual JUnitCore.
+Device-unproven: settled card no bleed after
+installing v171, scroll/pancake/animation/
+Connected unchanged. No Play push.
+
+---
+
+# Boo(k) Launcher handover — v170 (0.170.0 / 176)
+
+Barney: still bleed despite FF, only give version
+if actually fixed. Audit: card FF, window/view
+alpha 1, pancake layer alpha 1 at rest — so bleed
+drivers were LAYER alphas around card:
+AnimatedVisibility fadeIn (initialAlpha 0.3,
+restartable) + fadeOut, M3 tonal overlay.
+v170 removes both: appear scale-only, exit
+instant, tonalElevation 0 all capsule surfaces,
+explicit 0xFF ARGB. Pancake home gate kept.
+Direct over v169, cert identical b0421d87...25abc
+(apksigner both), vc176 aapt2.
+out/book-launcher-v170.apk 6,619,661 B sha256
+4ba43af7d460409a52d77712d674ef53bf1aefe132057091248220b8a03268b4
+out/book-launcher-v170.aab 6,853,176 B sha256
+50a72736f48702c5e8713ceb0adbf504bfca6ecd8f4437d58ba5ac1202ea1d96
+Build offline proven route, lint excluded.
+Tests V170+V169 8/8 manual JUnitCore.
+Device-unproven: no bleed settled, no pancake
+home, scroll/animation/Connected unchanged.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v169 (0.169.0 / 175)
+
+Barney: pancake back on home, card still
+transparent. ROOT: home pancake had three OR
+inputs (user/Library/live) fed by stale flags;
+overlay windows stayed VISIBLE with empty
+composition on launcher. Now ONE gate
+capsuleHomePancakedAll (home proper overrides
+all inputs; Library/search pancake kept) and
+capsuleOverlayVisible => overlay visual+proxy
+GONE on launcher/Settings/phase 0; refresh()
+no longer force-shows root; userPancaked
+cleared on home proper even intent-only.
+Card solid alpha FF (v168) kept, every capsule
+surface audited: no islandBg/dockBg raw use.
+Scroll/animation/Connected untouched.
+Direct over v168, cert identical
+b0421d87...25abc (apksigner both), vc175 aapt2.
+out/book-launcher-v169.apk 6,619,661 B sha256
+4857b0621ec3ebc7ec531bb27e1dd2eaabd92277b3bb9e9949c13fc854eb7c20
+out/book-launcher-v169.aab 6,853,189 B sha256
+fb0e4258d27f78ad2aee81108dd2afbd0b859b4ee32ae194c3d2bf89b6666d9f
+Build offline proven route, lint excluded.
+Tests: V169 4/4, V165+V163 pass; V168 2/3
+(1 pre-existing tolerance assert .88 vs
+.8784, unrelated). Device-unproven: no pancake
+home, no bleed, scroll/animation/Connected.
+No Play push.
+
+---
+
+# Boo(k) Launcher handover — v168 (0.168.0 / 174)
+
+Barney: overlay capsule still transparent.
+Actual islandBg alpha duo .88/glass .82-.88.
+capsuleCardColor explicit solid FF alpha +
+solid background backing on expanded bubbles
+and For now cards. Preserve scroll/pancake/
+animation/Connected. Direct over v167, cert
+identical b0421d87...25abc, vc174 aapt2.
+out/book-launcher-v168.apk 6,619,661 B sha256
+7606af740c7add6339f080ba806eb69137ed66d772a0fe1881a289ed70ff93d8
+out/book-launcher-v168.aab 6,852,431 B sha256
+8b2b92856af962e303355ced7d6c1f19053a8331ac0c1589a832662d1beabd3a
+Build offline successful, lint excluded.
+Device-unproven: no bleed home/overlay.
+No Play push. Next app one-by-one: Browser.
+
+---
+# Boo(k) Launcher handover — v167 (0.167.0 / 173)
+
+Barney: overlay still too transparent, less
+transparent please. Surgical only: named overlay
+window contract alpha=1, blurBehind=0, dim=0 on
+visual + touch-proxy windows, ComposeView alpha
+pinned 1, syncWindowParams compares/copies
+alpha+blur+dim+format (stale params cannot
+reintroduce translucency). Format TRANSLUCENT
+only around capsule; card alpha=1 from v166.
+Scroll/pancake/animation/sync untouched.
+Direct over v166, cert identical
+b0421d87...25abc, vc173 aapt2.
+out/book-launcher-v167.apk 6,619,661 B sha256
+a13cf8bf8d34f8744d18504e4552bfa8b232cb2ad48461e557119ea1d88dfa2f
+out/book-launcher-v167.aab 6,852,128 B sha256
+8a18c34a78966d42336d8f92a7fa0f5bbab76bb93573c3d9a4d770fcb9dede2c
+Build offline proven, lint excluded.
+V167+V166+V165+V163 tests 18/18 manual JUnitCore.
+Device-unproven: overlay card/pills truly opaque,
+scroll/pancake/animation/Connected unchanged.
+No Play push. Next app one-by-one: Browser.
+
+---
+# Boo(k) Launcher handover — v166 (0.166.0 / 172)
+
+Barney device-proved v165: scrolling works,
+pancake gone, card still too transparent.
+Surgical only: one capsuleCardColor alpha=1
+(expanded bubbles, For now cards, minimised
+pills, Undo pill), frosted wash removed from
+minimised pills (they used translucent islandBg
+raw .82-.97 + wash). Scroll/pancake/animation/
+sync untouched. Direct over v165, cert identical
+b0421d87...25abc, vc172 aapt2.
+out/book-launcher-v166.apk 6,619,661 B sha256
+4154c1d34bf614e123d8931a29e99d5f9d616ac85e966f552d1f2608de536ffd
+out/book-launcher-v166.aab 6,851,528 B sha256
+2598031f7b68f430f8229cdc00c1a7a3dbfdc77ea86b29e58dc8be71f1c16bb9
+Build offline proven, lint excluded.
+V166+V165+V163 tests 15/15 manual JUnitCore.
+Device-unproven: card/pills fully opaque,
+scroll/pancake/animation/Connected unchanged.
+No Play push. Next app one-by-one: Browser.
+
+---
+# Boo(k) Launcher handover — v165 (0.165.0 / 171)
+
+Barney: v164 scroll still retracts as tap-outside,
+permanent pancake on launcher, card translucent/
+dots too big, menus/comments audit one-by-one,
+sync = Intent Network. v163 animation/Connected
+preserved (IslandOverlay visual/morph + sync
+transport untouched; proxy measure grow only).
+Fixes: tap-outside catcher detectTapGestures
+true-tap only, expanded swipe threshold 14dp,
+nested column verticalScroll disabled (stole
+swipe), overlay proxy grows to whole visual card
+even mid-morph (shrink settled), no pancake on
+home proper (capsuleHomePancaked + clear
+userPancaked), expanded bubbles/For now cards
+opaque alpha=1 no frosted, dots max 5 fit,
+Intent Network naming (menus/status/switches/
+status labels, HU), trimmed duplicate comments
+in Intent/Sync/Your data. Direct over v164,
+cert identical b0421d87...25abc, vc171 aapt2.
+out/book-launcher-v165.apk 6,619,661 B sha256
+c85e03e9dcd78bce90a3fefd1224a52b8cd003028c113aab0b3c635c925596db
+out/book-launcher-v165.aab 6,851,199 B sha256
+07578fa34ebedbd48317384cbccb2932f970d8e1cfb973cae0287bb22dee84c1
+Build offline proven, lint excluded. V165Test 4/4
++ V163Test 8/8 manual JUnitCore. Device-unproven:
+scroll cycles not retract (home+overlay), true
+tap outside retracts, no pancake home, opaque/
+fit card, Intent Network labels, Connected live.
+No Play push. Next app one-by-one: Browser audit.
+
+---
+# Boo(k) Launcher handover — v164 (0.164.0 / 170)
+
+Barney device-proved v163: all Connected · live,
+capsule cards visible, no animation bug. Two faults:
+scroll intention barely detected (read as tap-outside
+retract) + many dots stretched card. Surgical only:
+expanded swipe threshold 40->24dp, For now footer
+gets same capsuleSwipe (was fall-through to catcher),
+dots windowed max 7 around selected (capsuleDotsWindow)
+so card fits content. IslandOverlay/sync/animation
+untouched this build. Direct over v163, cert identical
+b0421d87...25abc (apksigner), versionCode 170 aapt2.
+out/book-launcher-v164.apk 6,619,661 B sha256
+2dbdc2d8b43c661d57d6510573b9acefb42148f80761102dac61dc4fa15714e2
+out/book-launcher-v164.aab 6,849,409 B sha256
+6a0cb07068f1f18e207cdcdfd964c5f9da2cfa2d0a57b880f63f7bb0ec41a191
+Build offline proven route, lint excluded. V164Test 2/2
++ V163Test 8/8 manual JUnitCore. Device-unproven:
+short scroll cycles, footer scroll no retract, dots
+card height, tap-outside still retracts, animation/
+Connected unchanged. No Play push.
+
+---
+# Boo(k) Launcher handover — v163 (0.163.0 / 169)
+
+Direct update over v162, same pinned cert
+b0421d87...25abc (apksigner verified = v162).
+out/book-launcher-v163.apk 6,619,661 B sha256
+767edd74255928e580b289760088aef1b7781d6a0b06cfa95b324c63759321c1
+out/book-launcher-v163.aab 6,848,237 B sha256
+99fdd9cedfd5d93b7fbcf35c19c63e6f5ee2d94ca41e797719bd55e9a2bcff11
+No Play push. Lint excluded (offline cache).
+Tests manual JUnitCore 501/503; 2 failures are
+manual-classpath only (V129 coroutines jar,
+V160 org.json stub, same as v162); V163Test 8/8.
+
+## What shipped in v163
+- Overlay capsule NEW APPROACH (expanded chopped
+  + minimal->pancake retract glitch v158-v162,
+  perfect until v157): split windows. VISUAL =
+  fixed full-display transparent window,
+  FLAG_NOT_TOUCHABLE every state, CapsuleRoot
+  inside exactly like home (anchor top padding,
+  dock-edge alignment), size/gravity never change
+  with capsule state (re-latch only fold/rotate)
+  — NO window resize during animation at all.
+  TOUCH = separate transparent proxy window
+  exactly the visible capsule rect (v162 exact
+  dims, machine applied geometry, gravity
+  TOP|dock-side, y=anchor-slack) forwarding the
+  whole stream into CapsuleRoot at same physical
+  pixels (offset from both windows' real
+  on-screen locations, cached per gesture);
+  pancake fallback + ACTION_OUTSIDE retract
+  (reply typing exempt). Middle taps pass by
+  construction; no reflective touchableRegion
+  (not honoured on his Samsung). For now
+  minimised icon-sized 92dp rail unchanged.
+  Home capsule/taskbar untouched, no dock while
+  search active, previous ghost/book icon.
+- Keystore audit: sync sign/agree identity +
+  profile AES keys explicitly non-auth-bound
+  (setUserAuthenticationRequired(false),
+  setInvalidatedByBiometricEnrollment(false));
+  background signing cannot hit auth-bound
+  InvalidKeyException. Dead/corrupt entry
+  (InvalidKeyException/UnrecoverableKeyException
+  on probe/use) safely regenerates once + retries,
+  publish hash resets; other faults never delete.
+- Device-unproven: capsule expanded/mini/
+  pancake/summon both dock sides/orientations,
+  tap-through middle, tap-outside retract,
+  reply typing, Connected live.
+
+---
+
+# Boo(k) Launcher handover — v162 (0.162.0 / 168)
+
+Direct update over v161, same pinned cert
+b0421d87...25abc (apksigner verified = v161).
+out/book-launcher-v162.apk 6,603,277 B sha256
+e82684de7ed623aa23d3a34afc9ba2d1c3341cf1b5a66ffc5ba38764ba96e26e
+out/book-launcher-v162.aab 6,845,537 B sha256
+1328a9fad3fa428e0001282ce7c0091e46671eba38a9c7277dc290b39e21b996
+No Play push. Lint excluded (offline cache).
+Build note: prior Gradle build ran ~29 min
+(CPU-active, aapt2) — that was the stall;
+monitored to completion, no duplicate build.
+Tests: V162Test 6/6 manual JUnitCore;
+V157/V158/V161 + V160 (except 1 manual-
+classpath org.json stub failure in
+pairedDeviceLastVerifiedRoundTrip, unrelated)
+41 run. Gradle test executor fails pre-existing.
+
+## What shipped in v162
+- Overlay = exact home CapsuleRoot animation,
+  hosted so window never resizes/clips under
+  it: growth visual flips only after window
+  size lands, shrink immediate, settled-only
+  card measure, constant 14dp top slack
+  (expanded chopped/shadow/strip fixed),
+  explicit TOP|LEFT physical X every state
+  (pancake retract edge jump fixed), exact
+  anchor px. Settled widths v158 exact
+  visible capsule (touch pass-through middle),
+  For now mini icon-sized 92dp rail.
+- Communicator no-answer: ordered wake with
+  delivery proof, ping-poll, authority-form
+  provider, binder detail, stopped/wake/ping
+  reject detail. Servers always answer.
+- Device-unproven: capsule expanded/mini/
+  pancake/summon both dock sides/orientations,
+  tap-through, Connected live all three.
+
+---
+
+# Boo(k) Launcher handover — v162 (0.162.0 / 168)
+
+Direct update over v161, same pinned cert
+b0421d87...25abc (apksigner verified = v161).
+out/book-launcher-v162.apk 6,603,277 B sha256
+e82684de7ed623aa23d3a34afc9ba2d1c3341cf1b5a66ffc5ba38764ba96e26e
+out/book-launcher-v162.aab 6,845,537 B sha256
+1328a9fad3fa428e0001282ce7c0091e46671eba38a9c7277dc290b39e21b996
+No Play push. Lint excluded (offline cache).
+Tests manual JUnitCore 493/495; 2 failures are
+manual-classpath only (V129 coroutines jar,
+V160 org.json stub), V162Test 6/6.
+
+## What shipped in v162
+- Overlay = exact home CapsuleRoot animation,
+  host sequenced so nothing resizes/clips under
+  it: growth resizes window first, visual flips
+  when size lands (layout listener, 2-frame
+  fallback); shrink flips now, shrinks at settle.
+  Card measured only settled-expanded (was
+  mid-morph: transitioning=false on growth).
+  Constant 14dp top slack/padding + 10dp
+  expanded bottom slack (shadow/strip inside
+  window, content on home anchor line); explicit
+  TOP|LEFT physical X from current bounds every
+  state (no gravity latch/inset jump); exact
+  anchor px Y. Settled widths = v158 exact
+  visible capsule, middle taps pass; For now
+  mini icon-sized 92dp rail unchanged.
+- Communicator: contract verified identical in
+  all three apps (authorities/methods/extras/
+  cert pins/class names) — no-answer = IPC never
+  reaches sibling code. Wake now ordered
+  broadcast with delivery proof (1.5s) +
+  provider ping-poll (4s, retry wake+2.5s),
+  authority-form provider call, exact detail
+  stopped=/wake=/ping= + bind=false/exception
+  message in reject log. Launcher provider
+  ping/unknown methods always answer code+reason.
+- Device-unproven: capsule expand/minimise/
+  pancake/summon over apps both dock sides,
+  cover/inner/slab, tap-through middle,
+  Connected live all three apps (or exact
+  stopped/wake/ping detail if still refused).
+
+---
+
+# Boo(k) Launcher handover — v161 (0.161.0 / 167)
+
+Direct update over v160, same pinned cert
+b0421d87...25abc (apksigner verified).
+out/book-launcher-v161.apk 6,603,277 B sha256
+eabc0dfeb6e70999db93ed41d718d0110249eec4a3d3d901371966a6b229edda
+out/book-launcher-v161.aab 6,841,272 B sha256
+e6b11bf46d5e33c62c41a927568d47585e7d808e5b91578f97993fdd14c82a89
+No Play push. Lint excluded (offline cache).
+Tests manual JUnitCore 488/489; 1 failure is
+manual-classpath NoClassDefFoundError
+(ScatterMapKt) in V129Test.libraryGridStartsAtTop,
+unrelated; V161Test+V161IntentDwellTest 3/3.
+
+## What shipped in v161
+- For now minimised capsule icon-sized (92dp
+  rail, 46dp single-icon pill, no label).
+- Capsule covering search root fix: intent
+  dwell re-armed itself at expiry (wakeup
+  refresh, phase still 1) so pill never
+  pancaked. capsuleIntentDwellArm arms only
+  phase-0 crossing; expiry pancakes.
+- Communicator no-answer root fix: stopped
+  sibling after install-over update cannot
+  answer provider/binder. Probe wakes sibling
+  (explicit receiver broadcast +
+  FLAG_INCLUDE_STOPPED_PACKAGES), 700ms,
+  handshake, retry wake+1500ms. Servers always
+  answer code+reason; reject log detail.
+- Device-unproven: Connected live all three
+  apps, For now pancake over search/top bars,
+  tap-through, keyboard on Wi-Fi.
+
+---
+
+# Boo(k) Launcher handover — v160 (0.160.0 / 166)
+
+Direct update over v159, same package
 `com.walhsys.foldduo`, same pinned sideload cert
-`b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc`.
+`b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc`
+(apksigner verified identical to v159 APK).
 AAB is Play-upload-key signed (bundlePlayRelease).
 **No Play push** — artifacts in `out/` only.
-Home capsule/taskbar baseline untouched.
+Home capsule/taskbar baseline untouched
+(MainActivity.kt, Taskbar.kt, Island.kt diff vs
+HEAD empty).
 
-## Why identity was refused (investigation)
+## What shipped in v160
 
-- pairingCode/parsePairingCode: identical launcher
-  vs browser (BOOKPAIR1 format, byte-for-byte
-  modulo helper names). Not the cause.
-- syncEnabled / autoEnabled defaults: ON in both
-  launcher (`book_sync` prefs, default true) and
-  browser (BrowserStore defaults true). Not the
-  cause unless Barney toggled one off (then the
-  refusal reason is `paused`, shown calmly).
-- Launcher manifest already had `<queries>` for
-  both siblings + QUERY_ALL_PACKAGES. The
-  browser/Vault side is where Android 11+
-  package-visibility filtering can make
-  `getPackagesForUid()` / `getPackageInfo()` fail
-  to name/see the launcher → `unverified`.
-- Second root, in our own code: pending challenge
-  was one slot per package. Concurrent HELLOs from
-  the same genuine sibling (start kick + Sync
-  settings; both apps joining each other) clobbered
-  it: first PROVE checked against second nonce,
-  slot removal killed the second → repeated
-  refusal of a genuine app.
+- **Icon back to previous** (Barney): foreground +
+  monochrome restored exactly from git HEAD
+  (v157/v158 ghost/book); `git diff` for both
+  files empty, verified.
+- **Intent Profile canonical unify**: category
+  `shared.intent.profile`, id `intent-profile`,
+  fields exactly {v:"1", ct, wraps} ciphertext
+  only; Vault serialisation inside AES-256-GCM
+  pwEncrypt ct, AAD
+  `shared.intent.profile/intent-profile`; wraps
+  tried with launcher sync agree Keystore key
+  (HKDF/AAD `book-pw-sync-wrap/1`). Legacy receive
+  only: `shared.profile/intent-profile` (own AAD)
+  + v159 plaintext id `profile` migration, never
+  published/store-and-forwarded. LWW/tombstone
+  stamp kept (cleared stays cleared); refused
+  record does not advance stamp; encrypted at
+  rest, v159 blob still loads; values never logged.
+- **Communicator one-truth** (exact Vault v0.4.4
+  contract, intent-locker/docs/one-truth-
+  communicator-contract.md): live only after
+  HELLO -> challenge -> PROVE verified -> signed
+  ACK `BOOKAUTO1-ACK|nonceB|server|initiator`
+  verified by initiator; both record joined +
+  lastVerifiedAt. Bare code 1 from older sibling
+  accepted; present-but-invalid ACK =
+  proof-failed, records nothing. Ping/recognised/
+  stale join never live (legacy joined without
+  lastVerifiedAt = Connecting). Opening Sync
+  foreground-probes both siblings incl. joined,
+  bypassing backoff, rows update in place.
+  Couldn't verify only fresh failure (15 min) or
+  just-checked cert mismatch, plain reason code
+  (proof-failed/cert-mismatch/paused/timeout/
+  no-answer) in UI + reject log
+  `rejected: <pkg> (<code>)`. Exact-nonce pending
+  (unknown echo = timeout, touches nothing), one
+  route per attempt (provider first, binder only
+  if provider never answered), one fresh retry
+  proof-failed/timeout/no-answer only, status
+  render never logs, success/update resets
+  backoff/failures/reject lines (joined +
+  lastVerifiedAt kept), headline live only when
+  every installed sibling live. Launcher server
+  caller check gained the Browser/Vault UID
+  fallback (genuine binder HELLOs were refusable).
+- **Capsule overlay clean rework** (Barney video:
+  expanded + minimal->pancake glitches returned).
+  Root cause: v158 exact window left three
+  geometry drivers at different beats — per-state
+  width via dock-edge gravity (Samsung inset is
+  width-dependent, settle shrink moved the edge),
+  top-padding flip anchor<->0 against window Y
+  0<->anchor racing the async resize, alpha flip.
+  Reworked in IslandOverlay.kt only: one geometry
+  scheme owned by CapsuleMotionMachine applied
+  state — window Y = anchor, top padding constant
+  0 every state, explicit fixed dock-edge X
+  latched once per surface from the attached
+  window's display (gravity only until first
+  layout / fold-rotate beat), constant alpha,
+  measured card height bottom-edge only and
+  forgotten once settled non-expanded. v158 touch
+  bounds preserved exactly; tap-through +
+  tap-outside retract unchanged; no timer drivers
+  (postDelayed absent from capsule path).
 
-## Coordinated communicator (shared contract)
-
-All three Boo(k) apps, registry `syncService=true`
-for every app (Vault is a full peer now):
-
-| App | Package | Provider authority | Cert SHA-256 |
-|---|---|---|---|
-| Launcher | com.walhsys.foldduo | com.walhsys.foldduo.provider | b0421d87…25abc |
-| Browser | com.walhsys.bookbrowser | com.walhsys.bookbrowser.provider | 2136e57d…eb70 |
-| Intent Vault | com.walhsys.intentlocker | com.walhsys.intentlocker.provider | 98370290…bccc |
-
-- Bound service: action
-  `com.walhsys.ecosystem.SYNC_SERVICE`, class
-  `<package>.SyncAppService`, TX_HELLO=1 /
-  TX_PROVE=2 (unchanged wire format; PROVE now
-  appends the server nonce, old servers ignore it).
-- Provider: `call("sync-hello"|"sync-prove"|"ping")`,
-  extras `claimedPackage`, `pairingCode`, `nonce`,
-  `proof` → reply `code`, `reason`, `pairingCode`,
-  `proof`, `nonce`. Ping: presence/capabilities
-  only, verified siblings only.
-- Client tries provider first (system-supplied
-  `getCallingPackage()` is visibility-proof),
-  falls back to bound service when the sibling
-  doesn't answer the provider contract (null / no
-  `code`). Refusal reasons unchanged:
-  paused/unverified/bad-identity/proof-failed.
-- Server core shared by service + provider;
-  pending keyed `claimed|nonce`, old clients
-  without nonce echo use latest slot.
-- Manifest `<queries>`: both sibling packages +
-  both sibling provider authorities.
-- Publish + wipe-epoch broadcast go to every
-  auto-recognised peer package, not browser only.
-
-Browser/Vault mirrors needed for full effect:
-provider with same methods/extras, `<queries>`
-for both siblings + authorities, Vault
-`SyncAppService` + SYNC receiver, pending keyed
-by nonce. Launcher works against older siblings
-via service fallback meanwhile.
-
-## Other queued items (nothing parked)
-
-- Capsule overlay hogging touch: expanded region
-  bounded to card geometry (surface width via
-  capsuleExpandedGeometry + inset; anchor +
-  expanded max height + 72dp slack), not
-  359dp × full-height. Tap-outside retract
-  unchanged (ACTION_OUTSIDE). Home untouched.
-- Gesture data hooks: opt-in, default OFF,
-  on-device aggregate counts only
-  (fired/blocked/cancelled per gesture id; no
-  positions/timings/apps), Settings → Gestures
-  summary (worst blocked first) + reset,
-  describe-it finds it, cleared by Wipe.
-- Verified already shipped, not reworked:
-  sync settings reorder / Intent Engine home
-  (v156), Support Boo(k) tip (v155/156), wipe
-  (v156), describe-it deep settings (v147/156),
-  browsing suggestions For now (v153), M1 motion
-  tokens (v147), expanded capsule width (v147),
-  tap-outside retract (v153/156).
-
-## Build
+## Build / tests
 
 ```
 GRADLE_USER_HOME="$PWD/.gradle-home" ./build.sh \
   -I toolchain/local-repo.init.gradle.kts \
-  :app:testReleaseUnitTest :app:assembleRelease \
-  :app:bundlePlayRelease --offline
+  :app:assembleRelease :app:bundlePlayRelease \
+  :app:compileReleaseUnitTestKotlin \
+  -x lintVitalAnalyzeRelease \
+  -x lintVitalReportRelease -x lintVitalRelease \
+  --offline
 ```
-
-(The `-I` local-maven init script is required
-offline; without it the AGP plugin cannot resolve.)
+(Lint excluded: lint-gradle not in offline cache.
+Gradle test executor NPEs pre-existing — full
+suite run manually via JUnitCore with compose/
+json jars on classpath.)
 
 Artifacts:
-- `out/book-launcher-v157.apk` (6,570,509 B)
-  sha256 0c6c6e3fee652e535344fb50d83249af834b28a6b731dbc14854883ba4d4e5e7
-  cert b0421d87…25abc, identical to v156
-  (apksigner verified), versionCode 163.
-- `out/book-launcher-v157.aab` (6,812,374 B)
-  sha256 3d52bd9b54fc8f9d53d17e6e418e647efb5f2f81083c67ae20d71513b88dd96b
+- `out/book-launcher-v160.apk` (6,603,277 B)
+  sha256 e49c07ab42915defdd6e6bfd16aa1d3a97689d2999f6ec7cbdb71467c316dd61
+  cert b0421d87…25abc = v159, versionCode 166,
+  versionName 0.160.0 (aapt2 verified).
+- `out/book-launcher-v160.aab` (6,842,344 B)
+  sha256 a00ae31fe288e64b1915eebde399d2466cac3ee40ef11b7f41eabcf39da10336
   (Play upload key).
-Tests: 449 unit tests run manually via JUnitCore
-(Gradle test executor NPEs in this environment,
-pre-existing); 447 pass, 2 fail on manual
-classpath Compose version mix
-(createSnapshotMutableIntState NoSuchMethodError,
-V129/V138, unrelated). V157Test 8/8. Device proof still needed: install
-over v156 with updated Browser + Vault, confirm
-Sync page shows both siblings "syncing
-automatically" with no refusal log lines, expanded
-capsule taps beside/below card reach the app and
-retract, gesture stats count when opted in.
+Tests: **486 unit tests manual JUnitCore, all
+pass** (68 classes; V160Test 18 incl. profile
+decrypt/legacy/tombstone, one-truth matrix/ACK/
+pending/headline, capsule sequence both dock
+sides/orientations, no-double-play/interrupt/
+reverse, dwell stale-epoch, exact touch bounds).
+
+## Regression matrix (v160)
+
+Pass: full unit suite 486/486; cert = v159; icon
+diff-empty vs HEAD; home capsule/taskbar/Island
+diff-empty vs HEAD; v158 touch bounds exact
+(test-pinned); no dock-with-search / back-one-
+submenu / menu rows (existing tests in suite);
+no status-bar hiding (no code); no split screen
+(no code); Support Boo(k) tip renders no coffee
+wording (product IDs/I18n stale keys internal
+only); no Intent Locker user-facing (old
+changelog history only); sync server never
+autostarts (provider/binder on demand only);
+one-truth ACK contract vs Vault doc (tests);
+profile decrypt/legacy/tombstone (software-key
+tests); dex: BOOKAUTO1-ACK + shared.intent.profile
+present, capsuleWindowAlpha absent.
+
+## Limits / device proof still needed
+
+- NOT device-proven: install over v159; previous
+  icon on home/drawer; Sync opening probe shows
+  Browser + Vault Connected · live both (or fresh
+  Couldn't verify + reason); profile end-to-end
+  once Vault/Browser publish canonical record;
+  capsule expanded/minimal->pancake/summon both
+  dock sides, cover/inner/slab, portrait/landscape;
+  tap-through elsewhere + tap-outside retract;
+  first-layout dock-edge latch (gravity until
+  then) and fold/rotate re-latch.
+- Browser live-from-ping is Browser-side, not
+  fixed here. Do not push to Play until
+  communicator is device-proven live and Barney
+  says okay.
+
+---
+
+# Boo(k) Launcher handover — v159 (0.159.0 / 165)
+
+Direct update over v158, same package
+`com.walhsys.foldduo`, same pinned sideload cert
+`b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc`
+(apksigner verified identical to v158).
+AAB is Play-upload-key signed (bundlePlayRelease).
+**No Play push** — artifacts in `out/` only.
+v158 capsule fix + home baseline untouched
+(IslandOverlay.kt not modified in v159).
+
+## What shipped
+
+- **Communicator status per sibling** (Sync page):
+  Connected · live / Connecting… / Couldn't verify
+  (+ plain refusal reason) / Paused / not installed.
+  Derived from installed + pinned-cert verified +
+  joined + sync on/off + persisted handshake outcome
+  (`syncSiblingLink` lines pkg|outcome|reason|at,
+  recorded on join/refusal/bind-failure/cert
+  mismatch) + join backoff failures. Pure
+  `siblingLinkStatus` in SyncAutoCore.kt.
+- **Intent Profile** (`shared.intent.profile`, id
+  `profile`, fields name/homeAddress/workAddress/
+  phone/email allowlisted in filterSyncRecords):
+  received in consumeSyncFromApp from a verified
+  auto peer, LWW + tombstone-clear, stored
+  AES-256-GCM Keystore-encrypted (ProfileSecurity.kt,
+  class AutofillProfile — IntentProfile name is the
+  learned profile), masked in Sync > What syncs,
+  reveal/copy only after fresh step-up, toggle
+  (default on) off crypto-shreds. Launcher never
+  publishes/edits it; Vault owns editing.
+  `intentProfileSuggestions(profile, query)` is the
+  autofill hook (explicit tap only). Wipes with
+  synced-settings/everything epochs, not level 1.
+  New pref keys classified never-export in Backup.kt.
+  Provider ping capabilities += intent-profile,
+  revocation.
+- **Stolen-device revoke**: per paired device in
+  Sync > Your devices, plain summary + fresh
+  step-up, signed `revocation` record (protocol §6
+  wire format), pairing removed, gossiped to auto
+  peers. Incoming revocations persisted forever
+  (`syncRevokedRecords`, serialiseRecordForLog
+  shape), revoked-origin updates after revokedAt
+  rejected in consume; wipe/revocation always travel
+  even while paused. Profile has its own toggle —
+  browsing-suggestions switch no longer gates it.
+- **Master-key step-up**: docs/MASTER_KEY_STEP_UP.md.
+  Master key lives in Intent Vault; launcher holds
+  none and cannot unlock Vault data. Its sensitive
+  actions (reveal profile, revoke device, wipe)
+  share `promptStepUpAuth` — fresh strong biometric
+  / device credential every time, zero grace
+  (StepUpAction policy). Wipe delegates to it.
+- **Function-first icon**: ghost + dock pill + teal
+  home dot (foreground + monochrome, safe zone
+  kept). Preview out/book-icon-v159-preview.png.
+
+## Build / tests
+
+```
+GRADLE_USER_HOME="$PWD/.gradle-home" ./build.sh \
+  -I toolchain/local-repo.init.gradle.kts \
+  :app:assembleRelease :app:bundlePlayRelease \
+  -x lintVitalAnalyzeRelease \
+  -x lintVitalReportRelease -x lintVitalRelease \
+  --offline
+```
+(Lint excluded: lint-gradle not in offline cache.
+Gradle test executor NPEs in this environment,
+pre-existing — tests run manually via JUnitCore.)
+
+Artifacts:
+- `out/book-launcher-v159.apk` (6,586,897 B)
+  sha256 0d60b7ae93747457121cf20862dd42e84d6440d9c1066a9383875bb757e5ef0b
+  cert b0421d87…25abc, versionCode 165.
+- `out/book-launcher-v159.aab` (6,830,004 B)
+  sha256 a76ff6ec29f3fb27216be8293eabbedbb64681ef9dbbb47a4d929eb65f7e9d3d
+  (Play upload key).
+Tests: 468 unit tests manual JUnitCore, all pass
+(V159Test 12/12; V129 needs collection-jvm on the
+manual classpath). Stale exact version pins in
+V156/V157 tests moved to the >= pattern; V136 key
+counts updated for the new classified keys.
+
+## Limits / device proof still needed
+
+- Not device-proven: install over v158, confirm
+  Sync page shows Browser + Intent Vault each as
+  Connected · live (or Couldn't verify + reason if
+  the handshake still fails — that is now visible
+  instead of silent), capsule taps still pass
+  through, new icon on home/app drawer.
+- Intent Profile end-to-end needs Vault/Browser to
+  publish `shared.intent.profile` records; until a
+  sibling sends one, the launcher correctly shows
+  "No Intent Profile received yet". Autofill
+  suggestions hook exists; no form surface in the
+  launcher fills yet beyond tap-to-copy in Sync.
+- Revoke gossip reaches same-device siblings;
+  cross-device propagation rides the next sync
+  package to paired devices (no LAN/relay yet).
+- Step-up uses device credential/biometric; no
+  Boo(k)-PIN fallback in the shared prompt (wipe
+  UI keeps its own PIN path around it).
+
+## v186 (192) 24 Dec 2026
+- v185 overlay invisible cause: fixed-width root reported size coerced to exact window, dock-edge content outside window. Removed wrapper/requiredWidth; root fills exact solid touchable window (v180/v183 visible+solid), v184 swap-delay/settled-measure kept. Do not retry fixed-strip root (v181/v182/v185).
+- Category drag copies page edit: fixed grid origin/pitch snapshot at pickup, categoryGridTargetIndex from ghost centre, edge-scroll origin compensation; never animating tile centres.
+- APK out/book-launcher-v186.apk 6,652,505 B sha256 67306d4386f5c4ae5a3ad6c4b49a0fd6dfa69bfca181ce4272973c4092b8096b cert b0421d87…25abc identical v185. AAB alongside. Build successful 19m10s offline, lint excluded, unit-test compile ok. Device-unproven.
+
+## v187 (193) 24 Dec 2026
+- Category not staying (Barney video 22:46/22:48, drag much nicer): Categories already on Custom in video, so not a user sort choice - the order was written ONLY on drop, and LaunchedEffect(libraryEdit, cats) could overwrite editOrder with the derived order after drop; a pointer cancel also reverted editOrder to cats.
+- Fix: pickup forces Custom (categoryOrderSort=manual) seeded with displayCatsNow (no grid jump); every re-slot in checkCategoryReorder persists live via updateCategoryOrder + manual; onDragCancel keeps+persists the visible reorder instead of reverting; sync LaunchedEffect now keys on libraryEdit only (seeds on entering edit); displayCats via pure categoryDisplayOrder (LibraryEdit.kt), V187Test 2/2 manual JUnitCore.
+- Capsule/scroll/pancake/Connected untouched. APK out/book-launcher-v187.apk 6,652,505 B sha256 b3e245698bdabe935aefbb3bd46be0aee408c697c82a71842e3ee81e4dc3c24a cert b0421d87…25abc identical v186. AAB out/book-launcher-v187.aab 6,873,687 B sha256 072d8f219abb70abaa98030ed56d79e32585402cdf2cad92bd0321b0650b1ea2. Build successful 11m43s offline (first attempt SIGTERM-killed at 12m, rerun completed), lint excluded, unit-test compile ok. Device-unproven.

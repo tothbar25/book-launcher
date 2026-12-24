@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.sp
  * resurrect. The launcher holds learned data and
  * synced suggestion records; bookmarks, history,
  * tabs, media, passwords, 2FA and notes live in
- * the browser / Intent Locker and wipe there when
+ * the browser / Intent Vault and wipe there when
  * the epoch reaches them — stated plainly in UI,
  * never silently bundled.
  */
@@ -80,9 +80,16 @@ fun wipeNamespacesFor(categories: Set<String>):
             "bookmarks" -> out += "browser.bookmarks"
             "history" -> out += "browser.history"
             "tabs" -> out += "browser.tabs"
+            // v159/v160: Intent Profile is synced
+            // personal data — it wipes with synced
+            // settings (and everything), never with
+            // level 1. The legacy category wipes too,
+            // so pre-v160 records cannot resurrect it.
             "settings" -> out += listOf(
                 "browser.settings", "browser.discover",
-                "browser.extensions")
+                "browser.extensions",
+                INTENT_PROFILE_CATEGORY,
+                INTENT_PROFILE_LEGACY_CATEGORY)
             "media" -> out += "browser.media"
             "passwords" -> out += "shared.passwords"
             "twofa" -> out += "shared.twofa"
@@ -232,6 +239,8 @@ fun applyWipeLocally(ctx: Context,
     }
     if ("browser.suggestions" in namespaces)
         store.browserRecords = ""
+    if (INTENT_PROFILE_CATEGORY in namespaces)
+        clearIntentProfile(store)
     val foreign = parseSyncRecords(store.foreignRecords)
         ?: emptyList()
     if (foreign.isNotEmpty())
@@ -328,7 +337,7 @@ fun executeWipe(ctx: Context, level: Int,
         if (epoch.categories.any {
                 it in listOf("passwords", "twofa") })
             append("Passwords and 2FA wipe in " +
-                "Intent Locker when it receives " +
+                "Intent Vault when it receives " +
                 "the wipe. ")
         if (paired > 0 || level == 3)
             append("Paired devices wipe on their " +
@@ -346,57 +355,15 @@ fun executeWipe(ctx: Context, level: Int,
 
 /** Fresh step-up auth for wipe: strong biometric
  *  or device credential, prompted every time even
- *  if the app is already unlocked (§15). */
+ *  if the app is already unlocked (§15). v159:
+ *  shared master-key step-up prompt
+ *  (ProfileSecurity.kt, docs/MASTER_KEY_STEP_UP.md). */
 fun promptWipeAuth(context: Context,
                    onSuccess: () -> Unit,
-                   onError: (String) -> Unit) {
-    try {
-        val activity = context as? android.app.Activity
-            ?: run {
-                onError(tr("Biometrics unavailable here."))
-                return }
-        val executor = androidx.core.content
-            .ContextCompat.getMainExecutor(context)
-        val prompt = android.hardware.biometrics
-            .BiometricPrompt.Builder(activity)
-            .setTitle(tr("Wipe my data"))
-            .setSubtitle(tr(
-                "Confirm it is you before anything wipes"))
-            .apply {
-                if (android.os.Build.VERSION.SDK_INT >= 30)
-                    setAllowedAuthenticators(
-                        android.hardware.biometrics
-                            .BiometricManager.Authenticators
-                            .BIOMETRIC_STRONG or
-                        android.hardware.biometrics
-                            .BiometricManager.Authenticators
-                            .DEVICE_CREDENTIAL)
-                else @Suppress("DEPRECATION")
-                    setDeviceCredentialAllowed(true)
-            }
-            .build()
-        prompt.authenticate(
-            android.os.CancellationSignal(), executor,
-            object : android.hardware.biometrics
-                .BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(
-                    result: android.hardware.biometrics
-                        .BiometricPrompt
-                        .AuthenticationResult?) {
-                    onSuccess()
-                }
-                override fun onAuthenticationError(
-                    errorCode: Int,
-                    errString: CharSequence?) {
-                    if (errorCode != 10 && errorCode != 13)
-                        onError(errString?.toString()
-                            ?: tr("Biometric unlock failed."))
-                }
-            })
-    } catch (e: Exception) {
-        onError(tr("Biometric unlock failed."))
-    }
-}
+                   onError: (String) -> Unit) =
+    promptStepUpAuth(context, "Wipe my data",
+        "Confirm it is you before anything wipes",
+        onSuccess, onError)
 
 private val WIPE_CATEGORY_LABELS = listOf(
     "learned" to "What Intent learned",

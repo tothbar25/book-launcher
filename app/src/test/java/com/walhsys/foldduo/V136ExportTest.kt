@@ -19,10 +19,10 @@ class V136ExportTest {
     @Test fun everyKnownKeyIsClassified() {
         assertEquals(105, BACKUP_EXPORT_KEYS.size)
         assertEquals(15, BACKUP_LEARNED_KEYS.size)
-        assertEquals(4, BACKUP_SECRET_KEYS.size)
+        assertEquals(5, BACKUP_SECRET_KEYS.size) // +1 v159 profile key alias
         assertEquals(13, BACKUP_GEOMETRY_KEYS.size)
-        assertEquals(45, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats
-        assertEquals(182, BACKUP_KNOWN_KEYS.size)
+        assertEquals(51, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats, +5 v159 profile/link/revocation, +1 v160 link version
+        assertEquals(189, BACKUP_KNOWN_KEYS.size)
         // Classes are disjoint (sizes add up).
         assertEquals(BACKUP_KNOWN_KEYS.size,
             BACKUP_EXPORT_KEYS.size +

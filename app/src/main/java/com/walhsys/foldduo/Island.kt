@@ -20,6 +20,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -532,6 +534,31 @@ fun orphanCapsuleKeys(eventKeys: List<String>,
                       activeKeys: Set<String>): Set<String> =
     eventKeys.filter { it != "test" && it !in activeKeys }
         .toSet()
+
+/** v161 (Barney: capsule overlay top covering
+ *  search): the intent-only (For now) minimised
+ *  dwell may be armed ONLY on the crossing into
+ *  the overlay (phase 0 hidden -> minimised).
+ *  Before, refresh() re-armed it whenever the
+ *  deadline had passed while the phase was still
+ *  minimised — and the dwell wakeup itself calls
+ *  refresh() at expiry, so the deadline extended
+ *  itself forever and the For now pill never
+ *  pancaked, sitting over other apps' top bars
+ *  (search included) indefinitely. Pure. */
+fun capsuleIntentDwellArm(intentOnly: Boolean,
+                          hasEvents: Boolean,
+                          foreground: Boolean,
+                          expanded: Boolean,
+                          overlayPancaked: Boolean,
+                          userPancaked: Boolean,
+                          overlayPhase: Int,
+                          showUntilMs: Long,
+                          nowMs: Long): Boolean =
+    intentOnly && !hasEvents && !foreground &&
+        !expanded && !overlayPancaked &&
+        !userPancaked && overlayPhase == 0 &&
+        showUntilMs <= nowMs
 
 fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
                         expanded: Boolean, callActive: Boolean,
@@ -1702,6 +1729,84 @@ fun capsuleCanonicalOrder(events: List<IslandEvent>,
         it.key !in shownKeys }
 }
 
+/** v164: expanded-card swipe fires at 24dp (was
+ *  40) so a short scroll intention cycles the
+ *  card instead of reading as a tap outside. */
+const val CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP = 14f
+/** v164: dots never size the card. At most this
+ *  many render, windowed around the selected
+ *  card; chevrons show more above/below. Pure. */
+const val CAPSULE_DOTS_MAX_VISIBLE = 5
+fun capsuleDotsWindow(count: Int, selected: Int,
+        maxVisible: Int = CAPSULE_DOTS_MAX_VISIBLE):
+        IntRange {
+    if (count <= 0) return IntRange.EMPTY
+    val size = minOf(count, maxVisible.coerceAtLeast(1))
+    val sel = selected.coerceIn(0, count - 1)
+    val start = (sel - size / 2).coerceIn(0, count - size)
+    return start until start + size
+}
+fun capsuleDotsHeightDp(count: Int): Float =
+    if (count <= 1) 0f else 14f +
+        minOf(count, CAPSULE_DOTS_MAX_VISIBLE) * 10f
+
+/** v165: tap-outside retracts ONLY a true tap
+ *  (short, near-stationary). Any scroll/drag
+ *  intention wins and never retracts. Pure. */
+fun capsuleTapOutsideIsTrueTap(moveDp: Float,
+        durationMs: Long): Boolean =
+    moveDp <= 10f && durationMs <= 400L
+
+/** v165: no pancake on launcher home proper —
+ *  overlay pancake state must not show there;
+ *  minimised pill stays. Pure. */
+fun capsuleHomePancaked(userPancaked: Boolean,
+        homeProper: Boolean, expanded: Boolean,
+        callActive: Boolean,
+        summoned: Boolean): Boolean =
+    userPancaked && !homeProper && !expanded &&
+        !callActive && !summoned
+
+/** v169 ROOT (Barney: pancake back on home again):
+ *  ONE gate for every home pancake input. Home
+ *  proper overrides ALL of them — user swipe,
+ *  Library/search flag, live-activity deadline —
+ *  so no stale flag or deadline can pancake the
+ *  capsule on home proper. Library/search are not
+ *  home proper, so their settled pancake stays.
+ *  Pure. */
+fun capsuleHomePancakedAll(homeProper: Boolean,
+        userPancaked: Boolean,
+        libraryOrSearch: Boolean,
+        hasEvents: Boolean, hasLive: Boolean,
+        expanded: Boolean, callActive: Boolean,
+        summoned: Boolean, nowMs: Long,
+        liveShowUntilMs: Long): Boolean =
+    !homeProper && !expanded && !callActive &&
+        !summoned && (userPancaked ||
+            (hasEvents && libraryOrSearch) ||
+            (hasLive && liveShowUntilMs > 0L &&
+                nowMs >= liveShowUntilMs))
+
+/** v169 ROOT: overlay windows exist only over
+ *  other apps. Phase 0, launcher foreground or
+ *  Settings foreground => windows GONE, never
+ *  merely empty-composed. Pure. */
+fun capsuleOverlayVisible(phase: Int,
+        launcherForeground: Boolean,
+        settingsForeground: Boolean): Boolean =
+    phase != 0 && !launcherForeground &&
+        !settingsForeground
+
+/** v165: touch proxy covers the WHOLE visual
+ *  expanded card: grows to measured visual
+ *  height (+slack), never smaller. Pure. */
+fun capsuleProxyExpandedHeightDp(
+        measuredDp: Float, visualDp: Float,
+        maxDp: Float): Float =
+    maxOf(measuredDp, visualDp + 16f)
+        .coerceAtMost(maxDp + 16f)
+
 /** Gap between the live and normal expanded bubbles. */
 const val CAPSULE_BUBBLE_GAP_DP = 10f
 
@@ -1954,6 +2059,40 @@ fun capsuleMorphContentSwapDelayMs(
     if (initialExpanded && !targetExpanded)
         morphMs else 0
 
+/** v184 (Barney video over Amazon, v183):
+ *  retract glitch + choppy opening, causes
+ *  audited in code, not guessed:
+ *  (1) RETRACT: swapDelayMs was computed in
+ *  SideIsland but BOTH transitionSpec branches
+ *  returned Enter/Exit None - the delay was
+ *  dead code, so cards swapped to the pill on
+ *  frame one and the size morph then animated
+ *  an already-swapped pill (cards vanish, pill
+ *  jumps). The delay must actually hold the
+ *  outgoing cards opaque inside the shrinking
+ *  clipped bounds and keep the incoming pill
+ *  un-drawn until morph end - with NO alpha
+ *  (solid contract): incoming scale 0 during
+ *  the delay, outgoing scale 1 until removal.
+ *  (2) CHOPPY OPENING: overlay onSizeChanged
+ *  refreshed (window resize) on every measured
+ *  height step DURING the morph, so the exact
+ *  window resized in steps under the morph.
+ *  Measured height may only be applied settled.
+ *  Pure helpers, unit-tested. */
+fun capsuleMorphIncomingInitialScale(
+        swapDelayMs: Int): Float =
+    if (swapDelayMs > 0) 0f else 1f
+fun capsuleMorphOutgoingTargetScale(
+        swapDelayMs: Int): Float =
+    if (swapDelayMs > 0) 1f else 0f
+fun capsuleMeasuredHeightApplies(
+        morphRunning: Boolean,
+        squashRunning: Boolean,
+        machineTransitioning: Boolean): Boolean =
+    !morphRunning && !squashRunning &&
+        !machineTransitioning
+
 /** v145 (Barney, explicit: "Just copy from the
  *  launcher's capsule animation those are good"):
  *  the v144 one-progress overlay axis is REMOVED.
@@ -2050,6 +2189,59 @@ fun capsuleAppearAnimated(homeSurface: Boolean,
     if (homeSurface) !pancaked
     else overlayAppear && !suppressAppear && !pancaked
 
+/** v166 (Barney: scrolling + pancake fixed, card
+ *  still too transparent): EVERY capsule surface —
+ *  expanded bubbles, For now cards, minimised pills,
+ *  Undo pill — is fully opaque. Theme islandBg is
+ *  translucent in glass/other schemes (.82-.97) and
+ *  the minimised pills still used it raw plus the
+ *  frosted wash, so content bled through. One
+ *  colour, alpha exactly 1, no frosted wash on
+ *  capsule surfaces. Scroll/pancake/animation/sync
+ *  untouched. Pure. */
+const val CAPSULE_CARD_ALPHA = 1f
+/** v168: explicit solid ARGB (alpha FF), not a copy
+ *  of a translucent theme colour — default islandBg
+ *  is .88, glass .82, and Barney still saw bleed. */
+/** v172 FINAL: hardcoded solid card, NO theme
+ *  surface at all. Theme islandBg/sheet/dockBg
+ *  are translucent (.46-.97) and every attempt
+ *  to copy-and-realpha them still left Barney
+ *  seeing bleed, so the capsule background is
+ *  now a literal opaque ARGB constant chosen
+ *  only by text polarity (light text -> solid
+ *  dark card, dark text -> solid light card).
+ *  Nothing theme-derived can multiply it. */
+val CAPSULE_CARD_DARK = Color(0xFF101014)
+val CAPSULE_CARD_LIGHT = Color(0xFFF7F7F9)
+fun capsuleCardColor(theme: DuoTheme): Color =
+    if (theme.onIsland.red + theme.onIsland.green +
+            theme.onIsland.blue > 1.5f)
+        CAPSULE_CARD_DARK else CAPSULE_CARD_LIGHT
+/** v171 (Barney: bleed STILL clear in screenshot):
+ *  hard solid backing Box behind every capsule
+ *  card, alpha pinned 1 on every layer around it
+ *  (pancake graphicsLayer, appear graphicsLayer,
+ *  morph fade initial/target, window, view).
+ *  No layer in the settled capsule can multiply
+ *  the card below alpha 1. Pure constants. */
+const val CAPSULE_LAYER_ALPHA = 1f
+const val CAPSULE_MORPH_FADE_ALPHA = 1f
+const val CAPSULE_SOLID_BACKING = true
+/** v170 (Barney: still bleed despite FF): the card
+ *  colour was already alpha FF, so the remaining
+ *  translucency drivers were LAYER alphas around
+ *  it — the appear fadeIn/fadeOut (AnimatedVisibility
+ *  initialAlpha 0.3, restartable on visibility
+ *  toggles) and Material3 tonal-elevation overlay
+ *  lightening the surface. Both removed: appear is
+ *  scale-only, exit is instant, capsule surfaces
+ *  tonalElevation 0. No settled-state alpha driver
+ *  remains except the pancake squash curve itself
+ *  (alpha exactly 1 at rest, p=0). Pure. */
+const val CAPSULE_APPEAR_FADE = false
+const val CAPSULE_SURFACE_TONAL_ELEVATION_DP = 0f
+
 /** v105 expanded bubbles shell: live bubble on top,
  *  normal bubble below, visually separate rounded
  *  surfaces with a gap, each clearing the dock rail
@@ -2079,7 +2271,8 @@ fun CapsuleExpandedBubbles(
         // v145: optional footer (Intent smart card)
         // inside the same scrollable column, after
         // the notification bubbles.
-        footerContent: (@Composable () -> Unit)? = null) {
+        footerContent: (@Composable () -> Unit)? = null,
+        footerModifier: Modifier = Modifier) {
     val theme = LocalDuoTheme.current
     val geo = capsuleExpandedGeometry(
         dockPosition, screenWidthDp)
@@ -2109,32 +2302,30 @@ fun CapsuleExpandedBubbles(
             .heightIn(max =
             capsuleExpandedMaxHeightDp(dockPosition,
                 screenHeightDp, topDp).dp)
+            // v165: no nested column scroll — it stole
+            // the card swipe and read as tap-outside.
+            // Vertical drag cycles cards (one owner).
             .verticalScroll(expandedScroll,
-                enabled = expandedScroll.maxValue > 0)) {
+                enabled = false)) {
         listOf(liveContent to liveModifier,
             normalContent to normalModifier)
             .forEach { (content, bubbleModifier) ->
-                if (content != null) Surface(
+                if (content != null) Box(
+                    Modifier.padding(
+                        start = if (islandLeft)
+                            geo.dockSideMarginDp.dp else 0.dp,
+                        end = if (!islandLeft)
+                            geo.dockSideMarginDp.dp else 0.dp)
+                        .widthIn(min = geo.minWidthDp.dp,
+                            max = geo.maxWidthDp.dp)) {
+                    CapsuleSolidSurface(
                     shape = RoundedCornerShape(24.dp),
-                    color = theme.islandBg,
-                    shadowElevation = 10.dp,
-                    modifier = Modifier
-                        .padding(
-                            start = if (islandLeft)
-                                geo.dockSideMarginDp.dp
-                                else 0.dp,
-                            end = if (!islandLeft)
-                                geo.dockSideMarginDp.dp
-                                else 0.dp)
-                        .widthIn(
-                            min = geo.minWidthDp.dp,
-                            max = geo.maxWidthDp.dp)
-                        .border(1.dp, theme.border,
-                            RoundedCornerShape(24.dp))
-                        .frostedGlass(theme, 24f)
+                    borderColor = theme.border,
+                    modifier = Modifier.fillMaxWidth()
                         .then(bubbleModifier)) {
                     Box(Modifier.padding(12.dp)) {
                         content() }
+                    }
                 }
             }
         if (footerContent != null) Box(
@@ -2148,7 +2339,8 @@ fun CapsuleExpandedBubbles(
                 end = if (!islandLeft)
                     geo.dockSideMarginDp.dp else 0.dp)
                 .widthIn(min = geo.minWidthDp.dp,
-                    max = geo.maxWidthDp.dp)) {
+                    max = geo.maxWidthDp.dp)
+                .then(footerModifier)) {
             footerContent() }
     }
 }

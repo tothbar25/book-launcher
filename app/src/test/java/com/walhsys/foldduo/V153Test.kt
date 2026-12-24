@@ -17,15 +17,22 @@ import org.junit.Test
  *  guarded retract. */
 class V153Test {
 
-    @Test fun alphaEncodesExpanded() {
-        // Distinct values: expand/minimise flip
-        // is always a real params change.
-        assertNotEquals(capsuleWindowAlpha(true),
-            capsuleWindowAlpha(false))
-        assertEquals(1f, capsuleWindowAlpha(false),
-            0f)
-        // Imperceptible while expanded.
-        assertTrue(capsuleWindowAlpha(true) > 0.99f)
+    @Test fun alphaFlipRemovedV160() {
+        // v160: the alpha flip served the deleted
+        // touchable region; geometry no longer
+        // flips anything at expand/minimise —
+        // window Y is the anchor in every state.
+        for (kind in CapsuleWindowKind.values()) {
+            if (kind == CapsuleWindowKind.Hidden)
+                continue
+            val (_, _, y) = capsuleExactWindowDimsDp(
+                kind, 90f, 132f, 359f, 300f, 700f,
+                0f, 0f, 411f, 900f)
+            // v162: y = anchor - constant slack.
+            assertEquals(76f, y, 0.01f)
+        }
+        assertEquals(CAPSULE_OVERLAY_TOP_SLACK_DP,
+            CAPSULE_OVERLAY_TOP_PADDING_DP, 0f)
     }
 
     @Test fun outsideTouchRetractGuard() {

@@ -74,7 +74,18 @@ enum class SyncCategory(val id: String, val label: String,
         "Launcher suggestions in Discover", true),
     // v156 wipe epoch (sync-protocol §15): always
     // travels, never scoped out by toggles/pause.
-    WIPE("shared.wipe", "Wipe my data", true)
+    WIPE("shared.wipe", "Wipe my data", true),
+    // v160 Intent Profile (Vault-owned, launcher
+    // receives), canonical contract all apps:
+    // category shared.intent.profile, id
+    // "intent-profile", fields exactly
+    // {v:"1", ct, wraps} ciphertext only (see
+    // ProfileSecurity.kt; legacy shared.profile
+    // encrypted + v159 plaintext id "profile" are
+    // receive-only migration forms). Encrypted at
+    // rest, step-up to reveal, never published here.
+    INTENT_PROFILE("shared.intent.profile",
+        "Intent Profile", true)
 }
 
 val SYNC_NAMESPACE_RE = Regex(
@@ -149,18 +160,40 @@ fun filterSyncRecords(records: List<SyncRecord>): List<SyncRecord> =
             return@mapNotNull null
         if (r.id.isBlank() || r.id.length > 512) return@mapNotNull null
         val fields = r.fields.filterKeys { k ->
-            !SYNC_FORBIDDEN_FIELD.containsMatchIn(k) && when (cat) {
-                SyncCategory.SETTINGS -> k in SYNC_SETTINGS_KEYS
-                SyncCategory.DISCOVER -> k in SYNC_DISCOVER_KEYS
-                SyncCategory.BROWSER_SUGGESTIONS ->
-                    k in setOf("host", "title", "reason",
-                        "visits")
-                SyncCategory.LAUNCHER_SUGGESTIONS ->
-                    k in setOf("label", "package", "reason")
-                SyncCategory.WIPE ->
-                    k in setOf("v", "epoch", "categories",
-                        "at", "level")
-                else -> true
+            !SYNC_FORBIDDEN_FIELD.containsMatchIn(k) && when {
+                // v160 profile contract: ciphertext
+                // fields only, in both the canonical
+                // and the legacy category. The one
+                // exception is the v159 plaintext
+                // migration record (id "profile"),
+                // whose plain fields survive this
+                // receive filter so it can be consumed
+                // once — it is never published or
+                // store-and-forwarded (see consume /
+                // foreign handling in SyncLauncher).
+                r.category == INTENT_PROFILE_CATEGORY &&
+                    r.id == INTENT_PROFILE_LEGACY_ID ->
+                    k in INTENT_PROFILE_FIELDS
+                r.category == INTENT_PROFILE_CATEGORY ||
+                    r.category ==
+                        INTENT_PROFILE_LEGACY_CATEGORY ->
+                    k in INTENT_PROFILE_SYNC_FIELDS
+                else -> when (cat) {
+                    SyncCategory.SETTINGS ->
+                        k in SYNC_SETTINGS_KEYS
+                    SyncCategory.DISCOVER ->
+                        k in SYNC_DISCOVER_KEYS
+                    SyncCategory.BROWSER_SUGGESTIONS ->
+                        k in setOf("host", "title",
+                            "reason", "visits")
+                    SyncCategory.LAUNCHER_SUGGESTIONS ->
+                        k in setOf("label", "package",
+                            "reason")
+                    SyncCategory.WIPE ->
+                        k in setOf("v", "epoch",
+                            "categories", "at", "level")
+                    else -> true
+                }
             }
         }
         if (!r.deleted && (cat == SyncCategory.BOOKMARKS ||

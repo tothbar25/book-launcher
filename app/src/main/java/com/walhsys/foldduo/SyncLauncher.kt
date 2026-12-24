@@ -2,6 +2,11 @@ package com.walhsys.foldduo
 
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -407,7 +412,90 @@ private fun freshNonce(): String =
     syncB64(ByteArray(24).also {
         SecureRandom().nextBytes(it) })
 
+/** v157 provider-first identity exchange: call the
+ *  sibling's "<package>.provider" (sync-hello /
+ *  sync-prove). Returns null when the sibling does
+ *  not answer the provider contract yet (older
+ *  build: call returns null / no code), so the
+ *  caller falls back to the bound service. A
+ *  returned Bundle with a code is authoritative. */
+private fun autoJoinViaProvider(ctx: Context,
+                    store: BookSyncStore,
+                    app: EcosystemApp): String? {
+    val own = ensureSyncIdentity(store)
+    val uri = Uri.parse(
+        "content://${app.providerAuthority}")
+    val nonceA = freshNonce()
+    val hello = try {
+        ctx.contentResolver.call(uri,
+            SYNC_PROVIDER_HELLO, null, Bundle().apply {
+                putString(SYNC_EXTRA_CLAIMED,
+                    LAUNCHER_PACKAGE)
+                putString(SYNC_EXTRA_PAIRING,
+                    pairingCode(own))
+                putString(SYNC_EXTRA_NONCE, nonceA)
+            })
+    } catch (e: Exception) { null } ?: return null
+    if (!hello.containsKey(SYNC_EXTRA_CODE))
+        return null
+    if (hello.getInt(SYNC_EXTRA_CODE) != 1) {
+        val reason =
+            hello.getString(SYNC_EXTRA_REASON) ?: ""
+        return rejected(store, app,
+            "identity exchange refused" +
+                if (reason.isNotBlank())
+                    " ($reason)" else "", reason)
+    }
+    val peerIdentity = parsePairingCode(
+        hello.getString(SYNC_EXTRA_PAIRING) ?: "")
+        ?: return rejected(store, app,
+            "unreadable identity")
+    val proof = hello.getString(SYNC_EXTRA_PROOF) ?: ""
+    val nonceB = hello.getString(SYNC_EXTRA_NONCE) ?: ""
+    if (!verifyAutoJoinProof(peerIdentity, nonceA,
+            LAUNCHER_PACKAGE, app.packageName, proof))
+        return rejected(store, app,
+            "identity proof did not verify")
+    val prove = try {
+        ctx.contentResolver.call(uri,
+            SYNC_PROVIDER_PROVE, null, Bundle().apply {
+                putString(SYNC_EXTRA_CLAIMED,
+                    LAUNCHER_PACKAGE)
+                putString(SYNC_EXTRA_NONCE, nonceB)
+                putString(SYNC_EXTRA_PROOF,
+                    syncB64(keystoreSign(
+                        autoJoinChallengeBytes(nonceB,
+                            app.packageName,
+                            LAUNCHER_PACKAGE))))
+            })
+    } catch (e: Exception) { null }
+    if (prove == null ||
+            !prove.containsKey(SYNC_EXTRA_CODE) ||
+            prove.getInt(SYNC_EXTRA_CODE) != 1) {
+        val reason = prove?.getString(
+            SYNC_EXTRA_REASON) ?: ""
+        return rejected(store, app,
+            "our identity proof was refused" +
+                if (reason.isNotBlank())
+                    " ($reason)" else "", reason)
+    }
+    recordAutoAppPeer(store, app, peerIdentity)
+    return store.lastStatus
+}
+
 private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
+                    app: EcosystemApp): String {
+    // v157: provider communicator first (immune to
+    // package-visibility refusal), bound service
+    // fallback for older siblings.
+    try {
+        autoJoinViaProvider(ctx, store, app)?.let {
+            return it }
+    } catch (e: Exception) { }
+    return autoJoinViaService(ctx, store, app)
+}
+
+private fun autoJoinViaService(ctx: Context, store: BookSyncStore,
                     app: EcosystemApp): String {
     val own = ensureSyncIdentity(store)
     val latch = CountDownLatch(1)
@@ -491,6 +579,11 @@ private fun autoJoinSiblingOnce(ctx: Context, store: BookSyncStore,
             data2.writeString(syncB64(keystoreSign(
                 autoJoinChallengeBytes(nonceB,
                     app.packageName, LAUNCHER_PACKAGE))))
+            // v157: echo server nonce so concurrent
+            // HELLOs from this app cannot clobber
+            // each other's pending challenge. Older
+            // servers ignore the extra parcel field.
+            data2.writeString(nonceB)
             val proveOk = binder!!.transact(
                 TX_PROVE, data2, reply2, 0)
             val proveCode = if (proveOk)
@@ -597,89 +690,155 @@ private fun joinSameDeviceAppsLocked(ctx: Context,
     return status
 }
 
-/** Server half: sibling Boo(k) apps bind here.
- *  Calling UID authenticated by Android; only a
- *  pinned-certificate ecosystem package answers. */
-class SyncAppService : Service() {
-    // v155: pending challenge per calling package,
-    // not one slot — concurrent HELLOs from the
-    // same genuine app no longer clobber each other.
+/** Server half, shared by the bound service and
+ *  the v157 provider communicator. Caller identity
+ *  is system-supplied (Binder UID packages, or
+ *  ContentProvider.getCallingPackage()) and must
+ *  match the claimed package, whose installed
+ *  signing certificate must match the pin (any
+ *  presented cert). Pending challenges are keyed
+ *  by claimed|nonce (v157) so concurrent HELLOs
+ *  from the same genuine sibling never clobber
+ *  each other — that race refused the genuine
+ *  browser/launcher repeatedly. */
+object SyncServerCore {
     private data class Pending(val nonce: String,
         val identity: SyncIdentity,
         val app: EcosystemApp)
     private val pending =
         java.util.concurrent.ConcurrentHashMap<
             String, Pending>()
+    private val latestByPackage =
+        java.util.concurrent.ConcurrentHashMap<
+            String, String>()
 
-    private fun verifiedCaller(claimed: String):
+    data class HelloResult(val code: Int,
+        val reason: String = "",
+        val pairing: String = "",
+        val proof: String = "",
+        val nonce: String = "")
+
+    private fun verifiedCaller(ctx: Context,
+            claimed: String,
+            callerPackages: Collection<String>?):
             EcosystemApp? {
-        val pkgs = packageManager
-            .getPackagesForUid(Binder.getCallingUid())
-            ?: return null
-        if (claimed !in pkgs) return null
-        val certs = installedCertsSha256(this, claimed)
+        // System-supplied caller must be the claimed
+        // package. Null/empty means Android would not
+        // name the caller (package-visibility
+        // filtering on getPackagesForUid) — refuse
+        // here; the provider path always names it.
+        if (callerPackages.isNullOrEmpty() ||
+                claimed !in callerPackages) return null
+        val certs = installedCertsSha256(ctx, claimed)
         if (certs.isEmpty()) return null
         return verifyEcosystemAppAny(claimed, certs)
     }
+
+    fun hello(ctx: Context, claimed: String,
+              pairing: String, nonceA: String,
+              callerPackages: Collection<String>?):
+            HelloResult {
+        val store = BookSyncStore(ctx)
+        if (!store.syncEnabled || !store.autoEnabled)
+            return HelloResult(0, "paused")
+        val app = verifiedCaller(ctx, claimed,
+            callerPackages)
+        if (app == null) {
+            logSyncAppReject(store,
+                "$claimed (not a verified Boo(k) app)")
+            return HelloResult(0, "unverified")
+        }
+        val identity = parsePairingCode(pairing)
+            ?: return HelloResult(0, "bad-identity")
+        if (nonceA.isBlank())
+            return HelloResult(0, "bad-identity")
+        val own = ensureSyncIdentity(store)
+        val nonceB = freshNonce()
+        val key = syncPendingKey(claimed, nonceB)
+        pending[key] = Pending(nonceB, identity, app)
+        latestByPackage[claimed] = key
+        return HelloResult(1, "",
+            pairingCode(own),
+            syncB64(keystoreSign(
+                autoJoinChallengeBytes(nonceA,
+                    claimed, LAUNCHER_PACKAGE))),
+            nonceB)
+    }
+
+    /** Returns (code, reason). [nonceEcho] is the
+     *  server nonce from HELLO; blank = older client,
+     *  fall back to that package's latest slot. */
+    fun prove(ctx: Context, claimed: String,
+              proof: String, nonceEcho: String,
+              callerPackages: Collection<String>?):
+            Pair<Int, String> {
+        val store = BookSyncStore(ctx)
+        if (!store.syncEnabled || !store.autoEnabled)
+            return 0 to "paused"
+        val key = if (nonceEcho.isNotBlank())
+            syncPendingKey(claimed, nonceEcho)
+        else latestByPackage[claimed] ?: ""
+        val pend = if (key.isBlank()) null
+            else pending.remove(key)
+        val ok = pend != null &&
+            verifiedCaller(ctx, claimed,
+                callerPackages) != null &&
+            verifyAutoJoinProof(pend.identity,
+                pend.nonce, LAUNCHER_PACKAGE,
+                claimed, proof)
+        if (ok) recordAutoAppPeer(
+            store, pend!!.app, pend.identity)
+        else logSyncAppReject(store,
+            "$claimed (identity proof failed)")
+        return if (ok) 1 to "" else 0 to "proof-failed"
+    }
+}
+
+/** Bound-service transport (all Boo(k) apps host
+ *  .SyncAppService, action SYNC_SERVICE). */
+class SyncAppService : Service() {
+    private fun callerPackages(): List<String> =
+        packageManager.getPackagesForUid(
+            Binder.getCallingUid())?.toList()
+            ?: emptyList()
 
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel,
                                 reply: Parcel?,
                                 flags: Int): Boolean {
-            val store = BookSyncStore(this@SyncAppService)
-            if (!store.syncEnabled || !store.autoEnabled) {
-                reply?.writeInt(0)
-                reply?.writeString("paused")
-                return true
-            }
             return when (code) {
                 TX_HELLO -> {
                     val claimed = data.readString() ?: ""
-                    val app = verifiedCaller(claimed)
-                    if (app == null) {
-                        logSyncAppReject(store,
-                            "$claimed (not a verified " +
-                                "Boo(k) app)")
-                        reply?.writeInt(0)
-                        reply?.writeString("unverified")
-                        return true
-                    }
-                    val identity = parsePairingCode(
-                        data.readString() ?: "")
+                    val pairing = data.readString() ?: ""
                     val nonceA = data.readString() ?: ""
-                    if (identity == null) {
-                        reply?.writeInt(0)
-                        reply?.writeString("bad-identity")
-                        return true
-                    }
-                    val own = ensureSyncIdentity(store)
-                    val nonceB = freshNonce()
-                    pending[claimed] =
-                        Pending(nonceB, identity, app)
-                    reply?.writeInt(1)
-                    reply?.writeString(pairingCode(own))
-                    reply?.writeString(syncB64(keystoreSign(
-                        autoJoinChallengeBytes(nonceA,
-                            claimed, LAUNCHER_PACKAGE))))
-                    reply?.writeString(nonceB)
+                    val r = SyncServerCore.hello(
+                        this@SyncAppService, claimed,
+                        pairing, nonceA, callerPackages())
+                    reply?.writeInt(r.code)
+                    if (r.code == 1) {
+                        reply?.writeString(r.pairing)
+                        reply?.writeString(r.proof)
+                        reply?.writeString(r.nonce)
+                    } else reply?.writeString(r.reason)
                     true
                 }
                 TX_PROVE -> {
                     val claimed = data.readString() ?: ""
                     val proof = data.readString() ?: ""
-                    val pend = pending.remove(claimed)
-                    val ok = pend != null &&
-                        verifiedCaller(claimed) != null &&
-                        verifyAutoJoinProof(pend.identity,
-                            pend.nonce, LAUNCHER_PACKAGE,
-                            claimed, proof)
-                    if (ok) recordAutoAppPeer(
-                        store, pend!!.app, pend.identity)
-                    else logSyncAppReject(store,
-                        "$claimed (identity proof failed)")
-                    reply?.writeInt(if (ok) 1 else 0)
-                    if (!ok) reply?.writeString(
-                        "proof-failed")
+                    // v157 nonce echo; older clients
+                    // send nothing after the proof.
+                    val nonceEcho = try {
+                        if (data.dataAvail() > 0)
+                            data.readString() ?: ""
+                        else ""
+                    } catch (e: Exception) { "" }
+                    val (c, reason) =
+                        SyncServerCore.prove(
+                            this@SyncAppService, claimed,
+                            proof, nonceEcho,
+                            callerPackages())
+                    reply?.writeInt(c)
+                    if (c != 1) reply?.writeString(reason)
                     true
                 }
                 else -> super.onTransact(code, data,
@@ -689,6 +848,103 @@ class SyncAppService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
+}
+
+/** v157 provider communicator:
+ *  content://com.walhsys.foldduo.provider
+ *  call("sync-hello"|"sync-prove"|"ping").
+ *  getCallingPackage() is supplied by Android
+ *  itself and is NOT subject to package-visibility
+ *  filtering, so a genuine sibling can never be
+ *  refused here for lack of <queries> — the
+ *  suspected root of the browser refusing the
+ *  launcher identity. Certificate pin still
+ *  checked exactly as on the service path.
+ *  No data is exposed: ping returns presence +
+ *  capabilities only; hello/prove exchange public
+ *  identity keys with signed challenges. */
+class SyncProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?,
+                      extras: Bundle?): Bundle? {
+        val ctx = context ?: return null
+        val caller = callingPackage
+        return when (method) {
+            SYNC_PROVIDER_PING,
+            "intent-sync-status" -> {
+                // Presence only for a verified sibling
+                // (or ourselves); everyone else null.
+                val app = caller?.let {
+                    verifyEcosystemAppAny(it,
+                        installedCertsSha256(ctx, it)) }
+                if (caller != LAUNCHER_PACKAGE &&
+                        app == null) null
+                else Bundle().apply {
+                    val store = BookSyncStore(ctx)
+                    putString("app", "Boo(k) Launcher")
+                    putBoolean("present", true)
+                    putBoolean("intentSyncOn",
+                        store.syncEnabled &&
+                            store.autoEnabled)
+                    putBoolean("syncService", true)
+                    putString("providerAuthority",
+                        "com.walhsys.foldduo.provider")
+                    putString("capabilities",
+                        "launcher,intent-engine," +
+                        "sync-hello,sync-prove," +
+                        "wipe-epoch,support-tip")
+                }
+            }
+            SYNC_PROVIDER_HELLO -> {
+                val r = SyncServerCore.hello(ctx,
+                    extras?.getString(
+                        SYNC_EXTRA_CLAIMED) ?: "",
+                    extras?.getString(
+                        SYNC_EXTRA_PAIRING) ?: "",
+                    extras?.getString(
+                        SYNC_EXTRA_NONCE) ?: "",
+                    listOfNotNull(caller))
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, r.code)
+                    putString(SYNC_EXTRA_REASON, r.reason)
+                    putString(SYNC_EXTRA_PAIRING, r.pairing)
+                    putString(SYNC_EXTRA_PROOF, r.proof)
+                    putString(SYNC_EXTRA_NONCE, r.nonce)
+                }
+            }
+            SYNC_PROVIDER_PROVE -> {
+                val (c, reason) = SyncServerCore.prove(
+                    ctx,
+                    extras?.getString(
+                        SYNC_EXTRA_CLAIMED) ?: "",
+                    extras?.getString(
+                        SYNC_EXTRA_PROOF) ?: "",
+                    extras?.getString(
+                        SYNC_EXTRA_NONCE) ?: "",
+                    listOfNotNull(caller))
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, c)
+                    putString(SYNC_EXTRA_REASON, reason)
+                }
+            }
+            else -> null
+        }
+    }
+
+    override fun query(uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri,
+            values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?,
+            selectionArgs: Array<out String>?): Int = 0
+    override fun update(uri: Uri,
+            values: ContentValues?, selection: String?,
+            selectionArgs: Array<out String>?): Int = 0
 }
 
 // ---- Publish / consume (automatic, event-driven) ----
@@ -759,11 +1015,16 @@ fun publishSyncToBrowser(ctx: Context,
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
     if (text.length > 400_000) return null
-    val intent = Intent(SYNC_APP_ACTION)
-        .setPackage(BROWSER_PACKAGE)
-        .putExtra("bookSyncPackage", text)
-        .putExtra("bookSyncAutomatic", true)
-    ctx.sendBroadcast(intent)
+    // v157: every auto-recognised peer (browser +
+    // Intent Vault), not browser only. The package
+    // is encrypted to exactly those peers' keys.
+    for (peer in peers) {
+        if (peer.appPackage.isBlank()) continue
+        ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
+            .setPackage(peer.appPackage)
+            .putExtra("bookSyncPackage", text)
+            .putExtra("bookSyncAutomatic", true))
+    }
     store.lastPublishHash = hash
     store.lastAt = System.currentTimeMillis()
     store.lastStatus =

@@ -256,6 +256,8 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                               doSwipeDown: (Float) -> Unit,
                               doSwipeUp: () -> Unit,
                               doDoubleTap: () -> Unit): Modifier {
+    // v157 gesture stats hooks (opt-in aggregate).
+    val gestureCtx = LocalContext.current
     val rootOffset = remember { mutableStateOf(Offset.Zero) }
     return this
         .onGloballyPositioned { rootOffset.value = it.positionInRoot() }
@@ -341,6 +343,9 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                         !InteractionGuard.longPressSuppressed() &&
                         System.currentTimeMillis() - InteractionGuard.appLongPressAt > 700) {
                         if (!pageEdit) Haptics.editMode()
+                        GestureStats.record(gestureCtx,
+                            "long-press-edit",
+                            GestureOutcome.FIRED)
                         onEnterEdit()
                     }
                     continue }
@@ -383,6 +388,10 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                     if (allowed && actionEnabled) {
                         swiped = true
                         change.consume()
+                        GestureStats.record(gestureCtx,
+                            if (dy > 0) "swipe-down"
+                            else "swipe-up",
+                            GestureOutcome.FIRED)
                         if (dy > 0) doSwipeDown(start.x)
                         else doSwipeUp()
                     } else {
@@ -391,6 +400,10 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                         // but the double-tap tail must not
                         // fire from this pull either.
                         pullBlocked = true
+                        GestureStats.record(gestureCtx,
+                            if (dy > 0) "swipe-down"
+                            else "swipe-up",
+                            GestureOutcome.BLOCKED)
                     }
                 } else if (swiped) change.consume()
             }
@@ -399,6 +412,8 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                 hypot(upPos.x - start.x, upPos.y - start.y) < slop * 2) {
                 if (upTime - lastTapUpTime < 350 &&
                     hypot(upPos.x - lastTapPos.x, upPos.y - lastTapPos.y) < 120f) {
+                    GestureStats.record(gestureCtx,
+                        "double-tap", GestureOutcome.FIRED)
                     doDoubleTap(); lastTapUpTime = 0L
                 } else { lastTapUpTime = upTime; lastTapPos = upPos }
             }
@@ -407,9 +422,11 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
 })
 }
 
+@Composable
 fun Modifier.homePinchEdit(editGesture: String, pageEdit: Boolean,
-                           onEnterEdit: () -> Unit): Modifier =
-    this
+                           onEnterEdit: () -> Unit): Modifier {
+    val gestureCtx = LocalContext.current
+    return this
 // v11 pinch-in to enter page edit (settings: Edit gesture).
 // Two-finger only, Initial pass, consumes only once the pinch is
 // clear — single-finger paging/scrolling is untouched.
@@ -438,6 +455,8 @@ fun Modifier.homePinchEdit(editGesture: String, pageEdit: Boolean,
                 if (!triggered && dist < startDist * 0.72f) {
                     triggered = true
                     ev.changes.forEach { it.consume() }
+                    GestureStats.record(gestureCtx,
+                        "pinch-edit", GestureOutcome.FIRED)
                     if (!pageEdit) Haptics.editMode(); onEnterEdit()
                     break
                 }
@@ -445,3 +464,4 @@ fun Modifier.homePinchEdit(editGesture: String, pageEdit: Boolean,
         }
     }
 })
+}

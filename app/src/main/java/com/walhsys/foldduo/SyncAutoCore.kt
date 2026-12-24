@@ -31,10 +31,22 @@ data class EcosystemApp(
     /** Signing certificate SHA-256, lower-case hex. */
     val certSha256: String,
     /** True when the app hosts the SYNC_SERVICE bound
-     *  service for identity exchange. Intent Locker
-     *  is recognised by certificate + provider ping
-     *  only; it never receives sync packages. */
-    val syncService: Boolean = true
+     *  service for identity exchange. v157: all three
+     *  Boo(k) apps (launcher, browser, Intent Vault)
+     *  host it — the Vault joined the registry as a
+     *  full sync peer, not ping-only. */
+    val syncService: Boolean = true,
+    /** v157 coordinated communicator: every Boo(k)
+     *  app also answers identity exchange on its
+     *  ContentProvider authority "<package>.provider"
+     *  via call("sync-hello"/"sync-prove"/"ping").
+     *  getCallingPackage() is system-supplied, so
+     *  this path cannot be refused by Android 11+
+     *  package-visibility filtering the way
+     *  getPackagesForUid()/getPackageInfo() can when
+     *  a sibling lacks <queries> for us. */
+    val providerAuthority: String =
+        packageName + ".provider"
 )
 
 const val BROWSER_PACKAGE = "com.walhsys.bookbrowser"
@@ -54,12 +66,13 @@ val ECOSYSTEM_APPS: List<EcosystemApp> = listOf(
         BROWSER_PACKAGE, "Boo(k) Browser",
         "2136e57dae239644028ab98ead402345c800ce536998" +
             "84b8b06d3a218a6deb70"),
-    // Intent Locker (vault), cert verified against
+    // Intent Vault (locker), cert verified against
     // shipped intent-locker-v010.apk 23 Dec 2026.
+    // v157: syncService = true (full peer).
     EcosystemApp(
         LOCKER_PACKAGE, "Boo(k) Intent Locker",
         "983702908e7ac0d248ee0d1e199b938b4022a6644e81b" +
-            "903a14a8f934946bccc", syncService = false)
+            "903a14a8f934946bccc", syncService = true)
 )
 
 fun normaliseCertSha256(raw: String): String =
@@ -217,3 +230,30 @@ fun syncRefusalLabel(displayName: String,
         "usually fixes this."
     else -> syncConnectingLabel(displayName)
 }
+
+/** v157 communicator contract (all Boo(k) apps):
+ *  provider call methods + extra keys. Pure
+ *  constants so tests pin the shared contract. */
+const val SYNC_PROVIDER_HELLO = "sync-hello"
+const val SYNC_PROVIDER_PROVE = "sync-prove"
+const val SYNC_PROVIDER_PING = "ping"
+const val SYNC_EXTRA_CLAIMED = "claimedPackage"
+const val SYNC_EXTRA_PAIRING = "pairingCode"
+const val SYNC_EXTRA_NONCE = "nonce"
+const val SYNC_EXTRA_PROOF = "proof"
+const val SYNC_EXTRA_CODE = "code"
+const val SYNC_EXTRA_REASON = "reason"
+
+/** v157 pending-challenge key: per claimed package
+ *  AND per server nonce. The old per-package single
+ *  slot meant two concurrent HELLOs from the same
+ *  genuine sibling (app-start kick + Sync settings,
+ *  or both apps joining each other at once) clobbered
+ *  each other: the first PROVE was checked against
+ *  the second nonce (proof-failed) and removing the
+ *  slot killed the second challenge too — the
+ *  genuine sibling was refused repeatedly. PROVE now
+ *  echoes the server nonce; older clients that send
+ *  no nonce fall back to the latest slot. Pure. */
+fun syncPendingKey(claimed: String, nonce: String):
+        String = "$claimed|$nonce"

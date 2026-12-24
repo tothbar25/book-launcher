@@ -345,7 +345,11 @@ val BACKUP_DEVICE_KEYS = setOf(
     "syncShareLauncher", "syncReceiveBrowsing",
     // v156 wipe epoch guard + status (book_sync).
     "syncWipeEpochs", "syncWipeStatus",
-    "syncJoinBackoff")
+    "syncJoinBackoff",
+    // v157 gesture stats (gesture_stats prefs):
+    // opt-in aggregate counts, on-device only,
+    // never exported or synced.
+    "optIn", "counts")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

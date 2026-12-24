@@ -1,19 +1,19 @@
-# Boo(k) Launcher — Google Play release pack (v156)
+# Boo(k) Launcher — Google Play release pack (v157)
 
 Everything that can be prepared in-repo is prepared. What remains
 is account-only work in Play Console / GitHub settings, listed at
 the bottom with exact steps. Updated 22 Dec 2026 for
-`com.walhsys.foldduo` 0.156.0 (versionCode 162).
+`com.walhsys.foldduo` 0.157.0 (versionCode 163).
 
 ## Done in-repo
 
-- [x] Signed AAB: `out/book-launcher-v156.aab`
+- [x] Signed AAB: `out/book-launcher-v157.aab`
   (bundlePlayRelease, dedicated Play upload key —
   see signing note below). Play rejected the earlier
   debug-signed bundle; this one is not debug-signed.
-- [x] Signed APK for sideload/GitHub: `out/book-launcher-v156.apk`,
-  direct update over v155 (same package/pinned cert,
-  versionCode 162).
+- [x] Signed APK for sideload/GitHub: `out/book-launcher-v157.apk`,
+  direct update over v156 (same package/pinned cert,
+  versionCode 163).
 - [x] targetSdk 36, compileSdk 36, minSdk 31. 64-bit: no native
   libraries at all (pure Kotlin/Compose), so 64-bit requirement
   is met by construction.

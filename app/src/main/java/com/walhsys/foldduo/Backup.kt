@@ -300,7 +300,10 @@ val BACKUP_LEARNED_KEYS = setOf(
 
 val BACKUP_SECRET_KEYS = setOf(
     "hiddenPinHash", "hiddenPinSalt", "hiddenPinFails",
-    "hiddenPinLockoutUntil")
+    "hiddenPinLockoutUntil",
+    // v159 Intent Profile Keystore key alias: the
+    // key itself never leaves the Keystore.
+    "book_intent_profile_key")
 
 val BACKUP_GEOMETRY_KEYS = setOf(
     "capsuleAnchorsPx", "capsuleFrames",
@@ -346,6 +349,15 @@ val BACKUP_DEVICE_KEYS = setOf(
     // v156 wipe epoch guard + status (book_sync).
     "syncWipeEpochs", "syncWipeStatus",
     "syncJoinBackoff",
+    // v159 Intent Profile ciphertext + toggle,
+    // sibling link status, revocation guard
+    // (book_sync): per-device, never exported. The
+    // profile re-syncs encrypted from Vault instead.
+    "syncProfileCipher", "syncProfileUpdatedAt",
+    "syncReceiveProfile", "syncSiblingLink",
+    "syncRevokedRecords",
+    // v160 one-truth link-state build stamp.
+    "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):
     // opt-in aggregate counts, on-device only,
     // never exported or synced.

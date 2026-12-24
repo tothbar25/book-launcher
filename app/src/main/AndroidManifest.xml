@@ -193,6 +193,16 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Live Capsule notification capsule overlay, user-enabled" />
         </service>
+        <!-- v176: install-over update -> force the
+             capsule overlay windows to rebuild from
+             the new build (stale overlay surviving
+             an update renders the old build). -->
+        <receiver android:name=".CapsuleUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <service android:name=".TaskbarOverlayService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

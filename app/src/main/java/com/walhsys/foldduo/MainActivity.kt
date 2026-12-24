@@ -2768,15 +2768,29 @@ fun duoTheme(id: String, dynamic: ColorScheme? = null,
         .copy(materialYouDot = dot)
     val tinted = if (backgroundTint != null)
         applyBackgroundTint(base, backgroundTint) else base
-    if (elementDarkness <= 0.01f) return tinted
+    // v175 (Barney: make it solid background): the
+    // capsule OVERRIDES theme transparency. Every
+    // scheme's islandBg is translucent by design
+    // (duo/glasslight .88, glassdark .82, others
+    // .96-.97) — that .88 is exactly the bleed
+    // measured in Barney's screenshots. Whatever
+    // scheme / tint / darkness the user picked,
+    // the capsule surface colour leaves duoTheme
+    // at alpha exactly 1. Other surfaces keep
+    // their designed translucency untouched.
+    val solidIsland = tinted.copy(
+        islandBg = tinted.islandBg.copy(alpha = 1f))
+    if (elementDarkness <= 0.01f) return solidIsland
     // v14 element darkness: subtly darken dock / library tiles / search /
     // island (not AMOLED — capped at 0.6, alpha preserved so translucency
     // over the wallpaper stays).
     val k = elementDarkness.coerceIn(0f, 0.6f)
     fun d(c: Color) = Color(c.red * (1 - k), c.green * (1 - k),
         c.blue * (1 - k), c.alpha)
-    return tinted.copy(dockBg = d(tinted.dockBg),
-        islandBg = d(tinted.islandBg),
+    return solidIsland.copy(dockBg = d(tinted.dockBg),
+        // v175: darkness may darken the capsule
+        // colour, never re-translucent it.
+        islandBg = d(tinted.islandBg).copy(alpha = 1f),
         searchBarBg = d(tinted.searchBarBg),
         tileBg = d(tinted.tileBg),
         tileCellBg = d(tinted.tileCellBg),
@@ -3871,31 +3885,19 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // its 3s window over apps/Library/search, but
     // on home proper the bubble simply stays.
     val callActive = events.any { capsuleCallActive(it.isCall) }
-    val pancaked = (IslandState.userPancaked.value &&
-        !expanded && !callActive && !summoned) ||
-        libraryCapsulePancaked(
-        hasEvents = capsuleShown,
-        libraryForeground = library,
-        expanded = expanded,
-        callActive = callActive,
-        summoned = summoned) ||
-        (!summoned && launcherLivePancaked(
-            hasLive = hasLive,
-            callActive = callActive,
-            expanded = expanded, nowMs = liveNow,
-            showUntilMs = liveUntil,
-            // v105: this surface is home; with neither
-            // Library nor search over it, never
-            // auto-pancake (a deadline armed on the
-            // Library must not fire after coming home).
-            // Explicit swipe-out still pancakes via
-            // userPancaked above; ringing stays full.
-            homeProper = capsuleOnHomeProper(
-                launcherForeground = true,
-                libraryForeground =
-                    IslandState.libraryForeground.value,
-                searchForeground =
-                    IslandState.searchForeground.value)))
+    // v169: ONE gate — home proper overrides every
+    // pancake input (stale Library/search flag, live
+    // deadline, user swipe state from over an app).
+    val pancaked = capsuleHomePancakedAll(
+        homeProper = capsuleOnHomeProper(true,
+            IslandState.libraryForeground.value,
+            IslandState.searchForeground.value),
+        userPancaked = IslandState.userPancaked.value,
+        libraryOrSearch = library,
+        hasEvents = capsuleShown, hasLive = hasLive,
+        expanded = expanded, callActive = callActive,
+        summoned = summoned, nowMs = liveNow,
+        liveShowUntilMs = liveUntil)
     // v69: minimised container wide enough for the
     // bubble it centres (2 icons + call timer was
     // clipped to "0" by the 92dp rail).
@@ -4050,13 +4052,13 @@ fun CapsuleRoot(prefs: Prefs,
         // while expanded (reply typing exempt);
         // the capsule is composed after/on top.
         if (expanded && !IslandState.replyEditing.value)
+            // v165: true tap only — scroll/drag
+            // intention never retracts.
             Box(Modifier.fillMaxSize().a11yClear()
-                .clickable(
-                interactionSource = remember {
-                    androidx.compose.foundation.interaction
-                        .MutableInteractionSource() },
-                indication = null) {
-                IslandState.tapOutsideExpanded() })
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {
+                        IslandState.tapOutsideExpanded() })
+                })
         Box(capsuleWrapperModifier) {
             CapsulePancakeTransition(
                 pancaked = pancaked,
@@ -4426,7 +4428,9 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             onAway = {
                                 IslandState
                                     .swipeOutToPancake() },
-                            eventKey = liveEvent?.key ?: ""),
+                            eventKey = liveEvent?.key ?: "",
+                            thresholdDp =
+                                CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP),
                         normalModifier =
                             Modifier.capsuleSwipe(
                             islandLeft,
@@ -4439,7 +4443,9 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             onAway = {
                                 IslandState
                                     .swipeOutToPancake() },
-                            eventKey = normalEvent?.key ?: ""),
+                            eventKey = normalEvent?.key ?: "",
+                            thresholdDp =
+                                CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP),
                         liveContent = liveEvent?.let { ev ->
                             val content:
                                 @Composable () -> Unit = {
@@ -4460,6 +4466,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         // notifications stay primary, the
                         // card never expands the capsule
                         // by itself and never squashes.
+                        // v164: scrolling on the For
+                        // now footer must not fall
+                        // through to tap-outside.
+                        footerModifier = Modifier.capsuleSwipe(
+                            islandLeft,
+                            onEdge = { IslandState
+                                .swipeOutToPancake() },
+                            onVertical = { dir ->
+                                IslandState.swipeCardInGroup(
+                                    dir, liveGroup = false) },
+                            onAway = { IslandState
+                                .swipeOutToPancake() },
+                            thresholdDp =
+                                CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP,
+                            eventKey = "intent-footer"),
                         footerContent = {
                             CapsuleIntentCard(prefs, events) })
                 }
@@ -4470,21 +4491,22 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     AnimatedVisibility(visible = capsuleShown,
         // v39: overlay crossing from the launcher (already
         // displayed there) appears with NO enter animation.
+        // v170: NO fade — layer alpha was the last
+        // translucency driver over the solid card.
         enter = if (!animateAppear)
             androidx.compose.animation.EnterTransition.None
-            else fadeIn(tween(a11yAnimationDurationMs(
-                280, animatorScale))) +
-            scaleIn(tween(a11yAnimationDurationMs(
+            else scaleIn(tween(a11yAnimationDurationMs(
                 280, animatorScale)), initialScale = 0.55f,
                 transformOrigin = TransformOrigin(
                     if (islandLeft) 0.08f else 0.92f, 0.1f)),
-        exit = fadeOut(tween(a11yAnimationDurationMs(
-            160, animatorScale))),
+        exit = androidx.compose.animation
+            .ExitTransition.None,
         modifier = modifier.graphicsLayer {
             // v40: one transform only — horizontal unsquash
             // from the edge (the pancake shape), no coupled
             // scaleY/translation fighting it.
             val sc = summonScale.value
+            alpha = CAPSULE_LAYER_ALPHA
             scaleX = sc; scaleY = 1f
             transformOrigin = TransformOrigin(
                 if (islandLeft) 0f else 1f, 0.5f)
@@ -4564,17 +4586,35 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                     androidx.compose.animation
                                         .core
                                         .FastOutSlowInEasing) }
-                    if (swapDelayMs > 0) ContentTransform(
-                        fadeIn(tween(1,
-                            delayMillis = swapDelayMs)),
-                        fadeOut(tween(1,
-                            delayMillis = swapDelayMs)),
-                        sizeTransform = sizeTransform)
-                    else ContentTransform(
-                        androidx.compose.animation
-                            .EnterTransition.None,
-                        androidx.compose.animation
-                            .ExitTransition.None,
+                    // v173: NO fade (solid). v184:
+                    // actually APPLY swapDelayMs -
+                    // it was dead code (both branches
+                    // None), so retract swapped cards
+                    // to pill on frame one. Incoming
+                    // held at scale 0 and outgoing at
+                    // scale 1 for the delay, then a
+                    // 1ms swap at morph end; expand
+                    // (delay 0) swaps at start as
+                    // before. No alpha anywhere.
+                    ContentTransform(
+                        scaleIn(tween(1,
+                            delayMillis = swapDelayMs),
+                            initialScale =
+                            capsuleMorphIncomingInitialScale(
+                                swapDelayMs),
+                            transformOrigin =
+                            TransformOrigin(
+                                if (islandLeft) 0f else 1f,
+                                0f)),
+                        scaleOut(tween(1,
+                            delayMillis = swapDelayMs),
+                            targetScale =
+                            capsuleMorphOutgoingTargetScale(
+                                swapDelayMs),
+                            transformOrigin =
+                            TransformOrigin(
+                                if (islandLeft) 0f else 1f,
+                                0f)),
                         sizeTransform = sizeTransform)
                 }) { isExpanded ->
                     capsuleContent(isExpanded)
@@ -4630,16 +4670,19 @@ private fun CapsuleDots(count: Int, selectedIndex: Int) {
                 contentDescription = tr("Notification") +
                     " " + a11yPositionDescription(
                         selectedIndex, count, tr("of")) }) {
-        Text("\u2303", color = theme.onIsland.copy(alpha = .5f),
+        val window = capsuleDotsWindow(count, selectedIndex)
+        if (window.first > 0) Text("\u2303",
+            color = theme.onIsland.copy(alpha = .5f),
             fontSize = 10.sp, lineHeight = 10.sp)
-        repeat(count) { i ->
+        for (i in window) {
             Box(Modifier.padding(vertical = 2.5.dp)
                 .size(if (i == selectedIndex) 7.dp else 6.dp)
                 .clip(CircleShape)
                 .background(theme.onIsland.copy(
                     alpha = if (i == selectedIndex) .95f else .35f)))
         }
-        Text("\u2304", color = theme.onIsland.copy(alpha = .5f),
+        if (window.last < count - 1) Text("\u2304",
+            color = theme.onIsland.copy(alpha = .5f),
             fontSize = 10.sp, lineHeight = 10.sp)
     }
 }
@@ -4648,79 +4691,33 @@ private fun CapsuleDots(count: Int, selectedIndex: Int) {
  *  up to two notifications share it with smaller icons.
  *  Tap an icon to extend that event. v103: swiping the
  *  bubble out pancakes it — never dismisses; X dismisses. */
-/** v148 minimised For now pill width (label
- *  ellipsises inside; container/window agree). */
-const val CAPSULE_INTENT_MINI_WIDTH_DP = 176f
+/** v161 (Barney): minimised For now capsule is
+ *  ICON-SIZED, same as a notification — one 22dp
+ *  icon in the same pill, centred in the same 92dp
+ *  rail on the dock column. No label, no sparkle
+ *  row: the purple suggested border is the mark.
+ *  The name/host lives in the expanded card and in
+ *  the accessibility label. Container/window agree
+ *  (home + overlay read this one width). */
+const val CAPSULE_INTENT_MINI_WIDTH_DP =
+    CAPSULE_RAIL_WIDTH_DP
 
 @Composable
 private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
     val theme = LocalDuoTheme.current
     val pick = CapsuleIntentState.pick
-    if (pick == null) {
-        // v153: browsing-only For now pill.
-        val browsing = BrowsingForNowState.pick ?: return
-        Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp)
-                .padding(start = if (islandLeft)
-                        CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp,
-                    end = if (!islandLeft)
-                        CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp),
-            contentAlignment = if (islandLeft)
-                Alignment.CenterStart else Alignment.CenterEnd) {
-            Surface(shape = RoundedCornerShape(50),
-                color = theme.islandBg,
-                shadowElevation = 10.dp,
-                modifier = Modifier
-                    .border(1.5.dp,
-                        BookAiPurple.copy(alpha = .9f),
-                        RoundedCornerShape(50))
-                    .frostedGlass(theme, 50f)
-                    .capsuleSwipe(islandLeft,
-                        onEdge = {
-                            IslandState.swipeOutToPancake() },
-                        onVertical = {
-                            IslandState.swipeOutToPancake() },
-                        onAway = {
-                            IslandState.swipeOutToPancake() },
-                        thresholdDp = 26f,
-                        eventKey = "browsing:" + browsing.host)
-                    .clickable {
-                        IslandState.expandIntentCapsule() }) {
-                Row(verticalAlignment =
-                        Alignment.CenterVertically,
-                    horizontalArrangement =
-                        Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.padding(
-                        horizontal = 10.dp, vertical = 9.dp)) {
-                    DuoGlyph("sparkle", BookAiPurple, 14.dp)
-                    Text(browsing.host,
-                        color = theme.onIsland,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text
-                            .style.TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 120.dp))
-                }
-            }
-        }
-        return
-    }
-    val app = pick.first
-    Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp)
-            .padding(start = if (islandLeft)
-                    CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp,
-                end = if (!islandLeft)
-                    CAPSULE_WIDE_EDGE_INSET_DP.dp else 0.dp),
-        contentAlignment = if (islandLeft)
-            Alignment.CenterStart else Alignment.CenterEnd) {
-        Surface(shape = RoundedCornerShape(50),
-            color = theme.islandBg,
-            shadowElevation = 10.dp,
+    // v153: browsing-only For now pick has no app
+    // icon; the sparkle alone, icon-sized, is it.
+    val browsing = if (pick == null)
+        BrowsingForNowState.pick ?: return else null
+    val app = pick?.first
+    Box(Modifier.width(CAPSULE_INTENT_MINI_WIDTH_DP.dp),
+        contentAlignment = Alignment.Center) {
+        CapsuleSolidSurface(shape = RoundedCornerShape(50),
+            cornerRadiusDp = 999f,
+            borderColor = BookAiPurple,
+            borderWidth = 1.5.dp,
             modifier = Modifier
-                .border(1.5.dp,
-                    BookAiPurple.copy(alpha = .9f),
-                    RoundedCornerShape(50))
-                .frostedGlass(theme, 50f)
                 .capsuleSwipe(islandLeft,
                     onEdge = {
                         IslandState.swipeOutToPancake() },
@@ -4729,13 +4726,14 @@ private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
                     onAway = {
                         IslandState.swipeOutToPancake() },
                     thresholdDp = 26f,
-                    eventKey = "intent:" +
-                        app.packageName)
+                    eventKey = if (app != null)
+                        "intent:" + app.packageName
+                        else "browsing:" + browsing!!.host)
                 .clickable {
                     IslandState.expandIntentCapsule() }
                 .a11yButton(
-                    label = tr("For now") + " · " +
-                        app.label,
+                    label = tr("For now") + " \u00b7 " +
+                        (app?.label ?: browsing!!.host),
                     stateDescription = a11yJoinDescription(
                         listOf(tr("Live Capsule"),
                             tr("Minimised"))),
@@ -4745,26 +4743,24 @@ private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
                             IslandState
                                 .swipeOutToPancake() })) {
                     IslandState.expandIntentCapsule() }) {
-            Row(verticalAlignment =
-                    Alignment.CenterVertically,
-                horizontalArrangement =
-                    Arrangement.spacedBy(7.dp),
-                modifier = Modifier.padding(
-                    horizontal = 10.dp, vertical = 9.dp)) {
-                DuoGlyph("sparkle", BookAiPurple, 14.dp)
-                AppIcon(app, showLabel = false,
-                    onLongPress = {},
-                    iconSize = 22f,
-                    dragManaged = true,
-                    suggested = true,
-                    a11yEnabled = false)
-                Text(app.label, color = theme.onIsland,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text
-                        .style.TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 96.dp))
+            // Same metrics as SharedMiniBubble's
+            // single-icon item: 22dp icon in a 26dp
+            // row, 10/9dp pill padding.
+            Box(Modifier.padding(
+                    horizontal = 10.dp, vertical = 9.dp)
+                .heightIn(min = 26.dp)
+                .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center) {
+                if (app != null)
+                    AppIcon(app, showLabel = false,
+                        onLongPress = {},
+                        iconSize = 22f,
+                        dragManaged = true,
+                        suggested = true,
+                        a11yEnabled = false)
+                else
+                    DuoGlyph("sparkle", BookAiPurple,
+                        22.dp)
             }
         }
     }
@@ -4785,11 +4781,10 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
     val theme = LocalDuoTheme.current
     val miniContext = LocalContext.current
     val first = shown.firstOrNull() ?: return
-    Surface(shape = RoundedCornerShape(50), color = theme.islandBg,
-        shadowElevation = 10.dp,
+    CapsuleSolidSurface(shape = RoundedCornerShape(50),
+            cornerRadiusDp = 999f,
+        borderColor = theme.border,
         modifier = Modifier
-            .border(1.dp, theme.border, RoundedCornerShape(50))
-            .frostedGlass(theme, 50f)
             .capsuleSwipe(islandLeft,
                 onEdge = { IslandState.swipeOutToPancake() },
                 onVertical = {
@@ -12444,6 +12439,14 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                 mutableStateOf(Offset.Zero) }
                             var containerBounds by remember {
                                 mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                            // v186: fixed grid snapshot at
+                            // pickup (page-edit method).
+                            var dragGridOrigin by remember {
+                                mutableStateOf(Offset.Zero) }
+                            var dragGridPitch by remember {
+                                mutableStateOf(Offset.Zero) }
+                            var dragGridOffsetCells by remember {
+                                mutableIntStateOf(0) }
                             val tileBounds = remember {
                                 mutableMapOf<String,
                                     androidx.compose.ui.geometry.Rect>() }
@@ -12467,18 +12470,25 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                             var deletingCat by remember {
                                 mutableStateOf<CustomCategory?>(null) }
                             val libCtx = LocalContext.current
-                            // Keep the edit order in step with
-                            // the derived order whenever not
-                            // mid-drag (sort change, add/delete,
-                            // rename, new category appearing).
-                            LaunchedEffect(libraryEdit, cats) {
+                            // v187 (Barney video 24 Dec 22:46:
+                            // drag nicer, category still does
+                            // not stay; Categories already on
+                            // Custom): seed edit order ONLY on
+                            // entering edit. The old effect
+                            // also ran on every cats change
+                            // after drop, overwriting the
+                            // just-dropped editOrder with the
+                            // derived order - if that derived
+                            // order lagged the drop write, the
+                            // tile snapped back. Add/delete/
+                            // rename merge via displayCats.
+                            LaunchedEffect(libraryEdit) {
                                 if (libraryEdit && dragCat == null)
                                     editOrder = cats
                             }
-                            val displayCats = if (libraryEdit &&
-                                editOrder.isNotEmpty())
-                                editOrder.filter { it in cats } +
-                                    cats.filter { it !in editOrder }
+                            val displayCats = if (libraryEdit)
+                                categoryDisplayOrder(
+                                    editOrder, cats)
                                 else cats
                             val displayCatsNow by androidx.compose.runtime
                                 .rememberUpdatedState(displayCats)
@@ -12498,17 +12508,35 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                         ghostSizePx.height / 2f)
                                     val order = editOrder
                                     val cur = order.indexOf(c)
-                                    val target = categoryReorderTarget(
-                                        order, c,
-                                        tileBounds.mapValues {
-                                            it.value.center },
-                                        centre)
+                                    val target =
+                                        categoryGridTargetIndex(
+                                            centre,
+                                            dragGridOrigin.x,
+                                            dragGridOrigin.y,
+                                            dragGridPitch.x,
+                                            dragGridPitch.y,
+                                            tileColumns,
+                                            order.size,
+                                            dragGridOffsetCells)
                                     if (target >= 0 && target != cur &&
                                         cur >= 0) {
-                                        editOrder = order
+                                        val newOrder = order
                                             .toMutableList().also {
                                                 it.removeAt(cur)
                                                 it.add(target, c) }
+                                        editOrder = newOrder
+                                        // v187: persist LIVE on
+                                        // every re-slot, Custom
+                                        // forced - sorting can
+                                        // never put it back and
+                                        // drop/cancel timing
+                                        // cannot lose the order.
+                                        prefs.updateCategoryOrder(
+                                            newOrder)
+                                        if (prefs.categoryOrderSort !=
+                                            "manual")
+                                            prefs.updateCategoryOrderSort(
+                                                "manual")
                                         Haptics.hover()
                                     }
                                 }
@@ -12521,6 +12549,10 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                     while (true) {
                                         gridState.scrollBy(
                                             edgeScrollDir * 14f)
+                                        dragGridOrigin =
+                                            dragGridOrigin.copy(
+                                                y = dragGridOrigin.y -
+                                                    edgeScrollDir * 14f)
                                         checkCategoryReorder()
                                         delay(16)
                                     }
@@ -12549,6 +12581,9 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                     (if (hiddenCount > 0) 1 else 0) +
                                     (if (libraryEdit) 1 else 0),
                                 tileColumns)
+                            val categoryEdgeScrollPx =
+                                with(LocalDensity.current) {
+                                    70.dp.toPx() }
                             Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxWidth()
                                 .onGloballyPositioned {
@@ -12572,7 +12607,155 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                     Haptics.editMode()
                                     sortMenuOpen = false
                                     libraryEdit = true
-                                }) {
+                                }
+                                // v183: category drag owned
+                                // by this non-moving
+                                // container (see
+                                // LibraryEdit.kt) - the
+                                // per-tile gesture flipped
+                                // the placeholder back.
+                                .categoryContainerEditGesture(
+                                    enabled = libraryEdit,
+                                    tileBounds = { tileBounds },
+                                    customNames = {
+                                        prefs.customCategories
+                                            .map { it.name }
+                                            .toSet() },
+                                    onTap = { c ->
+                                        val custom = prefs
+                                            .customCategories
+                                            .firstOrNull {
+                                                it.name == c }
+                                        if (custom != null)
+                                            editingCat = custom
+                                        else Toast.makeText(
+                                            libCtx,
+                                            tr("Built-in categories can't be deleted."),
+                                            Toast.LENGTH_SHORT)
+                                            .show() },
+                                    onDragStart = { c, root ->
+                                        val b = tileBounds[c]
+                                        if (b != null) {
+                                            editOrder =
+                                                displayCatsNow
+                                            // v187: Custom order
+                                            // from pickup, seeded
+                                            // with exactly what is
+                                            // on screen so forcing
+                                            // manual cannot jump
+                                            // the grid or undo
+                                            // the drag afterwards.
+                                            prefs.updateCategoryOrder(
+                                                displayCatsNow)
+                                            if (prefs.categoryOrderSort !=
+                                                "manual")
+                                                prefs.updateCategoryOrderSort(
+                                                    "manual")
+                                            dragCat = c
+                                            ghostTopLeft =
+                                                b.topLeft
+                                            pickupOffset =
+                                                root - b.topLeft
+                                            ghostSizePx =
+                                                androidx.compose.ui.unit.IntSize(
+                                                    b.width.toInt(),
+                                                    b.height.toInt())
+                                            // v186 snapshot fixed
+                                            // grid (page edit).
+                                            val firstCat =
+                                                displayCatsNow
+                                                    .firstOrNull()
+                                            val fb = firstCat?.let {
+                                                tileBounds[it] }
+                                            if (fb != null) {
+                                                val spacingPx =
+                                                    16f * libCtx
+                                                        .resources
+                                                        .displayMetrics
+                                                        .density
+                                                val pitchX =
+                                                    fb.width +
+                                                        spacingPx
+                                                val pitchY =
+                                                    fb.height +
+                                                        spacingPx
+                                                val offCells =
+                                                    if (suggested
+                                                        .isNotEmpty())
+                                                        1 else 0
+                                                dragGridPitch =
+                                                    Offset(pitchX,
+                                                        pitchY)
+                                                dragGridOffsetCells =
+                                                    offCells
+                                                dragGridOrigin =
+                                                    Offset(
+                                                        fb.left -
+                                                            (offCells %
+                                                                tileColumns) *
+                                                                pitchX,
+                                                        fb.top -
+                                                            (offCells /
+                                                                tileColumns) *
+                                                                pitchY)
+                                            }
+                                            InteractionGuard
+                                                .setIconDragging(true)
+                                            Haptics.pickup()
+                                        } },
+                                    onDrag = { root ->
+                                        ghostTopLeft =
+                                            root - pickupOffset
+                                        checkCategoryReorder()
+                                        val centre =
+                                            ghostTopLeft + Offset(
+                                                ghostSizePx.width / 2f,
+                                                ghostSizePx.height / 2f)
+                                        val cb =
+                                            containerBounds
+                                        edgeScrollDir =
+                                            if (cb == null) 0
+                                            else when {
+                                                centre.y <
+                                                    cb.top +
+                                                    categoryEdgeScrollPx -> -1
+                                                centre.y >
+                                                    cb.bottom -
+                                                    categoryEdgeScrollPx -> 1
+                                                else -> 0
+                                            } },
+                                    onDragEnd = {
+                                        if (dragCat != null) {
+                                            prefs.updateCategoryOrder(
+                                                editOrder)
+                                            if (prefs.categoryOrderSort !=
+                                                "manual")
+                                                prefs.updateCategoryOrderSort(
+                                                    "manual")
+                                            dragCat = null
+                                            edgeScrollDir = 0
+                                            InteractionGuard
+                                                .setIconDragging(false)
+                                            Haptics.dropSuccess()
+                                        } },
+                                    onDragCancel = {
+                                        if (dragCat != null) {
+                                            // v187: a cancelled
+                                            // pointer (changedToUp
+                                            // false) must not undo
+                                            // a visible reorder -
+                                            // keep + persist it.
+                                            prefs.updateCategoryOrder(
+                                                editOrder)
+                                            if (prefs.categoryOrderSort !=
+                                                "manual")
+                                                prefs.updateCategoryOrderSort(
+                                                    "manual")
+                                            dragCat = null
+                                            edgeScrollDir = 0
+                                            InteractionGuard
+                                                .setIconDragging(false)
+                                        } })) {
                             LazyVerticalGrid(columns = GridCells.Fixed(tileColumns),
                                 state = gridState,
                                 // v17: no pointless scrolling when every
@@ -12752,93 +12935,15 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
                                                                         custom
                                                                     Unit })
                                                             }
-                                                        }) {
+                                                        },
+                                                    onClick = {
                                                     if (custom != null)
                                                         editingCat = custom
                                                     else Toast.makeText(
                                                         libCtx,
                                                         tr("Built-in categories can't be deleted."),
                                                         Toast.LENGTH_SHORT)
-                                                        .show() }
-                                                .categoryEditGesture(
-                                                    excludeTopStart =
-                                                        custom != null,
-                                                    onTap = {
-                                                        if (custom != null)
-                                                            editingCat = custom
-                                                        else Toast.makeText(
-                                                            libCtx,
-                                                            tr("Built-in categories can't be deleted."),
-                                                            Toast.LENGTH_SHORT)
-                                                            .show()
-                                                    },
-                                                    onDragStart = { root ->
-                                                        val b = tileBounds[c]
-                                                        if (b != null) {
-                                                            editOrder =
-                                                                displayCatsNow
-                                                            dragCat = c
-                                                            ghostTopLeft =
-                                                                b.topLeft
-                                                            pickupOffset =
-                                                                root - b.topLeft
-                                                            ghostSizePx =
-                                                                androidx.compose.ui.unit.IntSize(
-                                                                    b.width.toInt(),
-                                                                    b.height.toInt())
-                                                            InteractionGuard
-                                                                .setIconDragging(true)
-                                                            Haptics.pickup()
-                                                        }
-                                                    },
-                                                    onDragEnd = {
-                                                        if (dragCat == c) {
-                                                            prefs.updateCategoryOrder(
-                                                                editOrder)
-                                                            if (prefs.categoryOrderSort !=
-                                                                "manual")
-                                                                prefs.updateCategoryOrderSort(
-                                                                    "manual")
-                                                            dragCat = null
-                                                            edgeScrollDir = 0
-                                                            InteractionGuard
-                                                                .setIconDragging(false)
-                                                            Haptics.dropSuccess()
-                                                        }
-                                                    },
-                                                    onDragCancel = {
-                                                        if (dragCat == c) {
-                                                            editOrder = cats
-                                                            dragCat = null
-                                                            edgeScrollDir = 0
-                                                            InteractionGuard
-                                                                .setIconDragging(false)
-                                                        }
-                                                    },
-                                                    onDrag = { root ->
-                                                        // v66: absolute
-                                                        // root finger
-                                                        // position, never
-                                                        // a local delta
-                                                        // (see
-                                                        // LibraryEdit.kt).
-                                                        ghostTopLeft =
-                                                            root - pickupOffset
-                                                        checkCategoryReorder()
-                                                        val centre = ghostTopLeft +
-                                                            Offset(
-                                                                ghostSizePx.width / 2f,
-                                                                ghostSizePx.height / 2f)
-                                                        val cb = containerBounds
-                                                        edgeScrollDir = if (cb == null) 0
-                                                            else when {
-                                                                centre.y <
-                                                                    cb.top + edgeScrollPx -> -1
-                                                                centre.y >
-                                                                    cb.bottom - edgeScrollPx -> 1
-                                                                else -> 0
-                                                            }
-                                                    }))
+                                                        .show() }))
                                             // Minus badge: custom
                                             // categories only, same
                                             // badge as page edit.
@@ -15473,7 +15578,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             SettingsCard("ai", "Intent Engine") {
             IntentEngineSettings(prefs)
             Spacer(Modifier.height(20.dp))
-            Text(tr("Sync"), color = theme.onSheet,
+            Text(tr("Intent Network"), color = theme.onSheet,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
@@ -15487,9 +15592,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
                 lineHeight = 19.sp)
             Spacer(Modifier.height(8.dp))
-            Text(tr("Everything Boo(k) learns stays on this phone, is excluded from backup, and is deleted when you uninstall. Permissions are optional and can be turned off any time in Android Settings."),
-                color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
-                lineHeight = 19.sp)
             Text(tr("Your data stays yours. Wipe it from every Boo(k) app and device anytime in Settings, Privacy & learning, Wipe my data."),
                 color = theme.onSheet.copy(alpha = .72f),
                 fontSize = 13.sp, lineHeight = 19.sp,

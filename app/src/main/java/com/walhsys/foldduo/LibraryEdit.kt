@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -368,6 +369,141 @@ fun Modifier.categoryEditGesture(
     }
 }
 
+
+/**
+ * v183 (Barney video 24 Dec 21:01: category does
+ * not move where he wants it - placeholder swaps
+ * then flips back before drop, order unchanged):
+ * the per-tile gesture derived finger root from
+ * the DRAGGED tile's own coordinates. The moment
+ * a reorder re-slotted that tile, its layout
+ * origin jumped a cell while event positions /
+ * onGloballyPositioned caught up on different
+ * beats - rootOf() was off by a cell, ghost
+ * centre snapped back, target flipped back.
+ * Same moving-element trap as v66, one layer
+ * down. Clean rework: ONE gesture on the grid
+ * CONTAINER, which never moves. Hit-test the
+ * category from tileBounds (root coords) at
+ * down; finger root = container localToRoot,
+ * stable for the whole drag however the
+ * placeholder re-slots. Tap / scroll / pickup
+ * rules identical to categoryEditGesture;
+ * minus-badge corner and non-category tiles
+ * (Suggested/Add/Hidden, not in tileBounds)
+ * are ignored, never consumed.
+ */
+@Composable
+fun Modifier.categoryContainerEditGesture(
+    enabled: Boolean,
+    tileBounds: () -> Map<String, Rect>,
+    customNames: () -> Set<String>,
+    onTap: (String) -> Unit,
+    onDragStart: (String, Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit
+): Modifier {
+    val boundsNow by rememberUpdatedState(tileBounds)
+    val customsNow by rememberUpdatedState(customNames)
+    val tapNow by rememberUpdatedState(onTap)
+    val startNow by rememberUpdatedState(onDragStart)
+    val dragNow by rememberUpdatedState(onDrag)
+    val endNow by rememberUpdatedState(onDragEnd)
+    val cancelNow by rememberUpdatedState(onDragCancel)
+    var coords by remember {
+        mutableStateOf<LayoutCoordinates?>(null) }
+    fun rootOf(local: Offset): Offset =
+        coords?.takeIf { it.isAttached }
+            ?.localToRoot(local) ?: local
+    return this
+        .onGloballyPositioned { coords = it }
+        .pointerInput(enabled) {
+    if (!enabled) return@pointerInput
+    val slop = viewConfiguration.touchSlop
+    val excludePx = 48.dp.toPx()
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitFirstDown(
+                pass = PointerEventPass.Initial)
+            val downRoot = rootOf(down.position)
+            val hit = boundsNow().entries
+                .firstOrNull { (_, r) ->
+                    downRoot.x >= r.left &&
+                    downRoot.x < r.right &&
+                    downRoot.y >= r.top &&
+                    downRoot.y < r.bottom }
+            if (hit == null) continue
+            val cat = hit.key
+            val rect = hit.value
+            // Minus badge corner belongs to badge.
+            if (cat in customsNow() &&
+                    downRoot.x - rect.left < excludePx &&
+                    downRoot.y - rect.top < excludePx)
+                continue
+            val id = down.id
+            val start = down.position
+            var last = start
+            var lastTime = down.uptimeMillis
+            var outcome = 0
+            while (outcome == 0) {
+                val ev = withTimeoutOrNull(
+                    (380L - (lastTime -
+                        down.uptimeMillis))
+                        .coerceAtLeast(1L)) {
+                    awaitPointerEvent(
+                        PointerEventPass.Initial) }
+                if (ev == null) { outcome = 3; break }
+                val change = ev.changes
+                    .firstOrNull { it.id == id }
+                    ?: continue
+                lastTime = change.uptimeMillis
+                last = change.position
+                when {
+                    change.changedToUp() ||
+                        !change.pressed -> {
+                        if (change.changedToUp() &&
+                            hypot(last.x - start.x,
+                                last.y - start.y) <= slop) {
+                            change.consume()
+                            outcome = 1
+                        } else outcome = 2
+                    }
+                    hypot(last.x - start.x,
+                        last.y - start.y) > slop ->
+                        outcome = 2
+                }
+            }
+            when (outcome) {
+                1 -> tapNow(cat)
+                3 -> {
+                    startNow(cat, rootOf(last))
+                    var ended = false
+                    while (!ended) {
+                        val ev = awaitPointerEvent(
+                            PointerEventPass.Initial)
+                        val change = ev.changes
+                            .firstOrNull { it.id == id }
+                            ?: continue
+                        change.consume()
+                        if (change.changedToUp() ||
+                                !change.pressed) {
+                            if (change.changedToUp())
+                                endNow()
+                            else cancelNow()
+                            ended = true
+                        } else {
+                            last = change.position
+                            dragNow(rootOf(last))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
 /**
  * Pure reorder decision while dragging a category: nearest
  * slot centre to the ghost centre wins, but only when it
@@ -376,6 +512,30 @@ fun Modifier.categoryEditGesture(
  * to move the dragged category to (its current index when
  * no move). Unit-tested.
  */
+/**
+ * v186 (Barney: copy page-edit drag): page edit
+ * decides landing from FIXED grid geometry, never
+ * from moving tiles. Category reorder now does
+ * the same: grid origin/pitch snapshot at pickup
+ * (root coords), target = cell under ghost centre
+ * via categoryDropIndex on the absolute grid
+ * (offsetCells = pinned Suggested cell), so
+ * animateItem placement can never flip the
+ * decision back. Pure.
+ */
+fun categoryGridTargetIndex(centre: Offset,
+    originX: Float, originY: Float,
+    pitchX: Float, pitchY: Float,
+    columns: Int, count: Int,
+    offsetCells: Int): Int {
+    if (count < 1 || pitchX <= 0f || pitchY <= 0f)
+        return -1
+    val abs = categoryDropIndex(centre.x, centre.y,
+        originX, originY, pitchX, pitchY,
+        columns, count + offsetCells)
+    return (abs - offsetCells).coerceIn(0, count - 1)
+}
+
 fun categoryReorderTarget(
     order: List<String>,
     dragged: String,
@@ -420,3 +580,17 @@ fun DeleteCategoryDialog(custom: CustomCategory,
                 onClick = onDismiss) { Text(tr("Cancel")) }
         })
 }
+
+/**
+ * v187: edit-mode display order = the user's dragged
+ * order for categories that still exist, then any
+ * category not in it (new/custom) in derived order.
+ * Pure; unit-tested. Persisting this order live (not
+ * only on drop) is what makes a category stay put
+ * regardless of the Categories sort setting.
+ */
+fun categoryDisplayOrder(editOrder: List<String>,
+    cats: List<String>): List<String> =
+    if (editOrder.isEmpty()) cats
+    else editOrder.filter { it in cats } +
+        cats.filter { it !in editOrder }

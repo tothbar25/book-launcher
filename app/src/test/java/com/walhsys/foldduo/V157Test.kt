@@ -118,9 +118,10 @@ class V157Test {
     }
 
     @Test fun version() {
-        assertEquals(163, CURRENT_VERSION_CODE)
-        assertEquals("0.157.0",
-            changelogEntries.first().version)
-        assertEquals(163, changelogEntries.first().code)
+        // >= pattern like every other version test;
+        // the exact pin broke on the next bump.
+        assertTrue(CURRENT_VERSION_CODE >= 163)
+        assertTrue(changelogEntries.any {
+            it.version == "0.157.0" && it.code == 163 })
     }
 }

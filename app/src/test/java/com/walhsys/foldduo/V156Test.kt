@@ -172,14 +172,21 @@ class V156Test {
     }
 
     @Test fun refusalLabelsPlain() {
+        // v160: plain reason code always visible.
         assertTrue(syncRefusalLabel("Boo(k) Browser",
             "paused").contains("paused in"))
         assertTrue(syncRefusalLabel("Boo(k) Browser",
-            "unverified").contains("Updating both"))
-        assertEquals(syncConnectingLabel("X"),
-            syncRefusalLabel("X", "proof-failed"))
-        assertEquals(syncConnectingLabel("X"),
-            syncRefusalLabel("X", ""))
+            "paused").contains("(paused)"))
+        assertTrue(syncRefusalLabel("Boo(k) Browser",
+            "unverified").contains("updating both"))
+        assertTrue(syncRefusalLabel("Boo(k) Browser",
+            "unverified").contains("(cert-mismatch)"))
+        assertTrue(syncRefusalLabel("X",
+            "proof-failed").contains("(proof-failed)"))
+        assertTrue(syncRefusalLabel("X", "")
+            .contains("(no-answer)"))
+        assertTrue(syncRefusalLabel("X", "timeout")
+            .contains("(timeout)"))
     }
 
     @Test fun expandedTouchRegionIsCardColumnOnly() {
@@ -195,11 +202,11 @@ class V156Test {
     }
 
     @Test fun versionBumped() {
-        // v157 superseded the version pin.
-        assertEquals(163, CURRENT_VERSION_CODE)
-        assertEquals("0.157.0",
-            changelogEntries.first().version)
-        assertEquals(163, changelogEntries.first().code)
+        // Later builds supersede the version pin;
+        // >= pattern like every other version test.
+        assertTrue(CURRENT_VERSION_CODE >= 163)
+        assertTrue(changelogEntries.any {
+            it.version == "0.157.0" && it.code == 163 })
         assertNotNull(settingsLeaf("privacy", "wipe"))
     }
 }

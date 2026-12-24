@@ -5,6 +5,613 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.187.0 (193)
+- Category stays where dragged (Barney video 22:46, Categories already Custom, tile snapped back on drop): order was written only on drop and LaunchedEffect(libraryEdit,cats) could overwrite editOrder with derived order after drop. Now pickup forces Custom seeded with displayed order (no jump), every re-slot persists live, cancel keeps/persists visible reorder, sync effect seeds only on entering edit.
+
+## 0.186.0 (192)
+- Overlay capsule visible again: v185 fixed-width root removed (reported size coerced to exact window, content outside it). Root fills exact solid touchable window (v180/v183), v184 swap-delay + settled-measure animation fixes kept.
+- Category drag copies page edit: fixed grid origin/pitch snapshot at pickup, target from ghost centre cell, never animating tile centres.
+
+## 0.185.0 (191)
+- Overlay capsule exact home animation
+  geometry (Barney: v184 not fixed, copy exact
+  home animations). Animation composables
+  already shared; host differed: home root
+  fixed full-surface width every state,
+  overlay root filled exact window (36/92/359)
+  so resizes changed layout constraints
+  mid-morph/squash + at settle shrink.
+  Fix: overlay CapsuleRoot requiredWidth
+  fixed expanded-container width, wrapper Box
+  dock-edge aligns it inside exact solid
+  window (capsuleFixedRootOffsetDp); inward
+  part clipped in mini/pancake, resizes only
+  change clipping, never layout - home copy.
+  v181 fixed width without wrapper placed
+  root top-left, capsule outside exact window
+  (gone); alignment is the missing half.
+- Solid touchable overlay, category drag,
+  scroll, pancake, Connected untouched.
+  V185Test added.
+
+## 0.184.0 (190)
+- Capsule opening + retract causes audited in
+  code (Barney v183 video over Amazon: solid
+  overlay present, retract glitch, choppy card
+  opening). (1) Retract: swapDelayMs computed
+  but dead - both transitionSpec branches
+  Enter/Exit None, cards swapped to pill frame
+  one. Now incoming scale 0 / outgoing scale 1
+  held for the delay, 1ms swap at morph end,
+  no alpha (solid kept). (2) Opening:
+  onSizeChanged refreshed/resized exact window
+  on every measured height step mid-morph.
+  Now candidate recorded during morph, applied
+  once at settle; window opens at max cap.
+- Solid touchable overlay, category container
+  drag, scroll, pancake, Connected untouched.
+
+## 0.183.0 (189)
+- Overlay capsule back (Barney: v182 overlay
+  STILL missing, video + screenshots) +
+  category drag reorder fix (Barney video
+  21:01: category does not move where he
+  wants it, placeholder flips back, order
+  unchanged).
+- Overlay: v181/v182 common delta vs
+  visible+solid v180 was fixed-strip root
+  (requiredWidth 359dp inside 36dp exact
+  window) + growth gate. Both removed: root
+  fills exact window exactly as v180, growth
+  gate only while overlay already visible
+  (capsuleGrowthGateApplies). Animation edge
+  shift fixed by latching dock edge from
+  window's real on-screen location
+  (getLocationOnScreen, capsuleLatchedDock
+  EdgePx) then explicit X pins measured edge
+  every width - never display-width maths.
+  Latch cleared on configuration change.
+  Solid touchable window kept.
+- Category drag: per-tile gesture derived
+  finger root from dragged tile's own coords;
+  reorder re-slotting jumped its origin a
+  cell while events/coords caught up on
+  different beats, ghost centre snapped back,
+  target flipped back. Rework: one gesture
+  on non-moving grid container
+  (categoryContainerEditGesture), hit-test
+  category from tileBounds at down, finger
+  root from container localToRoot stable
+  whole drag. Tap/scroll/pickup/badge rules
+  identical. Per-tile gesture removed from
+  tile (a11y button kept).
+- Scroll/pancake/Connected untouched.
+  V183Test added, V182Test version relaxed.
+
+## 0.182.0 (188)
+- Overlay capsule restored (Barney: v181 overlay
+  gone). Cause: v181 explicit TOP|LEFT x from
+  currentBoundsPx() - service WindowManager
+  metrics describe inner surface on cover
+  (proven v147/v149/v150), both windows landed
+  off-screen. Fix: proven gravity dock-edge
+  anchoring TOP|dock-side x=0
+  (capsuleOverlayGravity), no display-width
+  maths. v181 fixed-strip root + growth gate
+  (animation) and touchable exact window
+  (solid) kept. Scroll/pancake/Connected
+  untouched. Version label removed
+  (Barney: his word proves the build).
+
+## 0.181.0 (187)
+- Capsule solid kept, previous animation
+  restored (Barney video: v180 solid, open +
+  two retract glitches back, absent in v179).
+  Cause: v180 exact-rect touchable visual
+  window resized CapsuleRoot layout constraints
+  around morph/squash (v158-v162 failure) and
+  gravity edge inset varied with exact width
+  (v150/v151 settle shift); growth flip posted
+  one frame could beat async resize. Fix:
+  CapsuleRoot fixed strip layout (expanded
+  container width x surface height, dock-edge
+  aligned) inside exact solid window - resizes
+  only clip, never recompose geometry; both
+  windows explicit X TOP|LEFT
+  (capsuleWindowXPx) pinning dock edge at every
+  width; growth flip gated on layout reaching
+  applied target size (180ms fallback wakeup).
+  Touchable solid alpha, proxy/outside taps/
+  scroll/pancake/Connected untouched. Label
+  v181.
+
+## 0.180.0 (186)
+- Capsule solid, real cause (Barney: it worked
+  before; regression diff v153 vs now): Android
+  caps a FLAG_NOT_TOUCHABLE
+  TYPE_APPLICATION_OVERLAY window's drawn alpha
+  at maximum obscuring opacity for touch (0.8)
+  regardless of requested alpha. v153 expanded
+  window was touchable (solid); v163 split made
+  visual NOT_TOUCHABLE, so every solid fill
+  v166-v179 rendered at 0.8 - v179 screenshot
+  measures exactly 0.80 with label proving the
+  solid build. Fix: visual window touchable
+  again, exact capsule rect (machine applied
+  geometry, same as proxy), constant slack top
+  padding, growth flip posted after resize
+  (v162 sequencing). Proxy/outside taps/scroll/
+  pancake/animation/Connected untouched.
+
+## 0.179.0 (185)
+- Whole capsule overlay code audited file by
+  file (Barney: scan and audit all code
+  connected to the capsule overlay, find the
+  issue): no alpha driver remains in capsule,
+  window or theme - 0.88 was pre-v175 theme
+  islandBg, gone since v175; shell literal FF,
+  window alpha 1/blur 0/dim 0. Real hole:
+  stale-overlay check compared a const against
+  itself (tautology) and nothing proved which
+  build rendered a screenshot. Fix: persisted
+  built-version stamp vs PackageManager
+  installed version (rebuild on mismatch),
+  restart via foreground service, tiny
+  "Boo(k) v179" build proof under expanded
+  capsule. Animation/scroll/pancake/Connected
+  untouched.
+
+## 0.178.0 (184)
+- Capsule background redone another way
+  (Barney: redo styling from scratch or find
+  another way): native Android View with
+  opaque GradientDrawable (alpha 255, literal
+  ARGB) as bottom layer of every
+  CapsuleSolidSurface; Compose solid stays
+  underneath as belt. Pill radius 999dp.
+  Animation/scroll/pancake/Connected untouched.
+
+## 0.177.0 (183)
+- Overlay capsule copies home capsule exactly
+  (Barney: don't patch it, copy the style of
+  the launcher one): same shared CapsuleRoot /
+  SideIsland / CapsuleSolidSurface home and
+  overlay; shell painted plain home way — one
+  solid Modifier.background(literal, shape),
+  no drawBehind triple-paint stack; overlay
+  ComposeView LAYER_TYPE_NONE (home activity
+  default), removing v174 LAYER_TYPE_HARDWARE,
+  the last overlay-only rendering difference.
+  Solid literal unchanged, animation/scroll/
+  pancake/Connected untouched.
+
+## 0.176.0 (182)
+- Capsule SOLID, no alpha/transparency/nothing
+  (Barney) + overlay force-restart on update:
+  CapsuleShell paints one opaque literal
+  (0xFF0B0B0E / 0xFFF7F7F9 by text polarity),
+  reads NO theme colour at all. Suspected root
+  of bleed surviving every solid fix: overlay
+  service/process outliving install-over update,
+  windows still composed by previous build.
+  CapsuleUpdateReceiver (MY_PACKAGE_REPLACED,
+  exported=false) -> restartAfterUpdate:
+  running overlay rebuilds both windows fresh
+  (ACTION_RESTART/rebuildWindows, dispose old,
+  suppress appear); not running + enabled ->
+  start fresh. Backstops: builtVersionCode stamp
+  checked in onStartCommand and refreshNow
+  (stale -> ACTION_RESTART). Animation/scroll/
+  pancake/Connected untouched.
+
+## 0.175.0 (181)
+- Capsule SOLID background, theme transparency
+  overridden (Barney: make it solid background):
+  every scheme's islandBg is translucent by
+  design (duo/glasslight .88, glassdark .82) —
+  the .88 measured in screenshots. duoTheme now
+  forces islandBg alpha exactly 1 for every
+  scheme, background tint and element-darkness
+  setting; CapsuleShell paints that solid colour
+  (copy alpha=1 belt). Other surfaces keep
+  designed translucency. Animation/scroll/
+  pancake/Connected untouched.
+
+## 0.174.0 (180)
+- Capsule opacity WINDOW root (Barney screenshot
+  pixels: card alpha ~0.88 exactly, fill FF, all
+  layer alphas 1): full-display NOT_TOUCHABLE
+  overlay window alpha-capped by platform/Samsung.
+  Visual window now fixed capsule-container-width
+  strip (359dp, full height, dock-edge gravity,
+  never state-resized), alpha 1, TRANSLUCENT
+  format (OPAQUE would black the surround),
+  FLAG_HARDWARE_ACCELERATED + ComposeView
+  LAYER_TYPE_HARDWARE. Shell fill painted 3x
+  (0.88^3 -> >0.998 if any fill multiplication).
+  Animation/scroll/pancake/Connected untouched.
+
+## 0.173.0 (179)
+- Capsule REWORKED FROM SCRATCH (Barney): new
+  CapsuleShell.kt CapsuleSolidSurface — one plain
+  Box, drawRect opaque literal, clip shape. No
+  Material Surface, theme colour, backing Box,
+  tonal/shadow, or morph fade (fadeIn/fadeOut
+  removed from capsule morph). Bubbles, For now
+  cards, mini pills, Undo pill all use it.
+  Animation/scroll/pancake/Connected untouched.
+
+## 0.172.0 (178)
+- Capsule opacity FINAL: hardcoded solid card
+  Color(0xFF101014) dark / 0xFFF7F7F9 light by
+  text polarity, NO theme surface/islandBg;
+  FLAG_BLUR_BEHIND + FLAG_DIM_BEHIND explicitly
+  cleared both overlay windows, blur radius 0,
+  dim 0; capsule shadowElevation 0; squash
+  layer alpha 1 whenever not pancaked (residual
+  progress cannot dim settled card). Undo pill
+  hardcoded too. Scroll/pancake/animation/
+  Connected untouched.
+
+## 0.171.0 (177)
+- Capsule opacity hard solid: card colour built
+  Color(r,g,b,alpha=1) explicit; hard solid
+  backing Box (matchParentSize) behind expanded
+  bubbles; solid background on mini pills;
+  alpha pinned 1 on pancake graphicsLayer
+  settled, appear graphicsLayer, morph fade
+  initial/target (was 0), window/view already 1.
+  No settled layer can multiply card <1.
+
+## 0.170.0 (176)
+- Capsule opacity ACTUAL root: card colour was
+  already alpha FF (v168), window/view alpha 1
+  (v167), pancake graphicsLayer alpha 1 at rest.
+  Remaining translucency drivers were layer
+  alphas AROUND the card: AnimatedVisibility
+  appear fadeIn (initialAlpha 0.3, restartable
+  on visibility toggles) + fadeOut exit, and
+  Material3 tonal-elevation overlay lightening
+  every capsule Surface. Both removed: appear
+  scale-only, exit instant, tonalElevation 0 on
+  expanded/For now/browsing/mini surfaces,
+  capsuleCardColor explicit 0xFF ARGB. Pancake
+  home gate (v169) kept. Scroll/animation shape/
+  Connected untouched.
+
+## 0.169.0 (175)
+- Pancake never home + solid capsule, root:
+  ONE gate capsuleHomePancakedAll — home proper
+  overrides user/Library/search/live inputs;
+  overlay windows GONE (not empty-composed) on
+  launcher/Settings/phase 0 via
+  capsuleOverlayVisible; refresh() no longer
+  force-shows root; userPancaked cleared on home
+  proper even intent-only. Card alpha FF kept.
+  Scroll/animation/Connected untouched.
+
+## 0.168.0 (174)
+- Capsule card solid opaque, no bleed (Barney:
+  still transparent on overlay). Actual theme
+  islandBg alpha: duo .88, glassdark .82,
+  glasslight .88, others .96-.97. capsuleCardColor
+  now explicit Color(r,g,b,alpha=1f) FF, plus solid
+  background backing layer on expanded bubbles and
+  For now cards. Scroll/pancake/animation/sync
+  untouched.
+
+## 0.167.0 (173)
+- Overlay capsule truly opaque (Barney: overlay
+  still too transparent / less transparent please).
+  Named window contract: alpha=1, blurBehind=0,
+  dim=0 on visual + touch-proxy windows, ComposeView
+  alpha pinned 1, syncWindowParams compares/copies
+  alpha+blur+dim+format so stale params cannot
+  reintroduce translucency. Format stays TRANSLUCENT
+  only around capsule; card alpha=1 from v166.
+  Scroll/pancake/animation/sync untouched.
+
+## 0.166.0 (172)
+- Capsule card fully opaque (Barney: v165 scrolling
+  works, pancake gone, card still too transparent).
+  One capsuleCardColor alpha=1 for expanded bubbles,
+  For now cards, minimised pills, Undo pill; frosted
+  wash removed from minimised pills (theme islandBg
+  is .82-.97 in glass/other schemes, pills used it
+  raw). Scroll/pancake/animation/sync untouched.
+
+## 0.165.0 (171)
+- Scroll wins true-tap only, no pancake home,
+  Intent Network naming, menu/comment audit.
+
+## 0.164.0 (170)
+- Capsule scroll intention + dots fit (Barney:
+  v163 connected/animation spot on; card barely
+  detects scrolling, reads as tap-outside retract;
+  many dots stretch card). Expanded swipe threshold
+  40->24dp, For now footer gets same swipe (no
+  fall-through to catcher), dots windowed max 7
+  around selected. Animation/windows/sync untouched.
+
+## 0.163.0 (169)
+- Overlay capsule clean combine (Barney: expanded
+  chopped + minimal->pancake retract glitch STILL,
+  perfect until v157, v158 touch fix broke it).
+  Visual: fixed full-display window again
+  (v151-v157), CapsuleRoot inside exactly like
+  home (anchor top padding, dock-edge alignment),
+  FLAG_NOT_TOUCHABLE in every state, size/gravity
+  never change with capsule state (re-latch only
+  fold/rotate) — nothing resizes/clips under the
+  morph/squash. Touch: separate transparent proxy
+  window exactly the visible capsule rect (v162
+  exact dims, machine applied geometry, gravity
+  TOP|dock-side, y=anchor-slack) forwarding the
+  whole stream into CapsuleRoot at the same
+  physical pixels (offset from both windows' real
+  on-screen locations, cached per gesture);
+  pancake fallback + ACTION_OUTSIDE retract
+  unchanged (reply typing exempt). Middle taps
+  pass by construction; no reflective touchable
+  region anywhere (not honoured on his Samsung).
+  Dead reflective-region/fallback/pending-flip
+  code deleted. Home capsule/taskbar untouched.
+- Sync Keystore audit: sign/agree identity +
+  profile AES keys explicitly non-auth-bound
+  (setUserAuthenticationRequired(false),
+  setInvalidatedByBiometricEnrollment(false)) —
+  biometric enrolment/lockscreen change cannot
+  permanently invalidate them. Dead/corrupt entry
+  (missing/wrong-type cert/entry, or
+  InvalidKeyException incl. permanently-
+  invalidated/user-not-authenticated, or
+  UnrecoverableKeyException on probe/use) now
+  safely regenerates once + retries, publish hash
+  resets on identity change; other faults never
+  delete a key. Dead profile key: blob+stamp
+  cleared so the Vault record re-applies.
+- Installs over v162; no permission/endpoint/
+  default/gesture change. No Play push.
+
+## 0.162.0 (168)
+- Overlay capsule = exact home capsule code/
+  animation (shared CapsuleRoot, unchanged),
+  hosted so nothing resizes under it. Root
+  causes in v158-v161 exact-window scheme:
+  (1) growth race — mode/phase flip recomposed
+  expanded/minimised inside the still-small
+  window, async WM resize landed mid-morph
+  (chopped/glitched expanded + summon);
+  (2) expanded card height measured DURING the
+  expand morph (machine.transitioning is false
+  on growth), window height chased the morph;
+  (3) card/pill flush at window top, 10dp
+  shadow + pancake strip (-14dp) clipped;
+  (4) dock edge via gravity until a layout
+  latch landed — width-dependent Samsung inset
+  moved the edge at settle (pancake retract
+  jump); (5) anchor Y dp-truncated.
+  Fix, one scheme: visual state sequenced
+  after window growth lands (layout listener,
+  2-frame fallback), shrink flips immediately
+  and shrinks at settle as before; measure
+  only settled expanded (never morph/squash);
+  constant 14dp top slack/padding + 10dp
+  expanded bottom slack (shadow inside window,
+  content on home anchor line); explicit
+  TOP|LEFT physical X from current bounds in
+  every state, no latch/gravity; exact anchor
+  px Y. Settled widths = v158 exact visible
+  capsule (middle taps pass); For now mini
+  stays icon-sized (92dp rail).
+- Communicator no-answer: contract verified
+  identical in all three apps (authorities
+  com.walhsys.{foldduo,bookbrowser,
+  intentlocker}.provider, sync-hello/sync-prove/
+  ping, extras, cert pins, service/receiver
+  class names) — no-answer means IPC never
+  reaches sibling code (stopped/deep-sleep/
+  cold process), and v161's fire-and-forget
+  wake + fixed 700ms sleep could neither prove
+  delivery nor wait out a cold start. Now:
+  ordered-broadcast wake with delivery proof
+  (1.5s), provider ping-poll until answered
+  (4s, retry wake+2.5s), authority-form
+  provider call, binder bind=false + exception
+  message detail, and the reject detail carries
+  stopped=/wake=/ping= facts. Launcher
+  provider ping + unknown methods always
+  answer code+reason (never silence).
+- Installs over v161; no permission/endpoint/
+  default/gesture change. No Play push.
+
+## 0.161.0 (167)
+- Minimised For now capsule is icon-sized, same
+  as a notification (Barney): one 22dp app icon
+  (browsing-only: sparkle alone) in the same
+  pill, centred in the 92dp rail on the dock
+  column. Label/sparkle row gone; purple
+  suggested border stays; name/host in the
+  expanded card + accessibility label.
+  CAPSULE_INTENT_MINI_WIDTH_DP = rail width, so
+  home container and overlay window agree.
+- Capsule overlay covering search fixed at the
+  root: the intent-only dwell re-armed itself
+  at expiry (the wakeup refresh ran with phase
+  still minimised), so the For now pill never
+  pancaked over other apps. Dwell now arms only
+  on the phase-0 crossing; at expiry it
+  pancakes like a notification.
+- Communicator no-answer fixed at the root:
+  after an install-over update a sibling app
+  stays in Android's stopped state until
+  launched, and provider/binder probes cannot
+  start a stopped app — genuine apps answered
+  with silence. The probe now wakes the sibling
+  first (explicit broadcast including stopped
+  packages; receiver ignores wake-only), waits,
+  then handshakes, with a longer second retry.
+  Handshake servers always answer code+reason
+  (provider + binder exceptions included), and
+  the advanced reject log carries the exact
+  failure detail beside the reason code.
+- Installs over v160; no permission/endpoint/
+  default/gesture change.
+
+## 0.160.0 (166)
+- Launcher icon back to the previous version
+  (v158 ghost/book foreground + monochrome,
+  restored exactly; the v159 function-first
+  icon is gone).
+- Intent Profile sync unified on the canonical
+  contract shared by all three apps: category
+  shared.intent.profile, id "intent-profile",
+  fields exactly {v:"1", ct, wraps} ciphertext
+  only. ct = Vault serialisation ("1
+  b64url(name) b64url(homeAddress)
+  b64url(workAddress) b64url(phone)
+  b64url(email) updatedAt") AES-256-GCM
+  pwEncrypt format, AAD
+  shared.intent.profile/intent-profile; wraps
+  tried with the launcher sync agree Keystore
+  key (HKDF/AAD book-pw-sync-wrap/1, as
+  passwords). Legacy receive only:
+  shared.profile/intent-profile (its own AAD)
+  and the v159 plaintext-field id "profile"
+  (migration, never published). Filter keeps
+  ciphertext fields only (legacy plaintext
+  survives the receive filter to be consumed
+  once, never store-and-forwarded); wipe covers
+  both categories. LWW/tombstone as before, with
+  the tombstone stamp now kept so older records
+  cannot resurrect a cleared profile; a refused/
+  undecryptable record does not advance the
+  stamp. Encrypted at rest as before (Vault
+  serialisation inside the Keystore blob; v159
+  blob still loads). Values never logged.
+- Capsule overlay clean rework (Barney video:
+  expanded glitch + minimal->pancake retract
+  glitch returned). Root cause: v158's exact
+  window left three geometry drivers changing
+  at different beats around the home-identical
+  morph — (1) per-state window width placed by
+  dock-edge gravity, whose Samsung edge inset
+  is width-dependent, so every settle shrink
+  moved the dock edge; (2) internal top padding
+  flipping anchor<->0 against window Y
+  0<->anchor, synchronised only by hope with
+  the async WindowManager resize (one
+  mismatched frame jumps the pill by the whole
+  anchor); (3) window alpha flipping with
+  expanded. Reworked, not patched: one geometry
+  scheme owned by the CapsuleMotionMachine's
+  applied state alone — window Y = anchor and
+  top padding constant 0 in every state,
+  explicit fixed dock-edge X latched once per
+  surface from the attached window's display
+  (width changes grow/shrink inward only),
+  constant alpha, measured card height sizes
+  only the bottom edge and is forgotten once
+  settled non-expanded. v158 touch bounds
+  preserved exactly (same widths/heights at
+  the same anchor, tap-through elsewhere,
+  tap-outside retracts); home capsule/taskbar
+  untouched. State-machine tests: sequence
+  expanded->minimal->pancake->summon->expanded
+  both dock sides/orientations with dock-edge
+  invariant, no double-play, interrupt/reverse,
+  dwell stale-epoch no-op.
+- Communicator one-truth status (Barney
+  screenshots 05:08: Browser live / Launcher
+  couldn't verify / Vault connecting for the
+  same reality): Connected · live only after a
+  mutual verified exchange (HELLO -> challenge
+  -> PROVE verified -> signed ACK
+  BOOKAUTO1-ACK verified by the initiator; both
+  sides record joined + lastVerifiedAt). Ping
+  alone is never live; a stale join record alone
+  is Connecting. Opening Sync runs a fresh
+  foreground probe to both siblings, bypassing
+  join backoff and re-probing joined peers,
+  status updates in place. Couldn't verify only
+  after a fresh probe failure (15 min) or a
+  just-checked cert mismatch, with plain reason
+  code (proof-failed/cert-mismatch/paused/
+  timeout/no-answer, also in the reject log);
+  stale failures expire and reset on success
+  and on app update. Root-cause fixes vs
+  Browser/Vault (exact contract:
+  intent-locker/docs/one-truth-communicator-
+  contract.md): (1) server caller check gains
+  the getPackageUid==callingUid fallback both
+  siblings already had (binder HELLOs could be
+  refused "unverified" when getPackagesForUid
+  is visibility-filtered); (2) one route per
+  attempt — provider first, binder only when
+  the provider never answered (double
+  provider+binder HELLOs fed the pending race);
+  one fresh retry on proof-failed/timeout/
+  no-answer only, never paused/cert-mismatch;
+  (3) pending is exact-nonce: an unknown echoed
+  nonce answers timeout and touches nothing
+  (latest-pending fallback cascaded
+  proof-failed, rejected foldduo), stale
+  pendings pruned; status rendering never
+  logs; headline live only when every
+  installed sibling is live. Bare code 1 from
+  older
+  siblings still accepted; a present ACK that
+  fails is proof-failed, never live.
+- V159Test profile tests updated to the new
+  contract; V160Test decrypt/legacy/tombstone +
+  one-truth status/handshake ACK with software
+  keys. No Play push.
+
+## 0.159.0 (165)
+- Communicator status clear per sibling: Connected
+  · live / Connecting… / Couldn't verify (+ plain
+  refusal reason) / Paused / not installed, from
+  persisted handshake outcome (siblingLink) +
+  cert/joined facts. Pure siblingLinkStatus.
+- Intent Profile data category shared.intent.profile
+  (id "profile", fields name/homeAddress/
+  workAddress/phone/email allowlist in filter):
+  receive from verified auto peer, LWW + tombstone
+  clear, stored AES-256-GCM Keystore-encrypted,
+  masked in Sync > What syncs, reveal/copy only
+  after fresh step-up, toggle off crypto-shreds.
+  intentProfileSuggestions() for autofill surfaces
+  (explicit tap only, never auto-submit/learned).
+  Wipes with synced-settings/everything epochs.
+  Launcher never publishes/edits the profile.
+- Stolen-device revoke: signed revocation record
+  (protocol §6 wire format) per paired device,
+  step-up gated, pairing removed, gossiped to auto
+  peers; incoming revocations persisted forever,
+  revoked-origin updates after revokedAt rejected
+  in consume (wipe/revocation always travel).
+- Master-key step-up spec/UI hooks:
+  docs/MASTER_KEY_STEP_UP.md; StepUpAction policy
+  (fresh every time, zero grace), shared
+  promptStepUpAuth (wipe delegates to it). Honest
+  limit: master key lives in Intent Vault; the
+  launcher gates its own sensitive actions only.
+- Function-first icon: ghost + dock pill + home
+  dot (foreground + monochrome), safe-zone kept.
+  Preview out/book-icon-v159-preview.png.
+- v158 capsule fix / home baseline untouched.
+  HU strings. V159Test. No Play push.
+
+## 0.158.0 (164)
+- PRIORITY: overlay window is exactly the visible
+  capsule (pancake 36x72, mini pill, expanded card
+  column measured, hidden 1x1). Fixed full-display
+  window + reflective touchable region removed from
+  touch path — not honoured on Barney's device,
+  middle taps blocked. Pass-through by construction.
+- Sync status Connected · live / Connecting…;
+  Intent Vault naming everywhere.
+
 ## 0.157.0 (163)
 - Coordinated communicator (URGENT, browser
   rejecting launcher identity): identity
@@ -2256,3 +2863,6 @@ Background tint slider, label audit, dynamic assistants.
 - Taskbar drag up-left/up/up-right split, up pop-up;
   long-press dock/taskbar Open/Split/Pop-up/Bubble-note.
 - Capsule X dismisses shade notification too.
+
+## v165 (0.165.0 / 171)
+Scroll wins (true-tap-only tap-outside, no nested column scroll, proxy grows to visual card), no pancake on home proper, opaque expanded card, dots max 5 fit content, Sync renamed Intent Network, menus/comments trimmed. v163 animation/Connected preserved.

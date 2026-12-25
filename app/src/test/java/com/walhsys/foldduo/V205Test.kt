@@ -495,6 +495,42 @@ class V205Test {
         assertFalse(arbiter.pending)
     }
 
+    // ---- Step 4: the proxy is reply-span only ----
+
+    @Test fun proxyExistsOnlyForTheReplySpan() {
+        // The proxy's lifecycle (window
+        // add/remove) is Android-bound and does
+        // NOT execute in this harness — what
+        // executes here is the structural pin:
+        // the parked predicate is gone, the
+        // proxy is built by one function, its
+        // presence is synced from refresh (the
+        // reply flip's own route), and every
+        // consumer treats it as optional.
+        val overlay = source("IslandOverlay.kt")
+        assertFalse(overlay.contains(
+            "fun capsuleProxy" + "Parked("))
+        assertTrue(overlay.contains(
+            "fun buildProxyWindow("))
+        assertTrue(overlay.contains(
+            "fun syncProxyPresence()"))
+        // Params are the plain exact rect now —
+        // no parked branch remains in the
+        // params builder.
+        val params = overlay.substringAfter(
+            "fun touchProxyParams(")
+            .substringBefore("exactRectParams" +
+                "(kind, phase, prefs)")
+        assertFalse(params.contains("1, 1,"))
+        // Birth: buildWindow creates the proxy
+        // only when a reply is already in
+        // progress.
+        assertTrue(overlay.contains(
+            ".replyEditing.value)\n" +
+                "            buildProxyWindow" +
+                "(view) else null"))
+    }
+
     @Test fun machineIsDeletedEverywhere() {
         // Structural pin (design harness proof
         // (i), completed): no main source may

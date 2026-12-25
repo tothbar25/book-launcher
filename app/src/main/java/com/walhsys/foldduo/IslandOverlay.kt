@@ -1892,63 +1892,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // in the same beat as the window it
     // mirrors. One flag, one owner.
 
-    /** v163: TOUCH-PROXY params — exactly the
-     *  visible capsule rect (v162 exact dims for
-     *  the machine's applied geometry, so it
-     *  covers the morph/squash and shrinks only
-     *  at settle; invisible, so that shrink is
-     *  never seen). Gravity TOP|dock-side x=0
-     *  (v158 proven touch placement, no display-
-     *  width maths), y = exact anchor px minus
-     *  the shadow slack. Everything outside this
-     *  rect reaches the app underneath. */
+    /** v205 Step 4: TOUCH-PROXY params. The
+     *  proxy exists only for the reply-typing
+     *  span now (see buildProxyWindow /
+     *  syncProxyPresence), and for that span
+     *  its params are the exact capsule rect —
+     *  the parked 1x1 branch and the
+     *  capsuleProxyParked predicate are
+     *  DELETED with the always-on proxy they
+     *  served. */
     private fun touchProxyParams(
             kind: CapsuleWindowKind, phase: Int,
-            prefs: Prefs): WindowManager.LayoutParams {
-        // v199 A: while the sheet is up the proxy
-        // parks hidden (1x1, NOT_TOUCHABLE via the
-        // phase-0 flags) — the sheet window takes
-        // every touch itself, so there is nothing
-        // to forward and no second window whose
-        // settle could ever be seen. Reply-typing
-        // (visual back on the exact rect) keeps
-        // the real proxy for that span.
-        // v203 (divergence audit Q2): the proxy
-        // now parks in EVERY kind — the visual
-        // window is touchable with
-        // WATCH_OUTSIDE_TOUCH in all of them, so
-        // it takes the minimised/pancake stream
-        // natively, exactly as the sheet already
-        // did expanded and exactly as home does.
-        // The forwarded-copy stream starved the
-        // swipe detector (its inner consumers
-        // left slow moves consumed, and the
-        // detector aborts on a consumed move).
-        // The reply-typing exception is
-        // unchanged: for that span the visual
-        // window is back on the exact rect and
-        // the real proxy forwards, as before.
-        if (capsuleProxyParked(kind) &&
-                !IslandState.replyEditing.value)
-            return WindowManager.LayoutParams(
-                1, 1,
-                WindowManager.LayoutParams
-                    .TYPE_APPLICATION_OVERLAY,
-                capsuleTouchProxyFlags(0),
-                PixelFormat.TRANSLUCENT).apply {
-                gravity = capsuleOverlayGravity(
-                    islandLeft(prefs))
-                x = 0
-                y = 0
-                alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
-                blurBehindRadius =
-                    CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS
-                dimAmount = CAPSULE_OVERLAY_DIM_AMOUNT
-                fitInsetsTypes =
-                    CAPSULE_OVERLAY_FIT_INSETS_TYPES
-            }
-        return exactRectParams(kind, phase, prefs)
-    }
+            prefs: Prefs): WindowManager.LayoutParams =
+        exactRectParams(kind, phase, prefs)
 
     /** The exact-rect params proper (the
      *  pre-v203 touchProxyParams body): the
@@ -2473,6 +2429,80 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 }
             }
         }
+        // v188 (M3 audit §7.1): this listener's
+        // ONLY job is the v183 dock-edge latch.
+        // The v181 pending-growth-flip block that
+        // also lived here is deleted with the
+        // growth gate — the visual state flips in
+        // setPhase, in the same beat as the window
+        // sync, never on layout landing.
+        view.addOnLayoutChangeListener {
+                v, _, _, _, _, _, _, _, _ ->
+            // v183: latch dock edge from real
+            // on-screen location once gravity has
+            // placed a real-size window.
+            if (root === v && v.width > 1 &&
+                    overlayPhase != 0) {
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                val left = islandLeft(
+                    PrefsStore.get(this))
+                latchedDockEdgePx =
+                    capsuleLatchedDockEdgePx(
+                        loc[0], v.width, left)
+                latchedIslandLeft = left
+            } }
+        root = view
+        // v205 Step 4: the touch proxy exists
+        // ONLY for the reply-typing span — it is
+        // built here when a window is born
+        // mid-reply, and syncProxyPresence keeps
+        // its existence in step with the span
+        // afterwards. Outside the span there is
+        // no proxy window at all: the visual
+        // window (touchable since v180, native
+        // stream since v203) takes every touch.
+        touchRoot = if (IslandState
+                .replyEditing.value)
+            buildProxyWindow(view) else null
+        // v163: visual first, proxy above it. Both
+        // fresh on raise (above the taskbar), old
+        // pair removed by raiseAboveTaskbar.
+        return try {
+            wm.addView(view, visualWindowParams(
+                windowApplier.applied,
+                overlayPhase, prefs))
+            try {
+                touchRoot?.let { proxy ->
+                    wm.addView(proxy,
+                        touchProxyParams(
+                            windowApplier.applied,
+                            overlayPhase, prefs)) }
+                // v179: persist which installed build
+                // built these windows (stale proof).
+                persistBuiltStamp(this)
+                true
+            } catch (e: Exception) {
+                try { wm.removeView(view) }
+                catch (e2: Exception) { }
+                false
+            }
+        } catch (e: Exception) { false }
+    }
+
+    /** v205 Step 4: build the reply-typing
+     *  span's touch proxy. The listener is the
+     *  v163/v110 one, unchanged — for the span
+     *  it exists, the visual window is back on
+     *  the exact rect with the keyboard up, and
+     *  the proxy forwards the stream into it
+     *  (plus the ACTION_OUTSIDE retract and the
+     *  pancake fallback). What changed is only
+     *  its LIFETIME: pre-v205 the window existed
+     *  for the service's whole life, parked at
+     *  1x1 outside this span. */
+    private fun buildProxyWindow(view: View):
+            View {
         // v163: transparent touch proxy, exactly
         // the visible capsule rect, above the
         // NOT_TOUCHABLE visual window. Capsule taps
@@ -2604,52 +2634,53 @@ class IslandOverlayService : Service(), LifecycleOwner,
             if (v.width > 0 && v.height > 0)
                 applyCapsuleExclusion(v, overlayPhase)
         }
-        // v188 (M3 audit §7.1): this listener's
-        // ONLY job is the v183 dock-edge latch.
-        // The v181 pending-growth-flip block that
-        // also lived here is deleted with the
-        // growth gate — the visual state flips in
-        // setPhase, in the same beat as the window
-        // sync, never on layout landing.
-        view.addOnLayoutChangeListener {
-                v, _, _, _, _, _, _, _, _ ->
-            // v183: latch dock edge from real
-            // on-screen location once gravity has
-            // placed a real-size window.
-            if (root === v && v.width > 1 &&
-                    overlayPhase != 0) {
-                val loc = IntArray(2)
-                v.getLocationOnScreen(loc)
-                val left = islandLeft(
-                    PrefsStore.get(this))
-                latchedDockEdgePx =
-                    capsuleLatchedDockEdgePx(
-                        loc[0], v.width, left)
-                latchedIslandLeft = left
-            } }
-        root = view
-        touchRoot = proxy
-        // v163: visual first, proxy above it. Both
-        // fresh on raise (above the taskbar), old
-        // pair removed by raiseAboveTaskbar.
-        return try {
-            wm.addView(view, visualWindowParams(
-                windowApplier.applied,
-                overlayPhase, prefs))
+        return proxy
+    }
+
+    /** v205 Step 4: keep the proxy's existence
+     *  in step with the reply-typing span.
+     *  Called on every refresh — the reply
+     *  collector in onCreate routes every
+     *  replyEditing flip through refresh, so
+     *  the span's edges land here on their own
+     *  beat. Creating a window mid-episode is
+     *  the raise/rebuild pattern this host
+     *  already uses; removing it is a plain
+     *  removeView. */
+    private fun syncProxyPresence() {
+        val replying = IslandState
+            .replyEditing.value
+        if (replying && touchRoot == null) {
+            val view = root ?: return
+            val prefs = PrefsStore.get(this)
+            val proxy = buildProxyWindow(view)
+            touchRoot = proxy
             try {
                 wm.addView(proxy, touchProxyParams(
                     windowApplier.applied,
                     overlayPhase, prefs))
-                // v179: persist which installed build
-                // built these windows (stale proof).
-                persistBuiltStamp(this)
-                true
+                proxy.visibility =
+                    if (capsuleOverlayVisible(
+                            overlayPhase,
+                            IslandState
+                                .launcherForeground
+                                .value,
+                            IslandState
+                                .settingsForeground
+                                .value,
+                            IslandState
+                                .vaultForeground
+                                .value))
+                        View.VISIBLE else View.GONE
             } catch (e: Exception) {
-                try { wm.removeView(view) }
-                catch (e2: Exception) { }
-                false
+                touchRoot = null
             }
-        } catch (e: Exception) { false }
+        } else if (!replying && touchRoot != null) {
+            val proxy = touchRoot
+            touchRoot = null
+            try { wm.removeView(proxy) }
+            catch (e: Exception) { }
+        }
     }
 
     /** v135: exclusion rect = bubble/handle area
@@ -3026,6 +3057,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
             !Settings.canDrawOverlays(this)) {
             stopSelf(); return
         }
+        // v205 Step 4: the touch proxy's
+        // existence follows the reply-typing
+        // span (every reply flip routes through
+        // here via the onCreate collector).
+        syncProxyPresence()
         // v142: no pre-anchor here — setPhase is the
         // one geometry driver (fold/rotate/dock-side
         // changes re-sync through it below).
@@ -3605,53 +3641,6 @@ fun capsuleShowExpanded(
 fun capsuleWindowIsSheet(
         kind: CapsuleWindowKind): Boolean =
     kind == CapsuleWindowKind.Expanded
-
-/** v199 A: while the sheet is up, the sheet
- *  itself receives every touch (its root's
- *  tap-outside catcher consumes taps on the
- *  transparent area as a collapse — Barney:
- *  that cost is a feature; scroll inside the
- *  stack still wins, the catcher is a true-tap
- *  detector behind the stack). The touch proxy
- *  therefore parks hidden at 1x1 NOT_TOUCHABLE
- *  for exactly the sheet's span.
- *  v203 (divergence audit Q2): the parking
- *  now covers EVERY kind. The visual window
- *  is touchable with WATCH_OUTSIDE_TOUCH in
- *  all of them (capsuleVisualWindowFlags) and
- *  exact-rect in the non-sheet kinds, so it
- *  can take the minimised/pancake stream
- *  natively — the identical stream home's
- *  detector receives. What the proxy's
- *  forwarding actually delivered was a
- *  re-dispatched COPY: the visual view's
- *  inner consumers (the pill's combined
- *  Clickable rows) read the copy in the main
- *  pass before the surface-level detector,
- *  leaving slow moves already consumed —
- *  and the v198 detector aborts outright on
- *  a consumed move, so ordinary swipe-outs
- *  died before their threshold while
- *  deliberate fast ones survived (Barney:
- *  swipe-out barely works on the overlay,
- *  works on the launcher). Outside taps
- *  still arrive at the visual window as
- *  ACTION_OUTSIDE (its WATCH_OUTSIDE_TOUCH
- *  flag), which is all the proxy's retract
- *  branch ever re-implemented by hand; the
- *  expanded tap-outside lives in the
- *  composition's catcher, as it did under
- *  the sheet. The proxy's own gesture
- *  branches (forwarding, the v110 pancake
- *  fallback) now serve only the
- *  reply-typing span, where touchProxyParams
- *  still un-parks it — the composition's
- *  native pancake handling (the home path)
- *  covers the pancake, as it does at home
- *  where no proxy exists. Pure. */
-fun capsuleProxyParked(
-        kind: CapsuleWindowKind): Boolean =
-    true
 
 /** v200: CapsuleOverlayTransformContent is
  *  DELETED (it lived here, v190-v199). Barney's

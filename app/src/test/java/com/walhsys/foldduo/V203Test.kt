@@ -263,24 +263,37 @@ class V203Test {
     }
 
     @Test fun proxyParkedInEveryKindSoTheNativeStreamArrives() {
-        // The fix's predicate: with the proxy
-        // parked in Mini/Pancake too, nothing
-        // re-dispatches those touches as
-        // copies — the touchable visual window
-        // receives them natively, the stream
-        // the first test proves fires. The
+        // v205 (Step 4): RE-POINTED. The v203
+        // rule was "the proxy parks in every
+        // kind"; v205 completes it — outside
+        // the reply-typing span the proxy
+        // window does not EXIST at all, so
+        // nothing can re-dispatch touches as
+        // copies in any kind, and the parked
+        // predicate is deleted with the
+        // always-on window it described. The
         // sheet model itself is unchanged
-        // (sheet = Expanded only).
-        for (kind in CapsuleWindowKind.values())
-            assertTrue(
-                "proxy must park for $kind",
-                capsuleProxyParked(kind))
+        // (sheet = Expanded only). The proxy's
+        // lifecycle is Android-bound (window
+        // add/remove), so this case pins it by
+        // source; the stream behaviour it
+        // protects is the executing tracker
+        // cases above.
         assertTrue(capsuleWindowIsSheet(
             CapsuleWindowKind.Expanded))
         assertFalse(capsuleWindowIsSheet(
             CapsuleWindowKind.Mini))
         assertFalse(capsuleWindowIsSheet(
             CapsuleWindowKind.Pancake))
+        val overlay = source("IslandOverlay.kt")
+        assertFalse(overlay.contains(
+            "fun capsuleProxy" + "Parked("))
+        assertTrue(overlay.contains(
+            "fun buildProxyWindow("))
+        assertTrue(overlay.contains(
+            "fun syncProxyPresence()"))
+        assertTrue(overlay.contains(
+            "syncProxyPresence()"))
     }
 
     @Test fun tailAfterFiringIsInert() {

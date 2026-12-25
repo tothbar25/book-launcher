@@ -50,20 +50,29 @@ class V199Test {
     }
 
     @Test fun proxyParksExactlyWithTheSheet() {
-        // v203 (divergence audit Q2) SUPERSEDES
-        // this pin's original form: parking was
-        // sheet-only in v199; v203 parks the
-        // proxy in EVERY kind so the visual
-        // window takes the minimised/pancake
-        // stream natively (the forwarded-copy
-        // stream starved the swipe detector).
-        // The v203 predicate is pinned in
-        // V203Test; what survives of the v199
-        // rule is that the sheet span still
-        // parks (it is a subset now, not the
-        // whole set).
-        assertTrue(capsuleProxyParked(
-            CapsuleWindowKind.Expanded))
+        // v203 (divergence audit Q2) superseded
+        // this pin's original form (parking was
+        // sheet-only in v199; v203 parked the
+        // proxy in every kind). v205 (Step 4)
+        // completes the line: the proxy window
+        // exists ONLY for the reply-typing
+        // span, so the sheet span — and every
+        // other span — is proxy-free by
+        // construction, and the parking
+        // predicate is deleted. What survives
+        // of the v199 rule is the sheet itself:
+        // sheet = the Expanded kind only
+        // (sheetOnlyForExpandedKind above).
+        // The lifecycle is Android-bound and
+        // pinned by source in V203Test.
+        var dir = java.io.File(
+            "src/main/java/com/walhsys/foldduo")
+        if (!dir.isDirectory) dir = java.io.File(
+            "app/src/main/java/com/walhsys/foldduo")
+        val overlay = java.io.File(dir,
+            "IslandOverlay.kt").readText()
+        assertFalse(overlay.contains(
+            "fun capsuleProxy" + "Parked("))
     }
 
     @Test fun sheetSpanIsTheAppliedExpandedSpan() {

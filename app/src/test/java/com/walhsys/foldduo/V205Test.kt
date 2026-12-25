@@ -458,4 +458,74 @@ class V205Test {
         assertTrue(overlay.contains(
             "private fun executeGeometry("))
     }
+
+    // ---- Step 3: the machine is deleted ----
+
+    @Test fun dwellArbiterReArmCannotPostpone() {
+        // v161's guard, re-homed: re-arming the
+        // same deadline+target returns the LIVE
+        // token (a refresh storm cannot push
+        // the deadline out); a different arm
+        // supersedes it.
+        val arbiter = CapsuleDwellArbiter()
+        val token = arbiter.arm(5_000L,
+            CapsuleWindowKind.Pancake)
+        assertEquals(token, arbiter.arm(5_000L,
+            CapsuleWindowKind.Pancake))
+        assertTrue(arbiter.pending)
+        val later = arbiter.arm(9_000L,
+            CapsuleWindowKind.Pancake)
+        assertTrue(later != token)
+        assertNull(arbiter.due(token, 10_000L))
+        assertEquals(CapsuleWindowKind.Pancake,
+            arbiter.due(later, 9_000L))
+    }
+
+    @Test fun dwellArbiterInvalidationAndClear() {
+        val arbiter = CapsuleDwellArbiter()
+        val token = arbiter.arm(5_000L,
+            CapsuleWindowKind.Pancake)
+        arbiter.invalidate()
+        assertNull(arbiter.due(token, 6_000L))
+        assertFalse(arbiter.pending)
+        val t2 = arbiter.arm(5_000L,
+            CapsuleWindowKind.Pancake)
+        arbiter.clear()
+        assertNull(arbiter.due(t2, 6_000L))
+        assertFalse(arbiter.pending)
+    }
+
+    @Test fun machineIsDeletedEverywhere() {
+        // Structural pin (design harness proof
+        // (i), completed): no main source may
+        // declare or instantiate the machine,
+        // its state enum, or the state-based
+        // settle/phase mappings.
+        sourceDir().listFiles()?.forEach { f ->
+            if (f.name.endsWith(".kt")) {
+                val text = f.readText()
+                assertFalse(f.name, text.contains(
+                    "class CapsuleMotion" +
+                        "Machine"))
+                assertFalse(f.name, text.contains(
+                    "CapsuleMotion" + "Machine("))
+                assertFalse(f.name, text.contains(
+                    "enum class CapsuleMotion" +
+                        "State"))
+                assertFalse(f.name, text.contains(
+                    "fun capsuleMotion" +
+                        "State("))
+                assertFalse(f.name, text.contains(
+                    "fun capsuleSettle" +
+                        "Accepted("))
+            }
+        }
+        // The host consumes the applier and the
+        // arbiter instead.
+        val overlay = source("IslandOverlay.kt")
+        assertTrue(overlay.contains(
+            "CapsuleDwellArbiter()"))
+        assertFalse(overlay.contains(
+            "armMachine" + "Dwell"))
+    }
 }

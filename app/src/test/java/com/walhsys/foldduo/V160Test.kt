@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import java.security.SecureRandom
 
@@ -521,62 +522,94 @@ class V160Test {
     }
 
     @Test fun capsuleMachineNoDoublePlayInterruptReverse() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Expanded)
-        // Same state: no double play, epoch stable.
-        val e0 = m.epoch
-        assertFalse(m.goTo(CapsuleMotionState.Expanded))
-        assertEquals(e0, m.epoch)
+        // v205 (Step 3): RE-POINTED at the
+        // applier + arbiter (the machine is
+        // deleted; its script survives on its
+        // heirs, driven as the host drives
+        // them). The Expanded -> Mini segment
+        // additionally waits for the landing
+        // (the v203 gate in the applier).
+        fun key(kind: CapsuleWindowKind) =
+            CapsuleGeometryKey(kind,
+                kind == CapsuleWindowKind.Expanded,
+                false, 92f, 100, 400, 800, false,
+                false)
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        // Same target: no double play.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
         // Shrink held until settle.
-        assertTrue(m.goTo(CapsuleMotionState.Minimised))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied)
-        assertTrue(m.transitioning)
-        // Interrupt/reverse mid-shrink: growth back
-        // applies immediately, no stale shrink.
-        assertTrue(m.goTo(CapsuleMotionState.Expanded))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied)
-        assertFalse(m.transitioning)
-        assertFalse(m.settle(CapsuleSettleSource.Morph))
-        // Minimal -> pancake: morph settle refused,
-        // squash settle applies exactly once.
-        m.goTo(CapsuleMotionState.Minimised)
-        m.settle(CapsuleSettleSource.Morph)
-        m.goTo(CapsuleMotionState.Pancake)
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
-        assertFalse(m.settle(CapsuleSettleSource.Morph))
-        assertTrue(m.settle(CapsuleSettleSource.Squash))
-        assertFalse(m.settle(CapsuleSettleSource.Squash))
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertTrue(a.transitioning)
+        // Interrupt/reverse mid-shrink: the
+        // target returns to the applied kind —
+        // nothing to apply, no stale shrink.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertFalse(a.transitioning)
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        // Minimised -> pancake: morph settle
+        // refused, squash settle applies once.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertNotNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Pancake), "refresh"))
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertNotNull(a.onDriverSettled(
+            CapsuleSettleSource.Squash))
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Squash))
         // Summon: growth immediate.
-        m.goTo(CapsuleMotionState.Minimised)
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
     }
 
     @Test fun capsuleDwellStaleEpochNoOps() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Minimised)
-        val token = m.armDwell(1000L,
-            CapsuleMotionState.Pancake)
-        // Same arm is a no-op, same token.
-        assertEquals(token, m.armDwell(1000L,
-            CapsuleMotionState.Pancake))
+        // v205 (Step 3): RE-POINTED at the
+        // dwell arbiter (the machine's dwell
+        // half, re-homed before its deletion).
+        val arbiter = CapsuleDwellArbiter()
+        val token = arbiter.arm(1000L,
+            CapsuleWindowKind.Pancake)
+        // Same arm is a no-op, same token —
+        // refreshes cannot postpone (v161).
+        assertEquals(token, arbiter.arm(1000L,
+            CapsuleWindowKind.Pancake))
         // Early wakeup no-ops.
-        assertEquals(null, m.dwellDue(token, 999L))
-        // Interrupt invalidates the token.
-        m.goTo(CapsuleMotionState.Expanded)
-        assertEquals(null, m.dwellDue(token, 2000L))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.state)
+        assertEquals(null, arbiter.due(token, 999L))
+        // A target change invalidates the token.
+        arbiter.invalidate()
+        assertEquals(null, arbiter.due(token, 2000L))
         // Fresh dwell fires once only.
-        m.goTo(CapsuleMotionState.Minimised)
-        val t2 = m.armDwell(3000L,
-            CapsuleMotionState.Pancake)
-        assertEquals(CapsuleMotionState.Pancake,
-            m.dwellDue(t2, 3000L))
-        assertEquals(null, m.dwellDue(t2, 3000L))
+        val t2 = arbiter.arm(3000L,
+            CapsuleWindowKind.Pancake)
+        assertEquals(CapsuleWindowKind.Pancake,
+            arbiter.due(t2, 3000L))
+        assertEquals(null, arbiter.due(t2, 3000L))
+        // Clear disarms without firing.
+        val t3 = arbiter.arm(4000L,
+            CapsuleWindowKind.Pancake)
+        arbiter.clear()
+        assertEquals(null, arbiter.due(t3, 5000L))
+        assertFalse(arbiter.pending)
     }
 
     @Test fun capsuleTouchBoundsExactV158() {

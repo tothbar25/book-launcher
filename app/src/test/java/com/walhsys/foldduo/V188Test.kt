@@ -1,6 +1,8 @@
 package com.walhsys.foldduo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,95 +12,122 @@ import org.junit.Test
  *  pre-v188 dual acceptance for Minimised/
  *  Expanded ran the settle side effects twice
  *  (duplicated retraction). Growth applies in
- *  the flip beat (no gate, no settle needed). */
+ *  the flip beat (no gate, no settle needed).
+ *  v205 (Step 3): RE-POINTED at the window
+ *  applier + the kind ownership table — the
+ *  machine these cases drove is deleted, and
+ *  the rule they pin is the applier's now.
+ *  One honest difference: the Expanded -> Mini
+ *  segment additionally waits for the landing
+ *  (the v203 gate, inside the applier), so
+ *  its settle completes only when the
+ *  presented frame arrives. */
 class V188Test {
+    private fun key(kind: CapsuleWindowKind):
+            CapsuleGeometryKey =
+        CapsuleGeometryKey(kind,
+            kind == CapsuleWindowKind.Expanded,
+            false, 92f, 100, 400, 800, false, false)
+
     @Test fun settleOwnershipMatrix() {
-        assertTrue(capsuleSettleAccepted(
-            CapsuleMotionState.Pancake,
+        assertTrue(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Pancake,
             CapsuleSettleSource.Squash))
-        assertFalse(capsuleSettleAccepted(
-            CapsuleMotionState.Pancake,
+        assertFalse(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Pancake,
             CapsuleSettleSource.Morph))
-        assertTrue(capsuleSettleAccepted(
-            CapsuleMotionState.Minimised,
+        assertTrue(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Mini,
             CapsuleSettleSource.Morph))
-        assertFalse(capsuleSettleAccepted(
-            CapsuleMotionState.Minimised,
+        assertFalse(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Mini,
             CapsuleSettleSource.Squash))
-        assertTrue(capsuleSettleAccepted(
-            CapsuleMotionState.Expanded,
+        assertTrue(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Expanded,
             CapsuleSettleSource.Squash))
-        assertFalse(capsuleSettleAccepted(
-            CapsuleMotionState.Expanded,
+        assertFalse(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Expanded,
             CapsuleSettleSource.Morph))
-        assertFalse(capsuleSettleAccepted(
-            CapsuleMotionState.Hidden,
+        assertFalse(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Hidden,
             CapsuleSettleSource.Morph))
-        assertFalse(capsuleSettleAccepted(
-            CapsuleMotionState.Hidden,
+        assertFalse(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Hidden,
             CapsuleSettleSource.Squash))
     }
 
     @Test fun retractSettlesOnceOnMorphOnly() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Expanded)
-        assertTrue(m.goTo(
-            CapsuleMotionState.Minimised))
-        assertTrue(m.transitioning)
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertTrue(a.transitioning)
         // Squash reporter does not own this
         // segment: full no-op, shrink still held.
-        assertFalse(m.settle(
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Squash))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied)
-        assertTrue(m.transitioning)
-        // Morph owns it: shrink applies once.
-        assertTrue(m.settle(
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertTrue(a.transitioning)
+        // Morph owns it — but the applier also
+        // holds it for the landing (v203 gate):
+        // the settle alone does not shrink yet.
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Morph))
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
-        assertFalse(m.transitioning)
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        // The presented frame completes it:
+        // the shrink applies exactly once.
+        assertNotNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertFalse(a.transitioning)
         // A second report changes nothing.
-        assertFalse(m.settle(
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Morph))
     }
 
     @Test fun pancakeSettlesOnSquashOnly() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Minimised)
-        assertTrue(m.goTo(
-            CapsuleMotionState.Pancake))
-        assertFalse(m.settle(
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Pancake), "refresh"))
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Morph))
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
-        assertTrue(m.settle(
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertNotNull(a.onDriverSettled(
             CapsuleSettleSource.Squash))
-        assertEquals(CapsuleMotionState.Pancake,
-            m.applied)
+        assertEquals(CapsuleWindowKind.Pancake,
+            a.applied)
     }
 
     @Test fun growthAppliesInTheFlipBeat() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Minimised)
-        assertTrue(m.goTo(
-            CapsuleMotionState.Expanded))
-        // No gate, no settle: geometry is already
-        // the target in the same beat as goTo.
-        assertFalse(m.transitioning)
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied)
-        assertFalse(m.settle(
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        // No gate, no settle: the command is
+        // issued in the same beat as the target.
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        assertFalse(a.transitioning)
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Squash))
     }
 
-    @Test fun sameStateGoToCannotDoublePlay() {
-        val m = CapsuleMotionMachine(
-            CapsuleMotionState.Minimised)
-        val epochBefore = m.epoch
-        assertFalse(m.goTo(
-            CapsuleMotionState.Minimised))
-        assertEquals(epochBefore, m.epoch)
+    @Test fun sameTargetCannotDoublePlay() {
+        val a = CapsuleWindowApplier()
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        // Same latch again: no second command.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
     }
 
     @Test fun versionIs194() {

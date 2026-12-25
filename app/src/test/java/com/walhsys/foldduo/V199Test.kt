@@ -67,44 +67,53 @@ class V199Test {
     }
 
     @Test fun sheetSpanIsTheAppliedExpandedSpan() {
-        // The machine's applied geometry IS the
-        // sheet's lifetime: growth applies in the
-        // flip beat, a shrink is held until the
-        // accepted settle — so the sheet grows
-        // once before the motion and shrinks once
-        // after it, with no placement step between.
-        val m = CapsuleMotionMachine()
-        m.goTo(CapsuleMotionState.Minimised)
+        // v205 (Step 3): RE-POINTED at the
+        // window applier (the machine is
+        // deleted). The APPLIED latch's sheet
+        // span IS the sheet's lifetime: growth
+        // applies the sheet in the flip beat, a
+        // shrink is held until the accepted
+        // settle AND the landing — so the sheet
+        // grows once before the motion and
+        // shrinks once after it, with no
+        // placement step between.
+        fun key(kind: CapsuleWindowKind) =
+            CapsuleGeometryKey(kind,
+                kind == CapsuleWindowKind.Expanded,
+                false, 92f, 100, 400, 800, false,
+                false)
+        val a = CapsuleWindowApplier()
+        val mini = a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh")
+        assertNotNull(mini)
+        assertFalse(mini!!.key.sheet)
         assertFalse(capsuleWindowIsSheet(
-            kindOfTest(m.applied)))
-        m.goTo(CapsuleMotionState.Expanded)
+            a.applied))
+        val grown = a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh")
+        assertNotNull(grown)
+        assertTrue(grown!!.key.sheet)
         assertTrue(capsuleWindowIsSheet(
-            kindOfTest(m.applied)))
-        // Retract: target minimised, applied held
-        // at Expanded — the sheet is still up for
-        // the whole retract.
-        m.goTo(CapsuleMotionState.Minimised)
+            a.applied))
+        // Retract: target minimised, applied
+        // held at Expanded — the sheet is
+        // still up for the whole retract.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
         assertTrue(capsuleWindowIsSheet(
-            kindOfTest(m.applied)))
-        // The accepted settle (Minimised = Morph)
-        // is the one shrink.
-        assertTrue(m.settle(
+            a.applied))
+        // The accepted Morph settle alone is
+        // not the shrink any more (v203 gate,
+        // in the applier): the landing is.
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Morph))
+        assertTrue(capsuleWindowIsSheet(
+            a.applied))
+        val shrunk = a.onLandingFramePresented()
+        assertNotNull(shrunk)
+        assertFalse(shrunk!!.key.sheet)
         assertFalse(capsuleWindowIsSheet(
-            kindOfTest(m.applied)))
-    }
-
-    private fun kindOfTest(
-            state: CapsuleMotionState):
-            CapsuleWindowKind = when (state) {
-        CapsuleMotionState.Hidden ->
-            CapsuleWindowKind.Hidden
-        CapsuleMotionState.Pancake ->
-            CapsuleWindowKind.Pancake
-        CapsuleMotionState.Minimised ->
-            CapsuleWindowKind.Mini
-        CapsuleMotionState.Expanded ->
-            CapsuleWindowKind.Expanded
+            a.applied))
     }
 
     // ---- B: retract transform gate ----

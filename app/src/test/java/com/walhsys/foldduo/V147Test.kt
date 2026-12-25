@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 /** v147 (Barney: animations not fixed, exactly
@@ -214,64 +215,87 @@ class V147Test {
     @Test fun capsuleMachineOneDriverScript() {
         // M3: one driver, no double-play, shrink
         // only on accepted settle, dwell inside.
-        val m = CapsuleMotionMachine()
-        assertTrue(m.goTo(
-            CapsuleMotionState.Expanded))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied) // growth immediate
-        val e1 = m.epoch
-        assertFalse(m.goTo(
-            CapsuleMotionState.Expanded))
-        assertEquals(e1, m.epoch) // no double-play
+        // v205 (Step 3): RE-POINTED — the machine
+        // is deleted; the script drives its two
+        // heirs, the window applier (geometry)
+        // and the dwell arbiter, through the
+        // same sequence the host drives them.
+        fun key(kind: CapsuleWindowKind) =
+            CapsuleGeometryKey(kind,
+                kind == CapsuleWindowKind.Expanded,
+                false, 92f, 100, 400, 800, false,
+                false)
+        val a = CapsuleWindowApplier()
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied) // growth immediate
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        // no double-play
         // Retract: window held expanded through
-        // the morph; squash report cannot settle
-        // a minimised segment early/late.
-        assertTrue(m.goTo(
-            CapsuleMotionState.Minimised))
-        assertTrue(m.transitioning)
-        assertEquals(CapsuleMotionState.Expanded,
-            m.applied)
-        assertTrue(m.settle(
-            CapsuleSettleSource.Morph))
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
-        assertFalse(m.settle(
-            CapsuleSettleSource.Morph)) // once only
-        // Dwell minimised -> pancake, epoch-guarded.
-        val token = m.armDwell(10_000L,
-            CapsuleMotionState.Pancake)
-        assertEquals(token, m.armDwell(10_000L,
-            CapsuleMotionState.Pancake))
-        assertNull(m.dwellDue(token, 9_999L))
-        assertEquals(CapsuleMotionState.Pancake,
-            m.dwellDue(token, 10_000L))
-        assertNull(m.dwellDue(token, 11_000L))
-        // Squash segment: morph report rejected,
-        // window held mini until squash settles.
-        assertEquals(CapsuleMotionState.Minimised,
-            m.applied)
-        assertFalse(m.settle(
-            CapsuleSettleSource.Morph))
-        assertTrue(m.settle(
+        // the morph; the squash report cannot
+        // settle a minimised segment, and the
+        // morph settle itself waits for the
+        // landing (the v203 gate in the applier).
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertTrue(a.transitioning)
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertNull(a.onDriverSettled(
             CapsuleSettleSource.Squash))
-        assertEquals(CapsuleMotionState.Pancake,
-            m.applied)
-        // Interrupt/reverse cancels dwell: stale
-        // wakeup can never fire after summon.
-        assertTrue(m.goTo(
-            CapsuleMotionState.Minimised))
-        val stale = m.armDwell(20_000L,
-            CapsuleMotionState.Pancake)
-        assertTrue(m.goTo(
-            CapsuleMotionState.Expanded))
-        assertNull(m.dwellDue(stale, 25_000L))
-        assertEquals(CapsuleMotionState.Expanded,
-            m.state)
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertNotNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph)) // once only
+        // Dwell minimised -> pancake, token-guarded.
+        val arbiter = CapsuleDwellArbiter()
+        val token = arbiter.arm(10_000L,
+            CapsuleWindowKind.Pancake)
+        assertEquals(token, arbiter.arm(10_000L,
+            CapsuleWindowKind.Pancake))
+        assertNull(arbiter.due(token, 9_999L))
+        assertEquals(CapsuleWindowKind.Pancake,
+            arbiter.due(token, 10_000L))
+        assertNull(arbiter.due(token, 11_000L))
+        // The dwell's ask reaches the applier as
+        // a pancake target (the host's refresh):
+        // squash segment — morph report rejected,
+        // window held mini until squash settles.
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Pancake), "refresh"))
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertNotNull(a.onDriverSettled(
+            CapsuleSettleSource.Squash))
+        assertEquals(CapsuleWindowKind.Pancake,
+            a.applied)
+        // Interrupt/reverse cancels dwell: the
+        // target change invalidates the token,
+        // so a stale wakeup can never fire
+        // after a summon.
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        val stale = arbiter.arm(20_000L,
+            CapsuleWindowKind.Pancake)
+        arbiter.invalidate()
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        assertNull(arbiter.due(stale, 25_000L))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.target)
         // Hidden shrinks at once, no held window.
-        assertTrue(m.goTo(CapsuleMotionState.Hidden))
-        assertEquals(CapsuleMotionState.Hidden,
-            m.applied)
-        assertFalse(m.transitioning)
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Hidden), "refresh"))
+        assertEquals(CapsuleWindowKind.Hidden,
+            a.applied)
+        assertFalse(a.transitioning)
     }
 
     @Test fun expandedContainerWidthTidy() {

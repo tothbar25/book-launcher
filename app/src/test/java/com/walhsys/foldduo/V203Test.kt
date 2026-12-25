@@ -8,6 +8,7 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -125,52 +126,64 @@ class V203Test {
         assertTrue(intercept.landed)
     }
 
+    // v205 (Step 3): the two cases below are
+    // RE-POINTED at the window applier — the
+    // machine + host-side gate composition
+    // they drove is deleted; the gate lives
+    // inside the applier now, and the applied
+    // KIND is what executeGeometry consumes.
+    // The real retract intercept still drives
+    // to completion above each case: its
+    // completion is the falling edge whose
+    // settle the case then reports.
+
+    private fun key(kind: CapsuleWindowKind):
+            CapsuleGeometryKey =
+        CapsuleGeometryKey(kind,
+            kind == CapsuleWindowKind.Expanded,
+            false, 92f, 100, 400, 800, false, false)
+
     @Test fun shrinkWaitsForThePresentedLandingFrame() {
-        val machine = CapsuleMotionMachine(
-            CapsuleMotionState.Expanded)
-        val gate = CapsuleLandingGate()
-        // The retract is requested: the machine
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        // The retract is requested: the applier
         // holds the applied geometry at Expanded
         // (the sheet keeps its expanded size).
-        assertTrue(machine.goTo(
-            CapsuleMotionState.Minimised))
-        assertEquals(CapsuleMotionState.Expanded,
-            machine.applied)
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
         // The driver runs to completion — the
         // isRunning falling edge, v202's shrink
         // trigger.
         driveRetractToCompletion(sizedIntercept())
         // The settle this edge reports IS the
-        // accepted one (the service's first
-        // gate) — and the landing gate now
-        // holds it: no presented minimised
-        // frame yet, so the window must NOT
-        // shrink. Applied geometry is the proof:
-        // it is what syncWindowParams consumes.
-        assertTrue(capsuleSettleAccepted(
-            machine.state,
+        // accepted one — and the applier's
+        // landing gate now holds it: no
+        // presented minimised frame yet, so the
+        // window must NOT shrink. The applied
+        // kind is the proof: it is what
+        // executeGeometry consumes.
+        assertTrue(capsuleSettleAcceptedForKind(
+            CapsuleWindowKind.Mini,
             CapsuleSettleSource.Morph))
-        assertFalse(
+        assertNull(
             "driver completion alone must not " +
                 "release the shrink",
-            gate.onDriverCompleted())
-        assertTrue(gate.holding)
+            a.onDriverSettled(
+                CapsuleSettleSource.Morph))
         assertEquals(
             "window still at expanded geometry",
-            CapsuleMotionState.Expanded,
-            machine.applied)
+            CapsuleWindowKind.Expanded,
+            a.applied)
         // The minimised branch lays out in the
         // sheet and a frame carrying it is
-        // presented: the held settle releases.
-        assertTrue(gate.onLandingFramePresented())
-        // …and applies exactly as the service
-        // applies it.
-        assertTrue(machine.settle(
-            CapsuleSettleSource.Morph))
-        assertEquals(CapsuleMotionState.Minimised,
-            machine.applied)
-        gate.reset()
-        assertFalse(gate.holding)
+        // presented: the held settle releases
+        // and applies in that beat.
+        assertNotNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
     }
 
     @Test fun presentedFirstAlsoReleasesTheSettle() {
@@ -181,19 +194,18 @@ class V203Test {
         // and the driver's completion then
         // applies in its own beat — no shrink
         // is lost, none is early.
-        val machine = CapsuleMotionMachine(
-            CapsuleMotionState.Expanded)
-        val gate = CapsuleLandingGate()
-        assertTrue(machine.goTo(
-            CapsuleMotionState.Minimised))
-        assertFalse(gate.onLandingFramePresented())
-        assertEquals(CapsuleMotionState.Expanded,
-            machine.applied)
-        assertTrue(gate.onDriverCompleted())
-        assertTrue(machine.settle(
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        assertNotNull(a.onDriverSettled(
             CapsuleSettleSource.Morph))
-        assertEquals(CapsuleMotionState.Minimised,
-            machine.applied)
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
     }
 
     @Test fun resetClosesAStaleHold() {

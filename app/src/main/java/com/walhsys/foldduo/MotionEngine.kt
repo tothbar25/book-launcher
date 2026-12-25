@@ -70,182 +70,38 @@ object MotionPolicy {
     const val GLASS_ALPHA_OVER_CONTENT_LIGHT = 0.98f
 }
 
-/** v147 Brick M3 (HQ urgent): overlay capsule
- *  on the Motion Engine one-driver state
- *  machine. Home capsule is the untouched
- *  reference (MIGRATION rule 2: never migrate
- *  launcher + overlay in one build) — its
- *  composables, 260ms clipped morph and 300ms
- *  squash tween render identically in the
- *  overlay. What changes is OWNERSHIP: this
- *  machine is the one driver of overlay
- *  capsule state. Every transition, dwell and
- *  window-geometry shrink is decided here;
- *  no Handler/postDelayed timer owns a
- *  transition any more (the 760ms morph-hold
- *  safety timer, retract timer, deadline tick,
- *  raise retry and calibration retries are
- *  deleted). A dwell wakeup may only ASK the
- *  machine; a stale epoch no-ops, so a
- *  transition can never play twice or fire
- *  after an interrupt/reverse. No springs or
- *  overshoot in the capsule path (Barney v40
- *  vibration rule + v147 anchor proof): the
- *  machine sequences the exact home tweens. */
-enum class CapsuleMotionState(val rank: Int) {
-    Hidden(0), Pancake(1), Minimised(2), Expanded(3)
-}
-
-fun capsuleMotionState(phase: Int,
-                       expanded: Boolean):
-        CapsuleMotionState = when {
-    phase == 0 -> CapsuleMotionState.Hidden
-    phase == 2 -> CapsuleMotionState.Pancake
-    expanded -> CapsuleMotionState.Expanded
-    else -> CapsuleMotionState.Minimised
-}
+/** v205 Step 3: CapsuleMotionMachine is
+ *  DELETED, with CapsuleMotionState,
+ *  capsuleMotionState and the state-based
+ *  capsuleSettleAccepted. Its duties were
+ *  re-homed BEFORE the deletion, per the
+ *  rewrite design §5: the settle-ownership
+ *  table lives in capsuleSettleAcceptedForKind
+ *  (Step 2), geometry ownership in
+ *  CapsuleWindowApplier (Step 2), the landing
+ *  gate inside the applier (Step 2), and the
+ *  dwell arm/token bookkeeping in
+ *  CapsuleDwellArbiter (below, this step).
+ *  The historical race guards it absorbed —
+ *  v188's double-settle, v161's dwell
+ *  re-arm, v44's crossing — are pinned by
+ *  the re-pointed V147/V160/V188/V199/V203
+ *  cases and the V205 applier/arbiter tests.
+ *  CapsuleSettleSource survives: it is the
+ *  surface's settle vocabulary. */
 
 /** Which home-stack driver reported completion.
  *  v188 (M3 audit §7.5): exactly ONE source owns
  *  each segment — the driver whose animation
- *  lands the capsule in that state:
- *  pancake lands on the squash; minimised lands
- *  on the inner morph (expanded->minimised is
- *  the morph's segment; pancake->minimised is a
- *  growth, applied in the flip beat, so it needs
- *  no settle at all); expanded lands on the
- *  unsquash when it grows out of the pancake.
+ *  lands the capsule in that state (the
+ *  ownership table itself lives in
+ *  capsuleSettleAcceptedForKind since v205).
  *  A report from the non-owner is a full no-op
- *  in the host (no window sync, no measured-
- *  height apply, no queued raise): pre-v188
- *  Minimised/Expanded accepted BOTH reporters,
- *  so one retract ran the settle side effects
- *  twice — the duplicated retraction. A
- *  morph-end report during a sequenced
- *  expanded->pancake can likewise never shrink
- *  the window before the squash has run. Pure. */
+ *  in the host. This enum is the surface's
+ *  settle vocabulary (CapsuleSurface's
+ *  onDriverSettled output) and survives the
+ *  machine's deletion. */
 enum class CapsuleSettleSource { Morph, Squash }
-
-fun capsuleSettleAccepted(
-        state: CapsuleMotionState,
-        source: CapsuleSettleSource): Boolean =
-    when (state) {
-        CapsuleMotionState.Pancake ->
-            source == CapsuleSettleSource.Squash
-        CapsuleMotionState.Minimised ->
-            source == CapsuleSettleSource.Morph
-        CapsuleMotionState.Expanded ->
-            source == CapsuleSettleSource.Squash
-        CapsuleMotionState.Hidden -> false
-    }
-
-class CapsuleMotionMachine(
-        initial: CapsuleMotionState =
-            CapsuleMotionState.Hidden) {
-    var state: CapsuleMotionState = initial
-        private set
-    /** Window geometry currently on screen.
-     *  Growth applies immediately; a shrink is
-     *  held at the larger geometry until the
-     *  machine accepts the settle report, then
-     *  applied exactly once — no timer. */
-    var applied: CapsuleMotionState = initial
-        private set
-    var epoch: Long = 0L; private set
-    private var dwellDeadlineMs: Long? = null
-    private var dwellTarget: CapsuleMotionState? =
-        null
-    private var dwellEpoch: Long = 0L
-
-    val transitioning: Boolean get() =
-        applied != state
-    val dwellPending: Boolean get() =
-        dwellDeadlineMs != null
-
-    /** One transition. Retargeting to the
-     *  current state is a no-op (no double
-     *  play by construction); a real change
-     *  increments epoch, cancelling every
-     *  dwell/callback armed before it.
-     *  Returns true if a transition started. */
-    fun goTo(next: CapsuleMotionState): Boolean {
-        if (next == state) return false
-        state = next
-        epoch++
-        dwellDeadlineMs = null
-        dwellTarget = null
-        dwellEpoch++
-        if (next == CapsuleMotionState.Hidden ||
-                next.rank >= applied.rank)
-            applied = next
-        return true
-    }
-
-    /** Arm the dwell inside the machine (e.g.
-     *  minimised -> pancake after the settled
-     *  dwell, expanded -> minimised at the
-     *  auto-minimise deadline). Returns the
-     *  epoch token a wakeup must present;
-     *  re-arming or any goTo invalidates older
-     *  tokens. Same deadline+target re-arm is
-     *  a no-op returning the live token, so
-     *  refresh storms cannot postpone dwell. */
-    fun armDwell(deadlineMs: Long,
-                 target: CapsuleMotionState): Long {
-        if (dwellDeadlineMs == deadlineMs &&
-                dwellTarget == target)
-            return dwellEpoch
-        dwellDeadlineMs = deadlineMs
-        dwellTarget = target
-        return ++dwellEpoch
-    }
-
-    fun clearDwell() {
-        if (dwellDeadlineMs == null) return
-        dwellDeadlineMs = null
-        dwellTarget = null
-        dwellEpoch++
-    }
-
-    /** A wakeup asks; the machine decides.
-     *  Stale token or early wakeup: no-op.
-     *  Due: the machine itself transitions and
-     *  returns the new state. */
-    fun dwellDue(token: Long,
-                 nowMs: Long): CapsuleMotionState? {
-        if (token != dwellEpoch) return null
-        val deadline = dwellDeadlineMs ?: return null
-        if (nowMs < deadline) return null
-        val target = dwellTarget ?: return null
-        dwellDeadlineMs = null
-        dwellTarget = null
-        dwellEpoch++
-        goTo(target)
-        return target
-    }
-
-    /** Driver completion report. Accepted only
-     *  for the current segment (see
-     *  capsuleSettleAccepted); applies the held
-     *  window shrink exactly once. Returns
-     *  true if the applied geometry changed. */
-    fun settle(source: CapsuleSettleSource): Boolean {
-        if (!capsuleSettleAccepted(state, source))
-            return false
-        if (applied == state) return false
-        applied = state
-        return true
-    }
-
-    /** Epoch-guarded callback (raise-above-
-     *  taskbar pending work etc.): runs only
-     *  if no transition happened since arming. */
-    fun after(epochAtArm: Long,
-              block: () -> Unit): Boolean {
-        if (epochAtArm != epoch) return false
-        block(); return true
-    }
-}
 
 /** v203 (capsule-overlay-divergence audit Q1):
  *  the sheet-shrink landing gate. The Morph
@@ -532,5 +388,83 @@ class CapsuleWindowApplier {
         applied = want.kind
         appliedKey = want
         return CapsuleGeometryCommand(want, via)
+    }
+}
+
+/** v205 Step 3: the dwell arbiter — the
+ *  motion machine's dwell half, re-homed
+ *  before the machine's deletion. A dwell is
+ *  a deadline + the kind it will ask for; a
+ *  wakeup presents its token and the arbiter
+ *  decides. The rules are the machine's own:
+ *  - re-arming the SAME deadline+target
+ *    returns the LIVE token, so a refresh
+ *    storm cannot postpone the dwell (v161:
+ *    the For now pill sat over other apps
+ *    forever because every wakeup re-armed);
+ *  - a target change invalidates every armed
+ *    token (the host calls invalidate() from
+ *    its target funnel, as the machine's
+ *    goTo invalidated on a real transition),
+ *    so a stale wakeup can never fire after
+ *    an interrupt/reverse;
+ *  - due() fires exactly once and only at
+ *    or after the deadline.
+ *  The arbiter owns no transition: due()
+ *  returns the kind and the host refreshes
+ *  (the derivation re-reads the deadline
+ *  state and lands the capsule where it
+ *  belongs). Pure. */
+class CapsuleDwellArbiter {
+    private var deadlineMs: Long? = null
+    private var target: CapsuleWindowKind? =
+        null
+    private var epoch: Long = 0L
+
+    val pending: Boolean
+        get() = deadlineMs != null
+
+    /** Arm (or re-arm) the dwell. Returns the
+     *  token a wakeup must present. */
+    fun arm(deadlineMs: Long,
+            target: CapsuleWindowKind): Long {
+        if (this.deadlineMs == deadlineMs &&
+                this.target == target)
+            return epoch
+        this.deadlineMs = deadlineMs
+        this.target = target
+        return ++epoch
+    }
+
+    /** Disarm (the host's no-dwell cases:
+     *  undo up, a ringing call, wrong target). */
+    fun clear() {
+        if (deadlineMs == null) return
+        deadlineMs = null
+        target = null
+        epoch++
+    }
+
+    /** A real target change happened: every
+     *  armed token is stale. */
+    fun invalidate() {
+        deadlineMs = null
+        target = null
+        epoch++
+    }
+
+    /** A wakeup asks; the arbiter decides.
+     *  Stale token or early wakeup: null.
+     *  Due: the armed kind, exactly once. */
+    fun due(token: Long,
+            nowMs: Long): CapsuleWindowKind? {
+        if (token != epoch) return null
+        val deadline = deadlineMs ?: return null
+        if (nowMs < deadline) return null
+        val armed = target ?: return null
+        deadlineMs = null
+        target = null
+        epoch++
+        return armed
     }
 }

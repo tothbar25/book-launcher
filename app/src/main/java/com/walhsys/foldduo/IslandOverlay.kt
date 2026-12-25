@@ -1179,14 +1179,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // animation, SideIsland's appearing scale/fade is
     // suppressed (it replayed on top = animation 2x).
     private var suppressAppear by mutableStateOf(false)
-    // v147 M3: the motion machine. v205 Step 2:
-    // its geometry/state role is REPLACED by
-    // the window applier (windowApplier below) —
-    // what remains here is only the dwell
-    // arm/token bookkeeping, which Step 3
-    // re-homes into CapsuleDwellArbiter before
-    // the machine is deleted.
-    private val machine = CapsuleMotionMachine()
+    // v205 Step 3: the motion machine is
+    // DELETED. Its dwell half lives here now
+    // as the arbiter; a real target change
+    // invalidates its tokens from applyTarget,
+    // as the machine's goTo once did.
+    private val dwellArbiter = CapsuleDwellArbiter()
     private var pendingRaise = false
     // v205 Step 0: the morph running-edge
     // bookkeeping moved INTO the surface
@@ -2734,44 +2732,53 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
     }
 
-    /** v147 M3: dwell lives inside the machine.
-     *  Minimised over apps dwells to the pancake
-     *  at the show-until deadline (armed at
-     *  morph landing by IslandState, v146);
-     *  expanded wakes at the auto-minimise
-     *  deadline (the shared SideIsland effect
-     *  flips the mode, exactly as home). The
-     *  coroutine is a wakeup only: it presents
-     *  its epoch token and the machine decides;
-     *  stale wakeups no-op. Ringing stays full;
-     *  Undo keeps the window alive. */
-    private fun armMachineDwell(phase: Int) {
-        if (phase != 1 ||
+    /** v205 Step 3: dwell lives in the
+     *  arbiter (CapsuleDwellArbiter — the
+     *  machine's dwell half, re-homed before
+     *  its deletion). Minimised over apps
+     *  dwells to the pancake at the show-until
+     *  deadline (armed at morph landing by
+     *  IslandState, v146); expanded wakes at
+     *  the auto-minimise deadline (the shared
+     *  SideIsland effect flips the mode,
+     *  exactly as home). The coroutine is a
+     *  wakeup only: it presents its token and
+     *  the arbiter decides; stale wakeups
+     *  no-op (v161: a same-arm returns the
+     *  live token, so refreshes cannot
+     *  postpone the dwell). Ringing stays
+     *  full; Undo keeps the window alive. */
+    private fun armDwell(
+            target: CapsuleWindowKind) {
+        if ((target != CapsuleWindowKind.Mini &&
+                target !=
+                    CapsuleWindowKind.Expanded) ||
                 IslandState.undoDismissActive(
                     System.currentTimeMillis()) ||
                 IslandState.events.value.any {
                     capsuleCallStaysFull(it.isCall,
                         it.callRinging) }) {
-            machine.clearDwell()
+            dwellArbiter.clear()
             dwellWakeup?.cancel()
             dwellWakeupToken = -1L
             return
         }
-        val expanded = IslandState.mode.value ==
-            CapsuleMode.Expanded
+        val expanded = target ==
+            CapsuleWindowKind.Expanded
         val deadline = if (expanded)
             IslandState.autoMinimiseAtMs.value
         else IslandState.overlayShowUntilMs.value
         if (deadline <= 0L) {
-            machine.clearDwell()
+            dwellArbiter.clear()
             dwellWakeup?.cancel()
             dwellWakeupToken = -1L
             return
         }
-        val target = if (expanded)
-            CapsuleMotionState.Expanded
-        else CapsuleMotionState.Pancake
-        val token = machine.armDwell(deadline, target)
+        val dwellTarget = if (expanded)
+            CapsuleWindowKind.Expanded
+        else CapsuleWindowKind.Pancake
+        val token = dwellArbiter.arm(deadline,
+            dwellTarget)
         if (token == dwellWakeupToken) return
         dwellWakeupToken = token
         dwellWakeup?.cancel()
@@ -2779,8 +2786,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
             delay((deadline -
                 System.currentTimeMillis())
                 .coerceAtLeast(0L) + 60L)
-            if (machine.dwellDue(token,
-                    System.currentTimeMillis()) != null)
+            if (dwellArbiter.due(token,
+                    System.currentTimeMillis())
+                != null)
                 refresh()
         }
     }
@@ -2888,6 +2896,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 CapsuleWindowKind.Pancake ||
                 previous ==
                     CapsuleWindowKind.Pancake
+        // v205 Step 3: a real target change
+        // invalidates armed dwell tokens, as
+        // the deleted machine's goTo did.
+        if (target != previous)
+            dwellArbiter.invalidate()
         overlayTarget = target
         val prefs = PrefsStore.get(this)
         val cmd = windowApplier.onTarget(
@@ -2942,7 +2955,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             .density
                 else
                     CAPSULE_OVERLAY_TOP_SLACK_DP) }
-        armMachineDwell(overlayPhase)
+        armDwell(target)
     }
 
     /** The legacy Int entry points (summon,

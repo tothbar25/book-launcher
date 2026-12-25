@@ -2302,11 +2302,21 @@ fun CapsuleExpandedBubbles(
             .heightIn(max =
             capsuleExpandedMaxHeightDp(dockPosition,
                 screenHeightDp, topDp).dp)
-            // v165: no nested column scroll — it stole
-            // the card swipe and read as tap-outside.
-            // Vertical drag cycles cards (one owner).
+            // v188 (full audit M15): scroll
+            // RESTORED, overflow-only — the v145
+            // rule above that v165 overrode. The
+            // scroll enables exactly when the
+            // content overflows the cap
+            // (maxValue > 0), so lower cards and
+            // the footer are reachable instead of
+            // clipped forever; whenever everything
+            // fits, maxValue == 0, the scroll is
+            // disabled and the vertical card swipe
+            // keeps sole ownership of vertical
+            // drags — the v165 gesture theft
+            // cannot recur.
             .verticalScroll(expandedScroll,
-                enabled = false)) {
+                enabled = expandedScroll.maxValue > 0)) {
         listOf(liveContent to liveModifier,
             normalContent to normalModifier)
             .forEach { (content, bubbleModifier) ->

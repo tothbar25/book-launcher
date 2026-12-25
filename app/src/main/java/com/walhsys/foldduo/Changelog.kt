@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 193
+const val CURRENT_VERSION_CODE = 194
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.188.0", 194,
+        "Overlay capsule: one motion, like home",
+        "\u2022 Barney \u2014 the overlay capsule's extra machinery is gone, audited not guessed. Opening was three separate beats (window grows, visual state waits on a timer or a layout signal, then the morph), and retracting was two (morph, then a second window shrink a frame later). Now the visual state flips in the same beat as the window \u2014 exactly how the home capsule runs \u2014 the window opens at the card's real height instead of a guessed maximum, and a retract settles exactly once, in the same beat as the morph.\n\u2022 Expanded capsule content scrolls again when it overflows (it was clipped and unreachable); when everything fits, the card swipe works exactly as before.\n\u2022 Solid overlay, category drag, pancake and Connected \u00b7 live untouched. Installs straight over v187.",
+        "\u00c1tfed\u0151 kapszula: egy mozdulat, mint otthon",
+        "\u2022 Barney \u2014 az \u00e1tfed\u0151 kapszula extra g\u00e9pezete kiker\u00fclt, ellen\u0151rizve, nem tal\u00e1lgatva. A nyit\u00e1s h\u00e1rom k\u00fcl\u00f6n \u00fctem volt (ablak n\u0151, a vizu\u00e1lis \u00e1llapot id\u0151z\u00edt\u0151re vagy elrendez\u00e9si jelre v\u00e1r, azt\u00e1n a morph), a visszah\u00faz\u00f3d\u00e1s pedig kett\u0151 (morph, majd egy k\u00e9pkock\u00e1val k\u00e9s\u0151bb egy m\u00e1sodik ablakzsugor\u00edt\u00e1s). Most a vizu\u00e1lis \u00e1llapot az ablakkal egy \u00fctemben v\u00e1lt \u2014 pontosan \u00fagy, ahogy az otthoni kapszula m\u0171k\u00f6dik \u2014, az ablak a k\u00e1rtya val\u00f3di magass\u00e1g\u00e1ban ny\u00edlik tippelt maximum helyett, \u00e9s a visszah\u00faz\u00f3d\u00e1s pontosan egyszer, a morph-fal egy \u00fctemben nyugszik meg.\n\u2022 A kinyitott kapszula tartalma \u00fajra g\u00f6rgethet\u0151, ha t\u00falcsordul (lev\u00e1gva \u00e9s el\u00e9rhetetlen volt); ha minden belef\u00e9r, a k\u00e1rtyalapoz\u00e1s pontosan \u00fagy m\u0171k\u00f6dik, mint eddig.\n\u2022 T\u00f6m\u00f6r \u00e1tfed\u00e9s, kateg\u00f3ria-h\u00faz\u00e1s, palacsinta \u00e9s Csatlakozva \u00b7 \u00e9l\u0151 \u00e1llapot v\u00e1ltozatlan. Egyenesen a v187-re telep\u00fcl."),
     ChangelogEntry("0.187.0", 193,
         "Categories stay where you drag them",
         "\u2022 Barney \u2014 you were right to suspect sorting. The category order was only written on drop, and a sync effect could then overwrite the dropped order with the derived sorted order, snapping the tile back (your video already had Categories on Custom). Now dragging forces Custom order from pickup, seeded with exactly what is on screen so nothing jumps, and the order is saved live on every re-slot \u2014 sorting cannot put it back and drop timing cannot lose it. A cancelled pointer no longer undoes a visible reorder either.\n\u2022 Capsule, scrolling, pancake and Connected \u00b7 live untouched. Installs straight over v186.",

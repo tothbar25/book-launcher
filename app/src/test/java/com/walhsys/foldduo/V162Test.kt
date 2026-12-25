@@ -91,40 +91,6 @@ class V162Test {
         }
     }
 
-    @Test fun growthVisualWaitsForWindow() {
-        val hidden = CapsuleMotionState.Hidden.rank
-        val pancake = CapsuleMotionState.Pancake.rank
-        val mini = CapsuleMotionState.Minimised.rank
-        val expanded = CapsuleMotionState.Expanded.rank
-        // Growth: visual must NOT flip until the
-        // grown window size has landed.
-        assertFalse(capsuleVisualFlipImmediate(
-            pancake, mini, false))
-        assertFalse(capsuleVisualFlipImmediate(
-            mini, expanded, false))
-        assertFalse(capsuleVisualFlipImmediate(
-            pancake, expanded, false))
-        assertFalse(capsuleVisualFlipImmediate(
-            hidden, mini, false))
-        // Landed (or already that size): flip.
-        assertTrue(capsuleVisualFlipImmediate(
-            pancake, mini, true))
-        assertTrue(capsuleVisualFlipImmediate(
-            mini, expanded, true))
-        // Shrink/equal: flip immediately, animation
-        // runs in the held larger window.
-        assertTrue(capsuleVisualFlipImmediate(
-            expanded, mini, false))
-        assertTrue(capsuleVisualFlipImmediate(
-            mini, pancake, false))
-        assertTrue(capsuleVisualFlipImmediate(
-            expanded, pancake, false))
-        assertTrue(capsuleVisualFlipImmediate(
-            mini, mini, false))
-        assertTrue(capsuleVisualFlipImmediate(
-            mini, hidden, false))
-    }
-
     @Test fun wakeDetailNamesExactCause() {
         assertEquals(
             "stopped=true wake=timeout ping=null",

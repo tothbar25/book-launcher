@@ -1,7 +1,6 @@
 package com.walhsys.foldduo
 import android.view.WindowManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class V183Test {
@@ -27,11 +26,6 @@ class V183Test {
         for (w in listOf(108, 276, 540))
             assertEquals(0,
                 capsuleExplicitXPx(leftEdge, w, true))
-    }
-    @Test fun growthGateNeverHidesOverlay() {
-        assertFalse(capsuleGrowthGateApplies(0))
-        assertTrue(capsuleGrowthGateApplies(1))
-        assertTrue(capsuleGrowthGateApplies(2))
     }
     @Test fun versionIs189() {
         assertTrue(CURRENT_VERSION_CODE >= 189)

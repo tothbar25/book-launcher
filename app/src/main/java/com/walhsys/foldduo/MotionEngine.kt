@@ -106,14 +106,24 @@ fun capsuleMotionState(phase: Int,
 }
 
 /** Which home-stack driver reported completion.
- *  The machine accepts a settle only from the
- *  driver that owns the current segment:
- *  pancake settles on the squash, minimised /
- *  expanded on the inner morph (or an unsquash
- *  landing minimised). A morph-end report
- *  during a sequenced expanded->pancake can
- *  therefore never shrink the window before
- *  the squash has run. Pure. */
+ *  v188 (M3 audit §7.5): exactly ONE source owns
+ *  each segment — the driver whose animation
+ *  lands the capsule in that state:
+ *  pancake lands on the squash; minimised lands
+ *  on the inner morph (expanded->minimised is
+ *  the morph's segment; pancake->minimised is a
+ *  growth, applied in the flip beat, so it needs
+ *  no settle at all); expanded lands on the
+ *  unsquash when it grows out of the pancake.
+ *  A report from the non-owner is a full no-op
+ *  in the host (no window sync, no measured-
+ *  height apply, no queued raise): pre-v188
+ *  Minimised/Expanded accepted BOTH reporters,
+ *  so one retract ran the settle side effects
+ *  twice — the duplicated retraction. A
+ *  morph-end report during a sequenced
+ *  expanded->pancake can likewise never shrink
+ *  the window before the squash has run. Pure. */
 enum class CapsuleSettleSource { Morph, Squash }
 
 fun capsuleSettleAccepted(
@@ -122,8 +132,10 @@ fun capsuleSettleAccepted(
     when (state) {
         CapsuleMotionState.Pancake ->
             source == CapsuleSettleSource.Squash
-        CapsuleMotionState.Minimised,
-        CapsuleMotionState.Expanded -> true
+        CapsuleMotionState.Minimised ->
+            source == CapsuleSettleSource.Morph
+        CapsuleMotionState.Expanded ->
+            source == CapsuleSettleSource.Squash
         CapsuleMotionState.Hidden -> false
     }
 

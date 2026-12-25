@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class V181Test {
+    // v205 Step 5: fixedRootWidthIndependentOfWindow removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
     @Test fun solidTouchableKept() {
         for (replying in listOf(false, true)) {
             val f = capsuleVisualWindowFlags(replying)
@@ -20,13 +25,7 @@ class V181Test {
                 capsuleWindowXPx(true, display, px))
         }
     }
-    @Test fun fixedRootWidthIndependentOfWindow() {
-        assertEquals(CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
-            capsuleFixedRootWidthDp(800f), 0.001f)
-        assertEquals(320f,
-            capsuleFixedRootWidthDp(320f), 0.001f)
-    }
-    @Test fun versionIs187() {
+        @Test fun versionIs187() {
         assertTrue(CURRENT_VERSION_CODE >= 187)
     }
 }

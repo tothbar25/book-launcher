@@ -531,6 +531,54 @@ class V205Test {
                 "(view) else null"))
     }
 
+    // ---- Step 5: the geometry stack is buried ----
+
+    @Test fun geometryStackIsBuried() {
+        val buried = listOf(
+            "data class CapsuleWindow" +
+                "Geometry",
+            "fun capsuleWindowGeometry",
+            "fun capsuleWindow" + "HoldActive",
+            "const val CAPSULE_WINDOW" +
+                "_HOLD_MS",
+            "fun capsuleCalibration" + "Allowed",
+            "fun capsuleFixedRoot",
+            "fun capsuleVisualWindow" +
+                "WidthPx",
+            "fun capsuleFallbackWindow" +
+                "DimsDp",
+            "fun capsuleTouchable" + "RectDp",
+            "fun capsuleRegion" + "FieldName",
+            "fun capsuleOverlayRoot" +
+                "OffsetXPx",
+            "fun capsuleOverlayAnchor" +
+                "EdgePx",
+            "fun capsuleOverlayWindow" + "XPx",
+            "fun capsuleProxyExpanded" +
+                "HeightDp",
+            "fun capsuleWindow" + "Kind(")
+        sourceDir().listFiles()?.forEach { f ->
+            if (f.name.endsWith(".kt")) {
+                val text = f.readText()
+                for (name in buried)
+                    assertFalse(f.name + ": " + name,
+                        text.contains(name))
+            }
+        }
+        // The survivors the applier era still
+        // uses — buried means the DRIVER stack,
+        // not the live geometry readings.
+        val overlay = source("IslandOverlay.kt")
+        assertTrue(overlay.contains(
+            "fun capsuleExactWindowDimsDp("))
+        assertTrue(overlay.contains(
+            "fun capsuleWindowIsSheet("))
+        assertTrue(overlay.contains(
+            "fun capsuleExplicitXPx("))
+        assertTrue(overlay.contains(
+            "fun capsuleVisualWindowSizePx("))
+    }
+
     @Test fun machineIsDeletedEverywhere() {
         // Structural pin (design harness proof
         // (i), completed): no main source may

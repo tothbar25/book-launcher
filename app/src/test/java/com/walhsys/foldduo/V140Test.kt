@@ -6,6 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class V140Test {
+    // v205 Step 5: capsuleWindowHoldCoversMorph removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
     @Test fun freshSummonStartsOffEdge() {
         // Captured at build time, before shown flips.
         assertEquals(1f, taskbarSlideInitial(
@@ -33,14 +38,7 @@ class V140Test {
             TASKBAR_SLIDE_MS)
     }
 
-    @Test fun capsuleWindowHoldCoversMorph() {
-        assertTrue(CAPSULE_WINDOW_HOLD_MS >
-            CAPSULE_MORPH_TWEEN_MS)
-        assertTrue(capsuleWindowHoldActive(1000L, 1340L))
-        assertFalse(capsuleWindowHoldActive(1340L, 1340L))
-        assertFalse(capsuleWindowHoldActive(2000L, 1340L))
-    }
-
+    
     @Test fun morphCrossfadeInsideBounds() {
         assertTrue(CAPSULE_MORPH_CLIP)
         // v143: crossfade removed — it co-drew

@@ -24,6 +24,11 @@ import org.junit.Test
  *  morph and the pancake squash together.
  *  These tests pin the one-driver invariants. */
 class V143Test {
+    // v205 Step 5: the two window-hold cases removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     @Test fun noCrossfadeContentSwapsOnce() {
         assertFalse(CAPSULE_MORPH_CROSSFADE)
@@ -45,57 +50,8 @@ class V143Test {
             capsuleMorphContentSwapDelayMs(false, false))
     }
 
-    @Test fun windowShrinksAtMorphEndNotOnTimer() {
-        val t = 50_000L
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Mini, t)
-        // Held while the morph runs.
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + 100))
-        // Morph reports finished at 260ms: shrink
-        // in that beat, well before the 340ms hold
-        // timer would have fired as a second settle.
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Mini,
-            t + CAPSULE_MORPH_TWEEN_MS,
-            morphSettled = true)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        assertTrue(s.settled)
-        assertFalse(s.holdActive(
-            t + CAPSULE_MORPH_TWEEN_MS))
-        // Calibration may run once settled, and the
-        // service keys it once per kind+surface, so
-        // repeat retracts never move Y again.
-        assertTrue(capsuleCalibrationAllowed(
-            s, t + CAPSULE_MORPH_TWEEN_MS))
-    }
-
-    @Test fun singleTweenHoldCoversWholeMorph() {
-        // v144: no sequenced squash any more — the
-        // overlay is one progress tween (expanded->
-        // pancake 600ms) and the safety hold covers
-        // it whole; completion shrinks exactly once
-        // (pinned in V144Test).
-        val t = 60_000L
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t,
-            holdMs = 760L)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + 600))
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t + 600,
-            holdMs = 760L, morphSettled = true)
-        assertEquals(CapsuleWindowKind.Pancake,
-            s.applied)
-        assertTrue(s.settled)
-    }
-
+    
+    
     @Test fun pancakeAlphasAndOrderUnchanged() {
         // Settled pancake/handle behaviour and the
         // canonical icon order are untouched.

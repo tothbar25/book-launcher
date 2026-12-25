@@ -30,6 +30,11 @@ import org.junit.Test
  *     bounds and rebuild fresh, one copy, slide
  *     settled. */
 class V145Test {
+    // v205 Step 5: the two window-hold cases removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     @Test fun appearArmingSharedHomeVsOverlay() {
         // Home: appear unless pancaked.
@@ -62,56 +67,8 @@ class V145Test {
             suppressAppear = false))
     }
 
-    @Test fun squashRearmsWindowHoldFromRealStart() {
-        val t = 300_000L
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Pancake, t,
-            holdMs = 760L)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        // Morph ran long; squash starts at t+700 —
-        // hold extends to cover the 300ms squash.
-        val r = capsuleWindowGeometryRearmHold(
-            s, t + 700)
-        assertTrue(r.holdActive(t + 900))
-        assertEquals(CapsuleWindowKind.Expanded,
-            r.applied)
-        // Squash completes: exactly one shrink.
-        val done = capsuleWindowGeometryStep(
-            r, CapsuleWindowKind.Pancake, t + 1000,
-            holdMs = 760L, morphSettled = true)
-        assertEquals(CapsuleWindowKind.Pancake,
-            done.applied)
-        assertTrue(done.settled)
-        // Settled geometry untouched by rearm.
-        assertEquals(done,
-            capsuleWindowGeometryRearmHold(
-                done, t + 2000))
-        // Refresh/raise/rotation with same visual
-        // never replays or re-shrinks.
-        assertEquals(done, capsuleWindowGeometryStep(
-            done, CapsuleWindowKind.Pancake,
-            t + 5000, holdMs = 760L))
-    }
-
-    @Test fun morphSettledShrinksExpandedToMiniOnce() {
-        val t = 400_000L
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Mini, t, holdMs = 760L)
-        assertTrue(s.holdActive(t + 260))
-        s = capsuleWindowGeometryStep(
-            s, CapsuleWindowKind.Mini, t + 260,
-            holdMs = 760L, morphSettled = true)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        assertTrue(s.settled)
-        // Calibration only once settled.
-        assertTrue(capsuleCalibrationAllowed(s, t + 260))
-    }
-
+    
+    
     @Test fun rotationChangesEveryTaskbarGeometryKey() {
         // Inner portrait (bottom dock) -> landscape
         // (side dock): full, rail and trigger keys

@@ -2068,14 +2068,10 @@ fun vaultWatchTick(screenInteractive: Boolean,
     else -> VaultWatchTick.Query
 }
 
-/** v165: touch proxy covers the WHOLE visual
- *  expanded card: grows to measured visual
- *  height (+slack), never smaller. Pure. */
-fun capsuleProxyExpandedHeightDp(
-        measuredDp: Float, visualDp: Float,
-        maxDp: Float): Float =
-    maxOf(measuredDp, visualDp + 16f)
-        .coerceAtMost(maxDp + 16f)
+// v205 Step 5: capsuleProxyExpandedHeightDp
+// DELETED (the v165 proxy-covers-card sizing;
+// the proxy has been the exact rect since v163
+// and is reply-span only since v205 Step 4).
 
 /** Gap between the live and normal expanded bubbles. */
 const val CAPSULE_BUBBLE_GAP_DP = 10f

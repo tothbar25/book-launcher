@@ -11,6 +11,11 @@ import org.junit.Test
  *  the Intent Engine menu, pointers, no duplicates)
  *  + Wipe my data epoch core (sync-protocol §15). */
 class V156Test {
+    // v205 Step 5: expandedTouchRegionIsCardColumnOnly removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
     @Test fun taxonomySyncDataInIntentMenu() {
         val privacy = settingsTop("privacy")!!
         assertEquals(
@@ -189,18 +194,7 @@ class V156Test {
             .contains("(timeout)"))
     }
 
-    @Test fun expandedTouchRegionIsCardColumnOnly() {
-        val r = capsuleTouchableRectDp(1, true, false,
-            800f, 1200f, 72f, 176f)
-        assertTrue(r.right - r.left <= 360f)
-        assertEquals(800f, r.right, 0.01f)
-        assertEquals(72f, r.top, 0.01f)
-        val l = capsuleTouchableRectDp(1, true, true,
-            800f, 1200f, 72f, 176f)
-        assertEquals(0f, l.left, 0.01f)
-        assertTrue(l.right <= 360f)
-    }
-
+    
     @Test fun versionBumped() {
         // Later builds supersede the version pin;
         // >= pattern like every other version test.

@@ -22,6 +22,11 @@ import org.junit.Test
  *  surface; touchable region = capsule area
  *  only, so the fixed window eats no taps. */
 class V151Test {
+    // v205 Step 5: touchableRegionIsCapsuleOnly removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     @Test fun fixedSizeLatchedPerSurface() {
         // First latch: expanded full-display size.
@@ -53,93 +58,7 @@ class V151Test {
             capsuleOverlayGravity(islandLeft = true))
     }
 
-    @Test fun touchableRegionIsCapsuleOnly() {
-        // Cover window 411x914dp, anchor 56dp,
-        // mini pill 122dp wide.
-        val mini = capsuleTouchableRectDp(
-            phase = 1, expanded = false,
-            islandLeft = false,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        // Pill rect flush to the window's dock
-        // edge (= physical edge under gravity),
-        // nothing else touchable.
-        assertEquals(411f, mini.right, 0.01f)
-        assertEquals(122f, mini.widthDp, 0.01f)
-        assertEquals(56f, mini.top, 0.01f)
-        assertEquals(60f, mini.heightDp, 0.01f)
-
-        val miniLeft = capsuleTouchableRectDp(
-            phase = 1, expanded = false,
-            islandLeft = true,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(0f, miniLeft.left, 0.01f)
-        assertEquals(122f, miniLeft.right, 0.01f)
-
-        // Pancake: 36x72 strip at the edge.
-        val pancake = capsuleTouchableRectDp(
-            phase = 2, expanded = false,
-            islandLeft = false,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(36f, pancake.widthDp, 0.01f)
-        assertEquals(72f, pancake.heightDp, 0.01f)
-        assertEquals(411f, pancake.right, 0.01f)
-
-        // Expanded: visible card column only
-        // (v156; tap-outside via ACTION_OUTSIDE).
-        val expanded = capsuleTouchableRectDp(
-            phase = 1, expanded = true,
-            islandLeft = false,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(359f, expanded.widthDp, 0.01f)
-        assertEquals(411f, expanded.right, 0.01f)
-        assertEquals(56f, expanded.top, 0.01f)
-        assertEquals(914f, expanded.bottom, 0.01f)
-
-        // Hidden: empty — eats nothing.
-        val hidden = capsuleTouchableRectDp(
-            phase = 0, expanded = false,
-            islandLeft = false,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(0f, hidden.widthDp, 0.01f)
-        assertEquals(0f, hidden.heightDp, 0.01f)
-
-        // Stale inner-width window on cover
-        // (674dp): rect stays on the window's
-        // dock edge, which gravity keeps on the
-        // physical edge; excess hangs inward.
-        val stale = capsuleTouchableRectDp(
-            phase = 1, expanded = false,
-            islandLeft = false,
-            windowWidthDp = 674f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f)
-        assertEquals(674f, stale.right, 0.01f)
-        assertEquals(122f, stale.widthDp, 0.01f)
-
-        // Undo pill widens/heightens from the
-        // same edge and anchor.
-        val undo = capsuleTouchableRectDp(
-            phase = 2, expanded = false,
-            islandLeft = false,
-            windowWidthDp = 411f,
-            windowHeightDp = 914f,
-            anchorTopDp = 56f, miniWidthDp = 122f,
-            undoWidthDp = 180f, undoHeightDp = 112f)
-        assertEquals(180f, undo.widthDp, 0.01f)
-        assertEquals(112f, undo.heightDp, 0.01f)
-        assertEquals(411f, undo.right, 0.01f)
-    }
-
+    
     @Test fun exclusionStripInFixedWindow() {
         // Fixed full-display window: pancake and
         // mini exclusion are edge strips, never

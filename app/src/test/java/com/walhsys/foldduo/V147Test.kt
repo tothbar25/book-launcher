@@ -19,6 +19,11 @@ import org.junit.Test
  *  both dock sides, including every
  *  intermediate morph/squash width. */
 class V147Test {
+    // v205 Step 5: the four explicit-X anchor cases removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     // Fold inner / cover / slab-ish widths px.
     private val displays = listOf(1812, 1080, 1440, 720)
@@ -31,82 +36,10 @@ class V147Test {
         1812, 1080, 988, 760, 520, 380, 343,
         286, 234, 160, 120, 94, 72, 36, 1)
 
-    @Test fun rightDockAnchorEdgeConstantAllWidths() {
-        for (display in displays) {
-            for (w in widths.filter { it <= display }) {
-                assertEquals(
-                    "display=$display width=$w",
-                    display,
-                    capsuleOverlayAnchorEdgePx(
-                        display, w, islandLeft = false))
-                assertEquals(display - w,
-                    capsuleOverlayWindowXPx(
-                        display, w, islandLeft = false))
-            }
-        }
-    }
-
-    @Test fun leftDockAnchorEdgeConstantAllWidths() {
-        for (display in displays) {
-            for (w in widths.filter { it <= display }) {
-                assertEquals(0,
-                    capsuleOverlayAnchorEdgePx(
-                        display, w, islandLeft = true))
-                assertEquals(0,
-                    capsuleOverlayWindowXPx(
-                        display, w, islandLeft = true))
-            }
-        }
-    }
-
-    @Test fun morphSequenceNeverMovesAnchorEdge() {
-        // Expanded -> minimised -> pancake and
-        // back, sampled through the morph: the
-        // window is fixed full-display during
-        // the expanded morph, fixed mini width
-        // during the squash, and shrinks only
-        // after settling — every step's anchor
-        // edge is the same coordinate.
-        val display = 1812
-        val sequence = listOf(
-            display,        // expanded window
-            display,        // morph held full
-            343,            // settled mini shrink
-            343,            // squash held mini
-            94,             // settled pancake
-            343,            // summon growth
-            display)        // expand growth
-        for (left in listOf(false, true)) {
-            val edges = sequence.map {
-                capsuleOverlayAnchorEdgePx(
-                    display, it, left) }
-            assertTrue(edges.all {
-                it == edges.first() })
-            assertEquals(if (left) 0 else display,
-                edges.first())
-        }
-    }
-
-    @Test fun settledShrinkRemovesOnlyInwardArea() {
-        // Right dock: shrinking full -> mini ->
-        // pancake moves x inward (rightwards),
-        // right edge fixed; the removed area is
-        // entirely on the inward (left) side.
-        val display = 1440
-        val xs = listOf(display, 343, 94).map {
-            capsuleOverlayWindowXPx(
-                display, it, islandLeft = false) }
-        assertEquals(listOf(0, display - 343,
-            display - 94), xs)
-        assertTrue(xs.zipWithNext().all {
-            (a, b) -> b > a })
-        // Left dock: x stays 0, removed area is
-        // entirely on the inward (right) side.
-        assertTrue(listOf(display, 343, 94).all {
-            capsuleOverlayWindowXPx(
-                display, it, islandLeft = true) == 0 })
-    }
-
+    
+    
+    
+    
     @Test fun motionTokensMatchExistingValues() {
         // M1 invisible: token ladder is the
         // ladder the launcher already used.

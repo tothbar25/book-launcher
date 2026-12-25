@@ -6,6 +6,11 @@ import org.junit.Test
 
 /** v157 coordinated communicator + queued items. */
 class V157Test {
+    // v205 Step 5: expandedTouchRegionBounded removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     @Test fun registryAllThreeSyncServiceAndProvider() {
         assertEquals(3, ECOSYSTEM_APPS.size)
@@ -65,29 +70,7 @@ class V157Test {
             parsePairingCode(code.dropLast(1) + "0"))
     }
 
-    @Test fun expandedTouchRegionBounded() {
-        // Narrow cover surface: region is card width,
-        // not 359dp container; height bounded, not
-        // full display.
-        val r = capsuleTouchableRectDp(1, true, false,
-            windowWidthDp = 360f, windowHeightDp = 800f,
-            anchorTopDp = 60f, miniWidthDp = 92f,
-            expandedWidthDp = 300f,
-            expandedHeightDp = 400f)
-        assertEquals(60f, r.left, 0.01f)
-        assertEquals(360f, r.right, 0.01f)
-        assertEquals(60f, r.top, 0.01f)
-        assertEquals(460f, r.bottom, 0.01f)
-        val l = capsuleTouchableRectDp(1, true, true,
-            windowWidthDp = 360f, windowHeightDp = 800f,
-            anchorTopDp = 60f, miniWidthDp = 92f,
-            expandedWidthDp = 300f,
-            expandedHeightDp = 400f)
-        assertEquals(0f, l.left, 0.01f)
-        assertEquals(300f, l.right, 0.01f)
-        assertEquals(460f, l.bottom, 0.01f)
-    }
-
+    
     @Test fun gestureStatsAggregateOnly() {
         var stats = emptyMap<String, GestureCount>()
         stats = recordGestureCount(stats, "swipe-up",

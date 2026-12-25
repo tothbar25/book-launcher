@@ -5,6 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class V182Test {
+    // v205 Step 5: solidTouchableAndFixedRootKept removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
     @Test fun gravityAnchoredDockEdgeNoDisplayWidthX() {
         assertEquals(Gravity.TOP or Gravity.RIGHT,
             capsuleOverlayGravity(false))
@@ -20,16 +25,7 @@ class V182Test {
             assertTrue(w > 0)
         }
     }
-    @Test fun solidTouchableAndFixedRootKept() {
-        for (replying in listOf(false, true)) {
-            val f = capsuleVisualWindowFlags(replying)
-            assertEquals(0, f and WindowManager
-                .LayoutParams.FLAG_NOT_TOUCHABLE)
-        }
-        assertEquals(CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
-            capsuleFixedRootWidthDp(800f), 0.001f)
-    }
-    @Test fun versionIs188() {
+        @Test fun versionIs188() {
         assertTrue(CURRENT_VERSION_CODE >= 188)
     }
 }

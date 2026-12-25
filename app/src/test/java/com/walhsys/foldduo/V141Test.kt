@@ -131,9 +131,12 @@ class V141Test {
             capsuleWindowTargetTopPx(false, 2, 120))
         assertEquals(0,
             capsuleWindowTargetTopPx(true, 2, 120))
-        // Hold covers the whole morph + settle.
-        assertTrue(CAPSULE_WINDOW_HOLD_MS >=
-            CAPSULE_MORPH_TWEEN_MS + 60L)
+        // v205 Step 5: the hold-duration
+        // assertion that stood here is removed
+        // with the geometry stack it measured
+        // (CAPSULE_WINDOW_HOLD_MS is deleted;
+        // the shrink's timing is the applier's
+        // settle/landing rule now).
     }
 
     @Test fun retractPathsPhaseRules() {

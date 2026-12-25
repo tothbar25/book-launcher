@@ -16,6 +16,11 @@ import org.junit.Test
  *  + FLAG_WATCH_OUTSIDE_TOUCH/ACTION_OUTSIDE
  *  guarded retract. */
 class V153Test {
+    // v205 Step 5: expandedRegionFullMinimisedPill removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     @Test fun alphaFlipRemovedV160() {
         // v160: the alpha flip served the deleted
@@ -52,28 +57,7 @@ class V153Test {
             0, expanded = true, replyEditing = false))
     }
 
-    @Test fun expandedRegionFullMinimisedPill() {
-        // v156: card column expanded (outside
-        // taps retract via ACTION_OUTSIDE and
-        // reach the app), pill rect minimised.
-        val full = capsuleTouchableRectDp(
-            phase = 1, expanded = true,
-            islandLeft = false, windowWidthDp = 411f,
-            windowHeightDp = 914f, anchorTopDp = 56f,
-            miniWidthDp = 120f)
-        assertEquals(411f - 359f, full.left, 0.01f)
-        assertEquals(411f, full.right, 0.01f)
-        assertEquals(914f, full.bottom, 0.01f)
-        val pill = capsuleTouchableRectDp(
-            phase = 1, expanded = false,
-            islandLeft = false, windowWidthDp = 411f,
-            windowHeightDp = 914f, anchorTopDp = 56f,
-            miniWidthDp = 120f)
-        assertEquals(411f - 120f, pill.left, 0.01f)
-        assertEquals(411f, pill.right, 0.01f)
-        assertTrue(pill.bottom < 200f)
-    }
-
+    
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 159)
         val top = changelogEntries.first {

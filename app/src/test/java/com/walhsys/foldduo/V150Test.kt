@@ -44,11 +44,11 @@ class V150Test {
         // The v149 failure numbers can no longer
         // occur: there is no x computed from a
         // metrics width to land beyond 1080.
-        val staleMetricsWidth = 1768
-        val pancakePx = (36f * 2.625f).toInt()
-        assertTrue(capsuleOverlayWindowXPx(
-            staleMetricsWidth, pancakePx, false)
-            >= 1080) // old maths: off cover
+        // (v205 Step 5: the old-maths comparison
+        // assertion is removed with
+        // capsuleOverlayWindowXPx, deleted with
+        // the geometry stack — the invariant it
+        // guarded is the gravity reading below.)
         assertEquals(1080, capsuleOverlayDockEdgePx(
             1080, islandLeft = false)) // v150: edge
         assertEquals(0, capsuleOverlayDockEdgePx(

@@ -19,132 +19,18 @@ import org.junit.Test
 class V142Test {
 
     // ---- capsule window geometry driver ----
-
-    private fun step(state: CapsuleWindowGeometry,
-                     visual: CapsuleWindowKind,
-                     now: Long) =
-        capsuleWindowGeometryStep(state, visual, now)
-
-    @Test fun freshWindowStartsAtVisualGeometry() {
-        for (kind in CapsuleWindowKind.values()) {
-            val s = capsuleWindowGeometryInitial(kind)
-            assertEquals(kind, s.applied)
-            assertTrue(s.settled)
-            assertFalse(s.holdActive(0L))
-            assertTrue(capsuleCalibrationAllowed(s, 0L))
-        }
-        // Kind mapping: ringing/expanded phase 1 is
-        // Expanded, pancake wins over mode, hidden
-        // wins over everything.
-        assertEquals(CapsuleWindowKind.Expanded,
-            capsuleWindowKind(1, true))
-        assertEquals(CapsuleWindowKind.Mini,
-            capsuleWindowKind(1, false))
-        assertEquals(CapsuleWindowKind.Pancake,
-            capsuleWindowKind(2, true))
-        assertEquals(CapsuleWindowKind.Hidden,
-            capsuleWindowKind(0, true))
-    }
-
-    @Test fun everyShrinkPathHoldsUntilMorphEnd() {
-        val t = 10_000L
-        val hold = CAPSULE_WINDOW_HOLD_MS
-        // expanded -> mini (tap-outside / auto /
-        // tap to minimise)
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = step(s, CapsuleWindowKind.Mini, t)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + hold - 1))
-        assertFalse(capsuleCalibrationAllowed(
-            s, t + hold - 1))
-        s = step(s, CapsuleWindowKind.Mini, t + hold)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        assertTrue(s.settled)
-        // mini -> pancake (auto retract / swipe-out)
-        s = step(s, CapsuleWindowKind.Pancake,
-            t + hold + 100)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        s = step(s, CapsuleWindowKind.Pancake,
-            t + hold + 100 + hold)
-        assertEquals(CapsuleWindowKind.Pancake,
-            s.applied)
-        // expanded -> pancake direct (swipe-out /
-        // auto live retract)
-        s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = step(s, CapsuleWindowKind.Pancake, t)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        s = step(s, CapsuleWindowKind.Pancake,
-            t + hold)
-        assertEquals(CapsuleWindowKind.Pancake,
-            s.applied)
-        // Hold covers morph + container release.
-        assertTrue(hold >= CAPSULE_MORPH_TWEEN_MS + 60L)
-        assertTrue(hold >= 300L) // pancake tween
-    }
-
-    @Test fun interruptAndReverseNeverShrinkEarly() {
-        val t = 20_000L
-        val hold = CAPSULE_WINDOW_HOLD_MS
-        // expanded -> mini, re-expand mid-morph:
-        // stays full, hold cancelled.
-        var s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = step(s, CapsuleWindowKind.Mini, t)
-        s = step(s, CapsuleWindowKind.Expanded, t + 100)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.settled)
-        // expanded -> mini -> pancake in quick
-        // succession: hold restarts at the second
-        // shrink, window stays full throughout.
-        s = step(s, CapsuleWindowKind.Mini, t + 200)
-        s = step(s, CapsuleWindowKind.Pancake, t + 300)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + 300 + hold - 1))
-        s = step(s, CapsuleWindowKind.Pancake,
-            t + 300 + hold)
-        assertEquals(CapsuleWindowKind.Pancake,
-            s.applied)
-        // mini -> pancake, summon mid-morph: grows
-        // back immediately, no shrink pending.
-        s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Mini)
-        s = step(s, CapsuleWindowKind.Pancake, t)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        s = step(s, CapsuleWindowKind.Mini, t + 120)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        assertTrue(s.settled)
-        // expanded -> pancake, summon to mini
-        // mid-morph: full window held until the
-        // summon morph ends, then one shrink.
-        s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Expanded)
-        s = step(s, CapsuleWindowKind.Pancake, t)
-        s = step(s, CapsuleWindowKind.Mini, t + 150)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        assertTrue(s.holdActive(t + 150 + hold - 1))
-        s = step(s, CapsuleWindowKind.Mini,
-            t + 150 + hold)
-        assertEquals(CapsuleWindowKind.Mini, s.applied)
-        // Growth is always immediate.
-        s = capsuleWindowGeometryInitial(
-            CapsuleWindowKind.Pancake)
-        s = step(s, CapsuleWindowKind.Expanded, t)
-        assertEquals(CapsuleWindowKind.Expanded,
-            s.applied)
-        // Hidden shrinks at once (nothing visible,
-        // no invisible touch-eater held full-screen).
-        s = step(s, CapsuleWindowKind.Hidden, t + 10)
-        assertEquals(CapsuleWindowKind.Hidden,
-            s.applied)
-        assertTrue(s.settled)
-    }
+    // v205 Step 5: the geometry-DRIVER cases
+    // that stood here (freshWindowStartsAt
+    // VisualGeometry, everyShrinkPathHolds
+    // UntilMorphEnd, interruptAndReverseNever
+    // ShrinkEarly + their step helper) are
+    // REMOVED with the buried geometry stack
+    // (CapsuleWindowGeometry & its driver are
+    // deleted; the applier sequence rules they
+    // modelled are pinned in V205Test). The
+    // shared-frame maths cases below survive:
+    // their subjects (capsuleWindowTargetTopPx,
+    // capsuleExclusionRects) are live.
 
     @Test fun windowTopIsPhysicalTopEveryPhase() {
         // Anchor is constant internal padding; the

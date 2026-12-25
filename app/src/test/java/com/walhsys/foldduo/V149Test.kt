@@ -19,6 +19,11 @@ import org.junit.Test
  *  Real widths: cover 1080px @2.625 = 411.4dp,
  *  inner 1768px, slab portrait 1080x2400. */
 class V149Test {
+    // v205 Step 5: the four explicit-X placement cases removed with
+    // the buried geometry stack (its subject
+    // functions are deleted; see the tombstone
+    // in IslandOverlay.kt). Live cases stand.
+
 
     // display px, density, label
     private val displays = listOf(
@@ -40,90 +45,10 @@ class V149Test {
             capsuleDisplaySizePx(1080, 2400, 2400, 1080))
     }
 
-    @Test fun pancakeVisibleAtEdgeBothSides() {
-        for ((display, density, label) in displays) {
-            val pancake = dpPx(36f, density)
-            for (left in listOf(false, true)) {
-                val x = capsuleOverlayWindowXPx(
-                    display, pancake, left)
-                assertTrue("$label left=$left x=$x",
-                    x >= 0 && x + pancake <= display)
-                assertEquals(if (left) 0 else display,
-                    capsuleOverlayAnchorEdgePx(
-                        display, pancake, left))
-                // Root dock edge = physical edge.
-                val rootEdge = x +
-                    capsuleOverlayRootOffsetXPx(
-                        display, pancake, left) +
-                    if (left) 0 else display
-                assertEquals(if (left) 0 else display,
-                    rootEdge)
-            }
-        }
-    }
-
-    @Test fun expandedFullyOnScreenNoOffset() {
-        for ((display, _, _) in displays) {
-            for (left in listOf(false, true)) {
-                assertEquals(0, capsuleOverlayWindowXPx(
-                    display, display, left))
-                assertEquals(0,
-                    capsuleOverlayRootOffsetXPx(
-                        display, display, left))
-                assertEquals(0f, capsuleRootOffsetXDp(
-                    display.toFloat(), display.toFloat(),
-                    left), 0.001f)
-            }
-        }
-    }
-
-    @Test fun miniAnchoredDockEdgeRealWidths() {
-        for ((display, density, label) in displays) {
-            // Intent pill 176dp, mini rail 92dp,
-            // expanded container 359dp window hold.
-            for (windowDp in listOf(176f, 92f, 359f)) {
-                val window = dpPx(windowDp, density)
-                    .coerceAtMost(display)
-                for (left in listOf(false, true)) {
-                    val x = capsuleOverlayWindowXPx(
-                        display, window, left)
-                    assertTrue("$label $windowDp $left",
-                        x >= 0 && x + window <= display)
-                    assertEquals(
-                        if (left) 0 else display,
-                        capsuleOverlayAnchorEdgePx(
-                            display, window, left))
-                    val rootX = x +
-                        capsuleOverlayRootOffsetXPx(
-                            display, window, left)
-                    assertEquals(if (left) 0
-                        else display - display, rootX)
-                }
-            }
-        }
-    }
-
-    @Test fun coverRegressionMaxBoundsWouldVanish() {
-        // The v148 numbers: cover 1080, inner max
-        // 1768, pancake 36dp@2.625 = 94px.
-        val pancake = dpPx(36f, 2.625f)
-        val badX = capsuleOverlayWindowXPx(
-            1768, pancake, islandLeft = false)
-        assertTrue("v148 pancake off cover",
-            badX >= 1080)
-        val goodX = capsuleOverlayWindowXPx(
-            1080, pancake, islandLeft = false)
-        assertEquals(1080 - pancake, goodX)
-        // Expanded v148: window 1768, root 1080,
-        // offset +688px shifted card mid-screen.
-        assertEquals(688,
-            capsuleOverlayRootOffsetXPx(
-                1080, 1768, islandLeft = false))
-        assertEquals(0,
-            capsuleOverlayRootOffsetXPx(
-                1080, 1080, islandLeft = false))
-    }
-
+    
+    
+    
+    
     @Test fun versionAndChangelog() {
         assertTrue(CURRENT_VERSION_CODE >= 155)
         val top = changelogEntries.first {

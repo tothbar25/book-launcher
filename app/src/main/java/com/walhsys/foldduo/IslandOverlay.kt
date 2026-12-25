@@ -114,23 +114,10 @@ import kotlinx.coroutines.launch
  * pancake springs it back out; returning to Boo(k) brings the
  * in-launcher capsule out with the same edge animation.
  */
-/** v140 (Barney video over Amazon: capsule morph
- *  abrupt/jumpy): the overlay WINDOW must hold its
- *  larger geometry until the morph finishes.
- *  onExpandedChange already delayed its shrink
- *  340ms, but refresh()/setPhase() re-synced size
- *  and Y from the flipped state immediately, so
- *  the window shrank and jumped to the anchor Y
- *  on frame one, crushing the morph the v128
- *  container hold was protecting. Same for
- *  minimised -> pancake (window 36dp instantly).
- *  Hold = morph + a frame or two; growth
- *  (pancake -> minimised, minimised -> expanded)
- *  stays immediate so nothing clips. Pure. */
-const val CAPSULE_WINDOW_HOLD_MS = 340L
-fun capsuleWindowHoldActive(nowMs: Long,
-                            holdUntilMs: Long): Boolean =
-    nowMs < holdUntilMs
+// v205 Step 5: CAPSULE_WINDOW_HOLD_MS +
+// capsuleWindowHoldActive DELETED with the
+// geometry stack (see the Step 5 note at
+// the CapsuleWindowGeometry tombstone).
 /** v141 (Barney video 22 Dec: minimised->pancake
  *  compresses into a tiny grey blob, then vanishes
  *  — no visible handle remains): v140's squared
@@ -234,160 +221,32 @@ enum class CapsuleWindowKind(val rank: Int) {
     Hidden(0), Pancake(1), Mini(2), Expanded(3)
 }
 
-fun capsuleWindowKind(phase: Int,
-                      expanded: Boolean): CapsuleWindowKind =
-    when {
-        phase == 0 -> CapsuleWindowKind.Hidden
-        phase == 2 -> CapsuleWindowKind.Pancake
-        expanded -> CapsuleWindowKind.Expanded
-        else -> CapsuleWindowKind.Mini
-    }
+// v205 Step 5: capsuleWindowKind DELETED
+// (a duplicate of capsuleWindowKindForPhase,
+// Island.kt — the one derivation).
 
-data class CapsuleWindowGeometry(
-    val applied: CapsuleWindowKind,
-    val visual: CapsuleWindowKind,
-    val holdUntilMs: Long = 0L) {
-    val settled: Boolean get() = applied == visual
-    fun holdActive(nowMs: Long): Boolean =
-        !settled && nowMs < holdUntilMs
-}
+// v205 Step 5: THE GEOMETRY STACK IS BURIED
+// here. CapsuleWindowGeometry and its driver
+// functions (capsuleWindowGeometryInitial /
+// Step / RearmHold), capsuleCalibrationAllowed,
+// the window hold (above) and the duplicate
+// phase mapper (above) are DELETED: none had
+// a production caller — the v147-v151 window
+// driver they modelled was replaced in
+// stages (v163 exact-rect, v188 machine,
+// v199 sheet) and the last reader was the
+// test suite. Window geometry now has ONE
+// path: CapsuleWindowApplier (MotionEngine)
+// -> executeGeometry -> syncWindowParams.
+// Do not reintroduce a second geometry
+// driver beside it.
 
-/** Fresh window/service: applied = visual, no
- *  hold — frame one is already correct. */
-fun capsuleWindowGeometryInitial(
-        visual: CapsuleWindowKind): CapsuleWindowGeometry =
-    CapsuleWindowGeometry(visual, visual, 0L)
-
-/** One driver step. [visual] is what the capsule
- *  is morphing to now; the returned applied kind
- *  is the window geometry to have on screen. */
-fun capsuleWindowGeometryStep(
-        state: CapsuleWindowGeometry,
-        visual: CapsuleWindowKind,
-        nowMs: Long,
-        holdMs: Long = CAPSULE_WINDOW_HOLD_MS,
-        // v144: the single progress reported it
-        // completed — shrink in that same beat,
-        // exactly once, instead of a second settle
-        // step on a timer.
-        morphSettled: Boolean = false):
-        CapsuleWindowGeometry {
-    // Hidden: nothing visible to morph (last event
-    // gone / launcher foreground) — shrink at once
-    // so no invisible window eats touches, and
-    // never hold a full-screen window for it.
-    if (visual == CapsuleWindowKind.Hidden)
-        return CapsuleWindowGeometry(
-            CapsuleWindowKind.Hidden, visual, 0L)
-    // Growth / interrupt-reverse back to (or past)
-    // the held geometry: immediate, hold cancelled.
-    if (visual.rank >= state.applied.rank)
-        return CapsuleWindowGeometry(visual, visual, 0L)
-    // Shrink: hold the larger applied geometry
-    // until morph end. A further visual change
-    // while held (expanded->mini->pancake,
-    // expanded->pancake->summon-mini) restarts the
-    // hold from that change, so the shrink never
-    // lands mid-morph on any path.
-    if (morphSettled)
-        return CapsuleWindowGeometry(visual, visual, 0L)
-    val holdUntil = when {
-        visual != state.visual -> nowMs + holdMs
-        nowMs < state.holdUntilMs -> state.holdUntilMs
-        else -> 0L }
-    return if (nowMs < holdUntil)
-        CapsuleWindowGeometry(state.applied, visual,
-            holdUntil)
-    else CapsuleWindowGeometry(visual, visual, 0L)
-}
-
-/** Calibration may measure/move the window only
- *  when the morph has fully settled — never
- *  mid-morph (the v112-v141 40ms retries could
- *  updateViewLayout Y during the morph). Pure. */
-fun capsuleCalibrationAllowed(
-        state: CapsuleWindowGeometry,
-        nowMs: Long): Boolean =
-    state.settled && nowMs >= state.holdUntilMs
-
-/** v145: the home squash is about to start (it
- *  sequenced after the inner morph) — re-arm the
- *  window hold from the REAL squash start so the
- *  one shrink can never land mid-squash, however
- *  long the morph before it ran. Settled geometry
- *  is untouched. Pure. */
-fun capsuleWindowGeometryRearmHold(
-        state: CapsuleWindowGeometry,
-        nowMs: Long,
-        holdMs: Long = 400L): CapsuleWindowGeometry =
-    if (state.settled) state
-    else state.copy(holdUntilMs =
-        maxOf(state.holdUntilMs, nowMs + holdMs))
-
-/** v147 (Barney: animations not fixed, exactly
- *  as v146 — repeated failure, so geometry is
- *  proved, not tweaked). Frame-by-frame audit,
- *  home vs overlay:
- *  - Home: ONE persistent root Box, full width,
- *    contentAlignment TopEnd/TopStart. The
- *    transition container (380dp expanded,
- *    miniWidth minimised, 36dp pancake) is
- *    anchored to that root's edge, so the
- *    container's dock-side edge coordinate is
- *    the root edge in EVERY state and at every
- *    morph/squash progress. Nothing resizes
- *    under the animation.
- *  - Overlay (v146): the same stack, but hosted
- *    in a window whose WIDTH changes per state
- *    (full display expanded, miniWidth
- *    minimised, 36dp pancake) placed with
- *    gravity TOP|RIGHT, x=0. The content's
- *    right edge was therefore whatever the
- *    system computed for a right-gravity window
- *    of that width — and that placement is
- *    width-dependent on Samsung (full-width
- *    window flush to the physical edge, small
- *    window inset by the cutout/gesture safe
- *    area; Barney's frames: pill flush at morph
- *    landing, inset after the settled shrink,
- *    sliver shifting again after the pancake
- *    shrink). That is the left-to-right flight
- *    and the one bounce: not the morph, the
- *    window's right edge moving when its width
- *    changed. Settled calibration could also
- *    move Y after a morph, and blur-behind
- *    switched on only for the small window —
- *    two more post-settle visual steps home
- *    never has.
- *  Fix: the window is placed by explicit
- *  TOP|LEFT + x, never gravity RIGHT. x is
- *  chosen so the window's dock-side edge is
- *  the SAME display coordinate at every width
- *  (0 left dock, displayWidth right dock),
- *  during the morph/squash (window fixed:
- *  full display expanded, mini width squash)
- *  and after the one settled shrink, which
- *  removes only invisible area on the inward
- *  side. No calibration move, no blur step.
- *  Pure, unit-tested both dock sides. */
-fun capsuleOverlayWindowXPx(displayWidthPx: Int,
-                            windowWidthPx: Int,
-                            islandLeft: Boolean): Int =
-    if (islandLeft) 0
-    else (displayWidthPx - windowWidthPx)
-        .coerceAtLeast(0)
-
-/** Dock-side edge coordinate of the overlay
- *  window: invariant across expanded /
- *  minimised / pancake widths and every
- *  intermediate morph width. Pure. */
-fun capsuleOverlayAnchorEdgePx(displayWidthPx: Int,
-                               windowWidthPx: Int,
-                               islandLeft: Boolean): Int {
-    val x = capsuleOverlayWindowXPx(
-        displayWidthPx, windowWidthPx, islandLeft)
-    return if (islandLeft) x else x + windowWidthPx
-}
+// v205 Step 5: capsuleOverlayWindowXPx +
+// capsuleOverlayAnchorEdgePx DELETED (the
+// v147 explicit-X placement; production has
+// used gravity anchoring since v150 and the
+// latched-edge capsuleExplicitXPx since
+// v183 — these had no production caller).
 
 /** v149 (Barney video + verdict: no pancake
  *  over Amazon; a notification capsule appears
@@ -466,18 +325,9 @@ fun capsulePhysicalSurfaceDp(physicalWidthDp: Int,
  *  harmless, for a height cap it is the
  *  fault. */
 
-/** Root offset inside the window, px: window
- *  x + this + display width = display width
- *  (right dock), so the carbon-copy root's
- *  dock edge is the physical edge at every
- *  window width. Pure. Superseded in
- *  production by v150 gravity anchoring below;
- *  kept for the v147/v149 geometry tests. */
-fun capsuleOverlayRootOffsetXPx(displayWidthPx: Int,
-                                windowWidthPx: Int,
-                                islandLeft: Boolean): Int =
-    if (islandLeft) 0
-    else windowWidthPx - displayWidthPx
+// v205 Step 5: capsuleOverlayRootOffsetXPx
+// DELETED (v150 gravity anchoring superseded
+// it in production; no caller remained).
 
 /** v150 (Barney video 23 Dec 12:27: home
  *  capsule correct top-right; over Amazon only
@@ -595,140 +445,18 @@ fun capsuleFixedWindowSizePx(currentWidthPx: Int,
     else fullDisplayWindowSizePx(
         currentWidthPx, currentHeightPx)
 
-/** v151: touchable region of the fixed
- *  full-display capsule window, dp, window-
- *  local. Anchored to the dock edge, so under
- *  gravity placement it sits on the physical
- *  edge even if the latched window is wider
- *  than the display in use (stale inner size
- *  on cover: excess hangs off the inward
- *  side, region stays on the pill). Expanded
- *  is the whole window (tap-outside catcher,
- *  as before); hidden is empty. Undo pill
- *  widens/heightens the minimised/pancake
- *  rect from the same edge/anchor. Pure. */
-fun capsuleTouchableRectDp(phase: Int,
-                           expanded: Boolean,
-                           islandLeft: Boolean,
-                           windowWidthDp: Float,
-                           windowHeightDp: Float,
-                           anchorTopDp: Float,
-                           miniWidthDp: Float,
-                           undoWidthDp: Float = 0f,
-                           undoHeightDp: Float = 0f,
-                           expandedWidthDp: Float =
-                               CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
-                           expandedHeightDp: Float = 0f):
-        ExclusionRectDp {
-    if (phase == 0 || windowWidthDp <= 0f ||
-            windowHeightDp <= 0f)
-        return ExclusionRectDp(0f, 0f, 0f, 0f)
-    if (phase == 1 && expanded) {
-        // v156 (HQ video: overlay hogged the Muse
-        // app): expanded region is the visible card
-        // column only, never the whole window.
-        // v157: bounded to the card's real geometry
-        // too — width from capsuleExpandedGeometry
-        // for this surface (narrow cover screens get
-        // a narrower card, not the 359dp container),
-        // height anchor + expanded max height, not
-        // the full display height. Taps below/beside
-        // the card reach the app underneath AND
-        // retract via FLAG_WATCH_OUTSIDE_TOUCH /
-        // ACTION_OUTSIDE (v153).
-        val w = expandedWidthDp
-            .coerceIn(0f, windowWidthDp)
-        val top = anchorTopDp.coerceIn(0f,
-            windowHeightDp)
-        val bottom = if (expandedHeightDp > 0f)
-            (top + expandedHeightDp)
-                .coerceIn(top, windowHeightDp)
-        else windowHeightDp
-        return if (islandLeft)
-            ExclusionRectDp(0f, top, w, bottom)
-        else ExclusionRectDp(windowWidthDp - w,
-            top, windowWidthDp, bottom)
-    }
-    val baseW = if (phase == 2) 36f else miniWidthDp
-    val baseH = if (phase == 2) 72f else 60f
-    val w = maxOf(baseW, undoWidthDp)
-        .coerceIn(0f, windowWidthDp)
-    val top = anchorTopDp.coerceIn(0f,
-        windowHeightDp)
-    val bottom = (anchorTopDp +
-        maxOf(baseH, undoHeightDp))
-        .coerceIn(top, windowHeightDp)
-    return if (islandLeft)
-        ExclusionRectDp(0f, top, w, bottom)
-    else ExclusionRectDp(windowWidthDp - w,
-        top, windowWidthDp, bottom)
-}
+// v205 Step 5: capsuleTouchableRectDp
+// DELETED (the v151 reflective touchable-
+// region model; the window itself has been
+// the exact rect since v163 — no caller).
 
-/** v152: pick the touchable-region field from
- *  (name, typeName) candidates. Android 17
- *  renamed/removed the public `touchableRegion`
- *  field v151 read by exact name — the proxy
- *  threw NoSuchFieldException uncaught and
- *  crashed the launcher. Discovery order:
- *  exact known names, then a Region-typed
- *  field whose name mentions "region", then
- *  the sole Region-typed field. Ambiguous or
- *  absent returns null (caller falls back,
- *  never crashes). Pure. */
-fun capsuleRegionFieldName(
-        fields: List<Pair<String, String>>):
-        String? {
-    val regionTyped = fields.filter {
-        it.second == "android.graphics.Region" }
-    for (known in listOf("touchableRegion",
-            "mTouchableRegion"))
-        regionTyped.firstOrNull { it.first == known }
-            ?.let { return it.first }
-    regionTyped.firstOrNull {
-        it.first.contains("region",
-            ignoreCase = true) }
-        ?.let { return it.first }
-    return regionTyped.singleOrNull()?.first
-}
+// v205 Step 5: capsuleRegionFieldName
+// DELETED with the reflective-region model
+// it served (no production caller).
 
-/** v152 fallback window size (dp) when the
- *  touchable region is genuinely unavailable:
- *  WIDTH IS CONSTANT in every state (the
- *  expanded container width, widened only by
- *  a deterministic Undo width), so the
- *  gravity edge inset can never move and the
- *  v150 flight/bounce cannot return. Only
- *  height varies: full expanded, capsule
- *  strip minimised/pancaked, 1dp hidden
- *  (also FLAG_NOT_TOUCHABLE). Taps outside
- *  the strip pass to the app underneath.
- *  Pure. */
-fun capsuleFallbackWindowDimsDp(
-        kind: CapsuleWindowKind,
-        anchorTopDp: Float,
-        undoWidthDp: Float,
-        undoHeightDp: Float,
-        surfaceWidthDp: Float,
-        surfaceHeightDp: Float):
-        Pair<Float, Float> {
-    val width = maxOf(
-        CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
-        undoWidthDp)
-        .coerceAtMost(maxOf(surfaceWidthDp, 1f))
-    val height = when (kind) {
-        CapsuleWindowKind.Hidden -> 1f
-        CapsuleWindowKind.Pancake -> anchorTopDp +
-            maxOf(72f, undoHeightDp)
-        // Same strip height as pancake: mini <->
-        // pancake never resizes at all, and the
-        // squash sliver is never clipped.
-        CapsuleWindowKind.Mini -> anchorTopDp +
-            maxOf(72f, undoHeightDp)
-        CapsuleWindowKind.Expanded ->
-            surfaceHeightDp
-    }.coerceIn(1f, maxOf(surfaceHeightDp, 1f))
-    return width to height
-}
+// v205 Step 5: capsuleFallbackWindowDimsDp
+// DELETED (the v152 fallback sizing for the
+// reflective-region model — no caller).
 
 
 /** v158 (Barney 24 Dec 00:24, PRIORITY: overlay
@@ -878,54 +606,14 @@ fun capsuleWindowXPx(islandLeft: Boolean,
     if (islandLeft) 0
     else (displayWidthPx - widthPx).coerceAtLeast(0)
 
-/** v181 (Barney video: v180 solid, but open +
- *  both retract animations glitched again -
- *  absent in v179): v180 made the VISUAL window
- *  exact-rect touchable for solid alpha, but
- *  CapsuleRoot still filled that resizing
- *  window, so every resize changed its layout
- *  constraints around the morph/squash (the
- *  v158-v162 failure), and gravity placement
- *  insets exact widths differently per state
- *  (v150/v151 edge shift at settle shrink).
- *  Restore the v179 animation geometry inside
- *  the v180 solid window: CapsuleRoot always
- *  lays out at this fixed strip width (full
- *  surface height), dock-edge aligned in the
- *  exact window - resizes only change what is
- *  clipped, never composition constraints -
- *  (v181 also pinned explicit X from service
- *  metrics - that put the overlay off-screen
- *  on cover, v182 reverts to gravity dock-edge
- *  anchoring, x=0; fixed strip + growth gate
- *  kept.) Pure. */
-fun capsuleFixedRootWidthDp(surfaceWidthDp: Float): Float =
-    minOf(CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
-        surfaceWidthDp.coerceAtLeast(1f))
+// v205 Step 5: capsuleFixedRootWidthDp
+// DELETED (the v181 fixed-strip root width;
+// the root has filled the exact window since
+// v186 — no production caller).
 
-/** v185 (Barney: copy the exact home capsule
- *  animations): home CapsuleRoot always lays
- *  out at one fixed width (full surface, dock-
- *  edge aligned) in every state, so the shared
- *  morph/squash never see a constraint change.
- *  Overlay root now does the same at the fixed
- *  expanded-container width inside the exact
- *  solid window: a wrapper Box dock-edge aligns
- *  it, so in mini/pancake states its inward
- *  part is clipped by the window and only the
- *  dock-edge capsule shows - placement offset
- *  is windowWidth - rootWidth (negative inward
- *  for right dock, 0 for left). v181 applied
- *  requiredWidth WITHOUT this wrapper, so the
- *  root sat at the window top-left and the
- *  dock-edge capsule landed outside the exact
- *  window (overlay gone). Window resizes now
- *  only change clipping, never layout, exactly
- *  like home. Pure. */
-fun capsuleFixedRootOffsetDp(windowWidthDp: Float,
-                             rootWidthDp: Float,
-                             islandLeft: Boolean): Float =
-    if (islandLeft) 0f else windowWidthDp - rootWidthDp
+// v205 Step 5: capsuleFixedRootOffsetDp
+// DELETED with the fixed-strip root it
+// offset (no production caller).
 
 /** v183 (Barney: v182 overlay STILL missing):
  *  v181/v182 common delta vs visible+solid
@@ -982,28 +670,10 @@ const val CAPSULE_OVERLAY_TOP_PADDING_DP =
 const val CAPSULE_OVERLAY_WINDOW_ALPHA = 1f
 const val CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS = 0
 const val CAPSULE_OVERLAY_DIM_AMOUNT = 0f
-/** v174 (Barney: bleed STILL after shell rework;
- *  screenshot pixels measure card alpha ~0.88
- *  exactly, fill literal is FF and every layer
- *  alpha is 1): the remaining suspect is the
- *  WINDOW itself — a full-display NOT_TOUCHABLE
- *  overlay is alpha-capped by the platform/
- *  Samsung compositor. The visual window is
- *  therefore no longer full-display: it is a
- *  fixed capsule-container-width strip at the
- *  dock edge (359dp = expanded container, full
- *  height), never resized by capsule state, so
- *  the morph/squash still animate inside fixed
- *  geometry exactly like home. Format stays
- *  TRANSLUCENT (OPAQUE on a strip would paint
- *  the surround black); alpha stays 1. Pure. */
-const val CAPSULE_VISUAL_WINDOW_WIDTH_DP =
-    CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
-fun capsuleVisualWindowWidthPx(displayWidthPx: Int,
-                               density: Float): Int =
-    minOf(displayWidthPx,
-        (CAPSULE_VISUAL_WINDOW_WIDTH_DP * density)
-            .toInt()).coerceAtLeast(1)
+// v205 Step 5: CAPSULE_VISUAL_WINDOW_WIDTH_DP
+// + capsuleVisualWindowWidthPx DELETED (the
+// v174 fixed-strip window width; superseded
+// by the exact rect in v180 — no caller).
 
 /** v153: an ACTION_OUTSIDE retracts only a
  *  full-phase expanded capsule, never while

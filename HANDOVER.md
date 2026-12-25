@@ -1,3 +1,293 @@
+# Boo(k) Launcher handover - v199 (0.199.0 / 205)
+
+Overlay sheet re-architecture + smooth home
+retract + capped scrollable stack + WhatsApp
+filter + Vault-foreground capsule hide, from
+Barney's settled design (25 Dec 11:35-11:50 +
+the 11:57-12:02 security thread). All five
+items built. DEVICE-UNPROVEN. No Play push.
+Direct install-over v198 (signer
+b0421d87...25abc, identical).
+
+## Item A - overlay sheet (replaces the
+window dance)
+
+The expanded overlay now lives in ONE
+full-screen window; minimised/pancake keep
+the existing small exact-rect window
+(v180-proven path, byte-identical params).
+
+- Pure gate: capsuleWindowIsSheet(kind) =
+  (kind == Expanded), beside
+  capsuleOverlayTransformScale in
+  IslandOverlay.kt; capsuleProxyParked(kind)
+  is the same span. V199Test drives a real
+  CapsuleMotionMachine Minimised -> Expanded
+  -> retract-hold -> Morph settle and pins
+  the sheet span to the APPLIED Expanded
+  span exactly.
+- The service mirrors the applied span in a
+  sheetActive state: syncSheetActive() runs
+  in setPhase right after machine.goTo and
+  in onDriverSettled right after
+  machine.settle, so the composition flag
+  flips in the same beat as the window sync.
+  visualWindowParams: sheet branch first
+  (kind Expanded && !replyEditing) ->
+  sheetWindowParams (full-display latch dims,
+  gravity TOP|dock-side, x=0, y=0, same
+  capsuleVisualWindowFlags / alpha / blur /
+  dim constants); otherwise the exact
+  pre-v199 path. touchProxyParams: parked
+  branch first (same span) -> 1x1,
+  NOT_TOUCHABLE, x=0, y=0; otherwise the
+  exact v198 proxy.
+- Consequence by construction: during an
+  expanded episode the visual window is
+  never re-placed. The v198 Item-5 mechanism
+  (settle re-placing the window per sync +
+  latch re-capture + Samsung gravity inset =
+  shrink, flight, bounce) has no mechanism
+  left: growth happens once, in the beat the
+  phase flips to Expanded (the capsule still
+  reads as the pill); the single shrink back
+  happens at the accepted settle, after the
+  in-window retract has landed.
+- Expand/retract run as in-window layout:
+  the overlay composes the same CapsuleRoot
+  as home; with the sheet up, topPaddingDp
+  and the new stackTopDp both come from the
+  recorded anchor (capsuleAnchorPx), so the
+  stack's physical top is the anchor line in
+  both geometries, and the morph/pancake
+  drivers are the shared ones.
+- Tap-outside: CapsuleRoot's existing
+  expanded-state catcher (v165 true-tap
+  detector behind the stack) now covers the
+  whole screen because the window does;
+  taps are consumed as a collapse and never
+  reach the app beneath while expanded
+  (Barney, settled: a feature). Scroll
+  inside the stack still wins (the catcher
+  sits behind the stack; the v198
+  consumed-move abort is untouched).
+- Reply-typing exception (documented in
+  code + CHANGELOG): while IslandState.
+  replyEditing is true the visual window
+  keeps the pre-v199 exact rect - the IME
+  lives outside the card and the sheet
+  would cover it; the catcher is already
+  disabled while replying. A snapshotFlow
+  collector on replyEditing refreshes the
+  service so the sheet steps down/up on
+  reply flips. While the sheet is up, the
+  expanded edge-strip gesture exclusion is
+  applied to the VISUAL view at the real
+  anchor (applyCapsuleExclusion gained an
+  optional anchorTopDp; the proxy path is
+  unchanged).
+
+## Item B - smooth home retract
+
+Home expand is byte-identical. The retract
+now interpolates via the pancake transform:
+
+- SideIsland records both morph sizes
+  passively (homeMiniSize / homeExpSize via
+  onSizeChanged wrappers around the morph's
+  own content branches; read ONLY inside the
+  layer lambda - nothing sizes layout or
+  window from them, the v189 rule).
+- updateTransition now targets a
+  homeMorphTarget state on home (overlay
+  still targets `expanded` directly). A
+  LaunchedEffect(expanded) driver: expand /
+  reversal cancels any retract, snaps
+  homeRetractProgress to 1 and sets the
+  target true (the morph owns the expand
+  exactly as before). Collapse with
+  capsuleHomeRetractUsesTransform (target
+  still expanded, both sizes known) animates
+  the progress 1 -> 0 with the morph's own
+  driver values (tween
+  CAPSULE_MORPH_TWEEN_MS = 260ms,
+  FastOutSlowInEasing), then sets
+  homeRetractLanded and flips the target
+  false; the landing swap uses an instant
+  transitionSpec branch (swapDelay 0, size
+  tween 1ms) so the minimised content does
+  not double-animate. The transform layer is
+  a graphicsLayer gated on homeRetractActive
+  && homeMorphTarget applying
+  capsuleOverlayTransformScale(mini, exp,
+  progress) with the dock-edge top
+  TransformOrigin - the same arithmetic as
+  the overlay pancake. A cleanup effect
+  clears landed/active once the landing swap
+  settles; the running report now includes
+  homeRetractProgress.isRunning so pancake
+  sequencing waits out the retract too.
+- Fallback: a composition born expanded
+  (sizes unknown) flips the target directly
+  - the legacy morph cut for that one
+  retract. Honest limit, recorded here.
+
+## Item C - capped stack from the real
+anchor
+
+CapsuleExpandedBubbles already capped at
+capsuleExpandedMaxHeightDp(dock, screenH,
+topDp) with overflow-only internal scroll
+since M15 - the defect was every host
+passing the fixed 72dp default while the
+recorded anchor runs 16-140dp, overshooting
+the screen bottom by up to ~68dp.
+CapsuleRoot gained stackTopDp; Launcher
+Capsule passes statusBars inset +
+capsuleTopDp; the overlay passes the
+recorded anchor (sheet and non-sheet
+alike). V199Test pins the arithmetic,
+including cap(72) - cap(140) = 68dp at
+1000dp height, side dock, 160dp floor.
+The ~60px whole-stack jump: with the sheet,
+the window never resizes during an episode
+and the cap no longer comes from a guessed
+top. Honest limit: a card growing still
+reflows cards BELOW it inside the fixed
+frame (what a shade does); the stack's top
+and frame cannot move. No speculative
+in-composition pin was shipped.
+
+## Item D - WhatsApp filter + min-dwell
+
+Island.kt, at the IslandState.post /
+postSeeded gates (before any surface can
+see an event):
+
+- capsuleIsTransientCheckNotification(pkg,
+  title, text, isMedia, isCall): packages
+  com.whatsapp / com.whatsapp.w4b + the
+  exact phrase "checking for new messages"
+  (case-insensitive, title or text). Media
+  and call events can never match. Real
+  WhatsApp messages never match (V199Test
+  pins both directions). A match also drops
+  any dwell-pending copy of the key.
+- General dwell: CAPSULE_NOTIFICATION_
+  DWELL_MS = 1000. capsuleDwellApplies =
+  NOT isLiveActivity (calls / media / live
+  exempt - a ringing phone never waits);
+  capsuleDwellPending anchors to the
+  event's own postTime (postTime <= 0 never
+  pends - synthetic/test events unaffected).
+  A genuinely new event is held in
+  pendingDwell (never in events, so no
+  surface sees it); reposts refresh the
+  held copy without restarting the clock.
+  scheduleDwellPromotion arms one runnable
+  at the earliest deadline; promotion
+  re-enters post(), whose gate passes by
+  then, so a survivor gets the full
+  new-arrival treatment exactly once.
+  removeByKey and reconcileWithShade drop
+  pending copies - a notification gone
+  inside the dwell never surfaces.
+- Harness note: the dwell Handler is LAZY.
+  The first compile initialised it at
+  IslandState class-init, which broke every
+  IslandState-touching JVM test (Stub!
+  Looper) - 69 failures; lazy init restored
+  the baseline exactly. On device the
+  handler binds the main looper on first
+  use, from listener/main-thread paths.
+
+## Item E - Vault foreground
+
+- IslandState.vaultForeground (visibility
+  only - none of the launcher-foreground
+  bookkeeping keys off it);
+  capsuleOverlayVisible gained a 4th input
+  defaulting false, so every pre-v199 call
+  site and test reads as before;
+  capsuleForegroundSuppresses(pkg) pins
+  com.walhsys.intentlocker.
+- The overlay service polls only while it
+  could matter (overlayPhase != 0 ||
+  vaultForeground): vaultWatchLoop every
+  700ms reads latestForegroundPackage() =
+  the last MOVE_TO_FOREGROUND package in
+  UsageStatsManager.queryEvents(now-15s,
+  now), try/caught. On a suppression change
+  it flips the state and refreshes; the
+  composition gate (!vaultForeground) and
+  both setPhase visibility calls honour it,
+  so the capsule steps aside over Vault and
+  returns on leaving.
+- Degradation, honest: without the
+  usage-access grant queryEvents returns
+  nothing and the feature is a silent no-op
+  (same posture as the service's other
+  usage-stats reads). No new permission is
+  requested.
+
+## Preserves (gate)
+
+v198 swipe work (capsuleSwipeDecision,
+homeSwipePancaked) untouched; v197 Column
+stack + SettingSwitch padding untouched;
+v193 registry/gating untouched; v187
+categories untouched; v196 shared core
+untouched; capsule solid black; taskbar
+window untouched (no Taskbar.kt changes);
+no version labels; home expand unchanged.
+
+## Tests
+
+Full suite (manual JUnitCore, clean stdlib
+first, local-maven classpath): 668 run /
+12 failures - every one inside v198's
+documented 16-baseline (LogicTest M22;
+V136Export; V160; V163 / V164 x2 / V166 /
+V168 / V170 superseded-design pins;
+versionIs183 / 184 / 185 stale pins). Zero
+new failures. (V129 and V137Safety pass on
+this classpath - they were harness
+artefacts at v198.) Gate suites (V187,
+V188-V196, V198, V199, IntentEngine,
+V146/V147, V153Sync): 139 tests OK.
+V199Test: 13/13 (sheet span incl. a real
+machine drive; home-retract transform gate
++ scale arithmetic; stack-cap arithmetic
+incl. the 68dp overshoot pin; WhatsApp
+match / real-message non-match; dwell
+applicability + postTime anchoring; Vault
+package + visibility gate).
+
+## Artifacts
+
+- out/book-launcher-v199.apk - 6,750,809 B
+  SHA-256 9298b781ef97f9ca5e5b00def26c0ee67
+  fa602bbfa366cfd0b2a2c3e77330aab
+- out/book-launcher-v199.aab - 6,948,530 B
+  SHA-256 09160a3e7e48821946d6ab0562eab9eb
+  7a94861b5cca8270f07bff7d0db07030
+- aapt: com.walhsys.foldduo, vc 205,
+  0.199.0; signer b0421d87...25abc identical
+  to v196-v198 - direct install-over.
+- Lint excluded (not in the offline cache -
+  pre-existing).
+
+DEVICE-UNPROVEN: the sheet's real behaviour
+(full-screen touchable window over other
+apps, tap consumption, Samsung gravity),
+the home retract's feel, the dwell timing
+against real WhatsApp behaviour, and the
+Vault watch loop's usage-stats latency all
+need Barney's device. Morning test plan
+section 39 (section 38 was taken by the
+Browser v0.9.28 entry).
+
+---
 # Boo(k) Launcher handover - v198 (0.198.0 / 204)
 
 Swipe-out repair on both surfaces + the

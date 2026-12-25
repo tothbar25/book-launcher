@@ -136,6 +136,9 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInRoot
@@ -4058,6 +4061,14 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             overlayAppear = false,
             suppressAppear = false),
         homeSurface = true,
+        // v199 C: the stack's screen top = the
+        // status-bar inset the root modifier adds
+        // + capsuleTopDp (which is measured below
+        // the status bar — see its computation in
+        // HomeScreen).
+        stackTopDp = with(LocalDensity.current) {
+            WindowInsets.statusBars.getTop(this)
+                .toDp().value } + capsuleTopDp,
         onSummon = {
             IslandState.userPancaked.value = false
             IslandState.homeSwipePancaked.value =
@@ -4121,6 +4132,15 @@ fun CapsuleRoot(prefs: Prefs,
                 onMorphRunningChange: (Boolean) -> Unit = {},
                 surfaceWidthDp: Int? = null,
                 surfaceHeightDp: Int? = null,
+                // v199 C: the stack's real top on the
+                // physical screen (dp). The expanded
+                // column's height cap is computed
+                // from THIS, not the old fixed 72dp
+                // guess: with a recorded anchor above
+                // 72dp the guess let the stack's
+                // bottom run past the screen edge by
+                // the difference. Null = legacy guess.
+                stackTopDp: Float? = null,
                 rootModifier: Modifier = Modifier,
                 capsuleWrapperModifier: Modifier = Modifier) {
     Box(rootModifier.then(
@@ -4171,7 +4191,8 @@ fun CapsuleRoot(prefs: Prefs,
                         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
                     animateAppear = animateAppear,
                     surfaceWidthDp = surfaceWidthDp,
-                    surfaceHeightDp = surfaceHeightDp)
+                    surfaceHeightDp = surfaceHeightDp,
+                    stackTopDp = stackTopDp)
             }
         }
         // v135 undo pill below the bubble.
@@ -4202,7 +4223,12 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // the activity's and sized the expanded
     // card / mini cap differently from home.
     surfaceWidthDp: Int? = null,
-    surfaceHeightDp: Int? = null) {
+    surfaceHeightDp: Int? = null,
+    // v199 C: the expanded stack's real screen
+    // top (dp) from the host root — the height
+    // cap's input (see CapsuleRoot). Null keeps
+    // the legacy 72dp guess for any other host.
+    stackTopDp: Float? = null) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
     // pure rendering of it. Composing/disposing — app switch,
@@ -4254,16 +4280,111 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // v145: same transition object on home and
     // overlay; its isRunning edges sequence the
     // pancake squash and the overlay window shrink.
+    // v199 B (Barney 25 Dec 11:43, home video:
+    // the expanded cards retract by VANISHING in
+    // one frame — "Cards retracts will need a
+    // smooth animation pretty please not just
+    // disappear"): HOME retract gets the pancake
+    // technique, the same one v190 rebuilt the
+    // overlay on. EXPAND IS UNTOUCHED: the morph
+    // below still runs it byte-for-byte. Only the
+    // expanded -> minimised direction is
+    // intercepted: the morph target is HELD at
+    // expanded while one Animatable scales the
+    // natural-size expanded content down into
+    // the pill's measured bounds
+    // (capsuleOverlayTransformScale — the v190
+    // arithmetic verbatim; origin on the
+    // dock-edge top corner, so the anchor corner
+    // never moves and no translation exists). At
+    // landing the target flips with an instant
+    // spec and the layer snaps to identity in
+    // the same frame: the pill is composed once,
+    // at exactly the bounds the scaled stack
+    // ended in — no cut, no gap, no slide, by
+    // the same construction as the overlay.
+    // Sizes are recorded passively from the
+    // morph's own content branches and read
+    // ONLY inside the layer lambda — nothing
+    // sizes a layout or window from them (the
+    // v189 loop cannot recur). A composition
+    // born expanded (sizes unknown) falls back
+    // to the legacy morph for that one retract.
+    var homeMiniSize by remember {
+        mutableStateOf(IntSize.Zero) }
+    var homeExpSize by remember {
+        mutableStateOf(IntSize.Zero) }
+    val homeRetractProgress = remember {
+        Animatable(1f) }
+    var homeRetractActive by remember {
+        mutableStateOf(false) }
+    var homeRetractLanded by remember {
+        mutableStateOf(false) }
+    var homeMorphTarget by remember {
+        mutableStateOf(expanded) }
+    LaunchedEffect(expanded) {
+        if (!homeSurface) {
+            homeMorphTarget = expanded
+            return@LaunchedEffect }
+        if (expanded) {
+            // Expand — or a mid-retract reversal:
+            // the morph owns it exactly as before;
+            // a live retract is cancelled and the
+            // layer returns to identity.
+            homeRetractActive = false
+            homeRetractLanded = false
+            homeRetractProgress.snapTo(1f)
+            homeMorphTarget = true
+        } else if (capsuleHomeRetractUsesTransform(
+            homeMorphTarget,
+            homeMiniSize != IntSize.Zero,
+            homeExpSize != IntSize.Zero)) {
+            homeRetractActive = true
+            homeRetractProgress.snapTo(1f)
+            homeRetractProgress.animateTo(0f,
+                tween(a11yAnimationDurationMs(
+                    CAPSULE_MORPH_TWEEN_MS,
+                    animatorScale),
+                    easing = FastOutSlowInEasing))
+            // Reached only when the retract ran
+            // to completion — a reversal cancels
+            // inside animateTo, so the target can
+            // never flip early.
+            homeRetractLanded = true
+            homeMorphTarget = false
+        } else homeMorphTarget = false
+    }
     val morphTransition = androidx.compose.animation.core
-        .updateTransition(expanded,
+        .updateTransition(
+            if (homeSurface) homeMorphTarget
+            else expanded,
             label = "capsuleMorph")
+    LaunchedEffect(Unit) {
+        // v199: the running report is the morph
+        // OR the home retract transform — the
+        // pancake sequencing must wait out both.
+        // (v190: the overlay reports from its own
+        // transform driver instead; home's report
+        // is this flow.)
+        snapshotFlow { morphTransition.isRunning ||
+                homeRetractProgress.isRunning }
+            .distinctUntilChanged()
+            .collect { running ->
+                if (homeSurface)
+                    onMorphRunningChange(running) }
+    }
+    // v199: retract cleanup keys off the morph
+    // transition's settle AFTER a landing: the
+    // instant swap has run, so the landed/active
+    // flags can clear (the layer already reads
+    // identity from homeMorphTarget == false —
+    // no progress snap is needed here, and the
+    // next retract snaps to 1 at its own start).
     LaunchedEffect(morphTransition.isRunning) {
-        // v190: overlay reports running from its
-        // own transform driver instead (see
-        // CapsuleOverlayTransformContent); home's
-        // report is unchanged.
-        if (homeSurface)
-            onMorphRunningChange(morphTransition.isRunning) }
+        if (!morphTransition.isRunning &&
+            homeRetractLanded) {
+            homeRetractLanded = false
+            homeRetractActive = false } }
     // v38 (Barney): returning to the launcher brings the
     // capsule OUT with an animation (it was squashed to its
     // edge pancake over the other app) — spring from the
@@ -4504,6 +4625,13 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             ?: capsuleConfig.screenWidthDp,
                         screenHeightDp = surfaceHeightDp
                             ?: capsuleConfig.screenHeightDp,
+                        // v199 C: cap from the real
+                        // stack top (host-supplied),
+                        // never the 72dp guess, so a
+                        // tall stack caps + scrolls
+                        // inside the screen on both
+                        // surfaces identically.
+                        topDp = stackTopDp ?: 72f,
                         liveModifier = Modifier.capsuleSwipe(
                             islandLeft,
                             onEdge = {
@@ -4641,14 +4769,44 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         else Alignment.TopEnd),
                     content = capsuleContent)
             } else
+            // v199 B: the home morph, wrapped in
+            // the retract transform layer. The
+            // layer is identity unless a home
+            // retract is live (active + target
+            // still expanded), so the expand path
+            // renders exactly as before; during a
+            // retract it scales the natural-size
+            // expanded content into the pill's
+            // bounds, anchored at the dock-edge
+            // top corner.
+            Box(Modifier.align(
+                    if (islandLeft) Alignment.TopStart
+                    else Alignment.TopEnd)
+                .graphicsLayer {
+                    if (homeRetractActive &&
+                        homeMorphTarget) {
+                        scaleX =
+                            capsuleOverlayTransformScale(
+                                homeMiniSize.width,
+                                homeExpSize.width,
+                                homeRetractProgress.value)
+                        scaleY =
+                            capsuleOverlayTransformScale(
+                                homeMiniSize.height,
+                                homeExpSize.height,
+                                homeRetractProgress.value)
+                        transformOrigin =
+                            TransformOrigin(
+                                if (islandLeft) 0f
+                                else 1f, 0f)
+                    }
+                }) {
             morphTransition.AnimatedContent(
                 // v148: explicit dock-edge placement
                 // in the outer box too — no alignment
                 // in the morph path is left to a
                 // default (centre) anywhere.
-                modifier = Modifier.align(
-                    if (islandLeft) Alignment.TopStart
-                    else Alignment.TopEnd),
+                modifier = Modifier,
                 // v101 (Barney video): closing flew in a
                 // top curve. AnimatedContent defaults to
                 // centre alignment, so the shrinking card
@@ -4674,7 +4832,20 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // inside shrinking clipped bounds,
                 // pill appears only at final bounds).
                 transitionSpec = {
-                    val swapDelayMs =
+                    // v199 B: the landing swap after
+                    // a home retract transform is
+                    // INSTANT (1ms, no delay) — the
+                    // transform already carried the
+                    // stack to the pill's bounds, so
+                    // the morph must not run a
+                    // second motion underneath it.
+                    // Every other transition (expand
+                    // above all) uses the spec
+                    // exactly as before.
+                    val landingSwap = homeRetractLanded &&
+                        initialState && !targetState
+                    val swapDelayMs = if (landingSwap)
+                        0 else
                         a11yAnimationDurationMs(
                             capsuleMorphContentSwapDelayMs(
                                 initialState, targetState),
@@ -4685,6 +4856,8 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                 clip = CAPSULE_MORPH_CLIP)
                             { _, _ ->
                                 tween(
+                                    if (landingSwap) 1
+                                    else
                                     a11yAnimationDurationMs(
                                         CAPSULE_MORPH_TWEEN_MS,
                                         animatorScale),
@@ -4723,8 +4896,17 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                 0f)),
                         sizeTransform = sizeTransform)
                 }) { isExpanded ->
-                    capsuleContent(isExpanded)
+                    // v199 B: passive size recorders
+                    // for the home retract transform
+                    // (read only inside its layer
+                    // lambda; they size nothing).
+                    Box(Modifier.onSizeChanged {
+                        if (isExpanded)
+                            homeExpSize = it
+                        else homeMiniSize = it }) {
+                        capsuleContent(isExpanded) }
                 }
+            }
             }
         }
 }

@@ -1368,6 +1368,66 @@ fun capsuleIncludesNotification(
     return true
 }
 
+/** v199 (Barney 25 Dec 11:50): WhatsApp's random
+ *  "checking for new messages" pop-ups flash in
+ *  the capsule for a second, then go. Two layers:
+ *  (1) this signature filter — WhatsApp's
+ *  transient check notification NEVER earns a
+ *  capsule presence, however long it lingers;
+ *  (2) the general min-dwell below, so no app
+ *  can flicker the capsule with a notification
+ *  that vanishes inside the dwell. Real WhatsApp
+ *  messages are untouched: they carry a sender
+ *  title and message text, never this text. The
+ *  match is the exact check phrase in the title
+ *  or text, case-insensitive, WhatsApp packages
+ *  only — no other app's wording can trip it.
+ *  Media/call events are never this notification
+ *  (guarded by the caller-visible flags). Pure. */
+val CAPSULE_WHATSAPP_PACKAGES =
+    setOf("com.whatsapp", "com.whatsapp.w4b")
+const val CAPSULE_CHECK_PHRASE =
+    "checking for new messages"
+fun capsuleIsTransientCheckNotification(
+        pkg: String, title: String, text: String,
+        isMedia: Boolean, isCall: Boolean): Boolean {
+    if (isMedia || isCall) return false
+    if (pkg !in CAPSULE_WHATSAPP_PACKAGES)
+        return false
+    return title.lowercase()
+        .contains(CAPSULE_CHECK_PHRASE) ||
+        text.lowercase()
+            .contains(CAPSULE_CHECK_PHRASE)
+}
+
+/** v199: the min-dwell (ms) a plain notification
+ *  must survive before it earns a capsule
+ *  presence — Barney's "~a second". Live
+ *  activities (calls, media, ongoing live
+ *  categories) are exempt: a ringing phone must
+ *  not wait out a debounce. Pure decisions
+ *  below; IslandState owns the pending map and
+ *  the promotion beat. */
+const val CAPSULE_NOTIFICATION_DWELL_MS = 1000L
+fun capsuleDwellApplies(ongoing: Boolean,
+                        isCall: Boolean,
+                        isMedia: Boolean): Boolean =
+    !isLiveActivity(ongoing, isCall, isMedia)
+/** Still inside the dwell at [nowMs]. A missing
+ *  post time (synthetic events) is never pending
+ *  — it has no shade life to prove. Pure. */
+fun capsuleDwellPending(postTimeMs: Long,
+                        nowMs: Long,
+                        dwellMs: Long =
+                            CAPSULE_NOTIFICATION_DWELL_MS):
+        Boolean =
+    postTimeMs > 0L &&
+        nowMs - postTimeMs in 0L until dwellMs
+fun capsuleDwellDeadlineMs(postTimeMs: Long,
+        dwellMs: Long =
+            CAPSULE_NOTIFICATION_DWELL_MS): Long =
+    postTimeMs + dwellMs
+
 /** v99 softened this to .16 thinking the divider
  *  was Barney's light line; v100 (Barney): that
  *  line is vertical, not the divider — set the
@@ -1855,12 +1915,27 @@ fun capsuleHomePancakedAll(homeProper: Boolean,
 /** v169 ROOT: overlay windows exist only over
  *  other apps. Phase 0, launcher foreground or
  *  Settings foreground => windows GONE, never
- *  merely empty-composed. Pure. */
+ *  merely empty-composed. Pure.
+ *  v199: Intent Vault foreground hides them too
+ *  (Barney's security thread: our capsule steps
+ *  aside while the Vault is in front, Vault's
+ *  own hideOverlayWindows is its half). Default
+ *  false keeps every pre-v199 call site/test
+ *  reading exactly as before. */
 fun capsuleOverlayVisible(phase: Int,
         launcherForeground: Boolean,
-        settingsForeground: Boolean): Boolean =
+        settingsForeground: Boolean,
+        vaultForeground: Boolean = false): Boolean =
     phase != 0 && !launcherForeground &&
-        !settingsForeground
+        !settingsForeground && !vaultForeground
+
+/** v199: the one package the capsule overlay
+ *  steps aside for — Intent Vault. Pure. */
+const val CAPSULE_VAULT_PACKAGE =
+    "com.walhsys.intentlocker"
+fun capsuleForegroundSuppresses(
+        foregroundPkg: String?): Boolean =
+    foregroundPkg == CAPSULE_VAULT_PACKAGE
 
 /** v165: touch proxy covers the WHOLE visual
  *  expanded card: grows to measured visual
@@ -2708,6 +2783,11 @@ object IslandState {
      *  keys are authoritative; the synthetic test event
      *  (no shade entry) is exempt and expires itself. */
     fun reconcileWithShade(activeKeys: Set<String>) {
+        // v199 D2: held (dwelling) events whose
+        // notification already left the shade are
+        // dropped before they can promote.
+        pendingDwell.entries.removeAll {
+            it.key != "test" && it.key !in activeKeys }
         val orphans = orphanCapsuleKeys(
             events.value.map { it.key }, activeKeys)
         // v102: a media event the user X-closed must
@@ -2728,12 +2808,74 @@ object IslandState {
         notifyChanged()
     }
 
+    /** v199 D2: plain notifications held by the
+     *  min-dwell (see capsuleDwellApplies). Keyed
+     *  by notification key; the dwell deadline is
+     *  the event's own postTime + dwell, so
+     *  reposts/seeds refresh the held copy without
+     *  ever restarting the clock. A removal
+     *  (removeByKey / reconcile) drops the held
+     *  copy silently — it never had a presence.
+     *  Promotion re-enters through post(), whose
+     *  dwell gate passes by then, so a promoted
+     *  event gets the full new-arrival treatment
+     *  (selection, show window, appear) exactly
+     *  once, at promotion time. */
+    private val pendingDwell =
+        mutableMapOf<String, IslandEvent>()
+    // Lazy: IslandState must stay initialisable
+    // without a Looper (unit harness, listener
+    // rebind paths); the handler binds the main
+    // looper explicitly whenever first used.
+    private val dwellHandler by lazy {
+        Handler(Looper.getMainLooper()) }
+    private val dwellRunnable =
+        Runnable { promoteDueDwell() }
+    private fun pendForDwell(event: IslandEvent) {
+        pendingDwell[event.key] = event
+        scheduleDwellPromotion()
+    }
+    private fun scheduleDwellPromotion() {
+        dwellHandler.removeCallbacks(dwellRunnable)
+        val next = pendingDwell.values.minOfOrNull {
+            capsuleDwellDeadlineMs(it.postTimeMs) }
+            ?: return
+        dwellHandler.postDelayed(dwellRunnable,
+            (next - System.currentTimeMillis())
+                .coerceIn(0L,
+                    CAPSULE_NOTIFICATION_DWELL_MS))
+    }
+    private fun promoteDueDwell() {
+        val now = System.currentTimeMillis()
+        val due = pendingDwell.values.filter {
+            !capsuleDwellPending(it.postTimeMs, now) }
+        if (due.isEmpty()) {
+            if (pendingDwell.isNotEmpty())
+                scheduleDwellPromotion()
+            return }
+        due.forEach { pendingDwell.remove(it.key) }
+        due.forEach { ev ->
+            // Re-checked at the gate: dismissed or
+            // media-suppressed while held stays out.
+            if (ev.key !in dismissedKeys &&
+                !mediaSuppressed(ev))
+                post(ev) }
+        if (pendingDwell.isNotEmpty())
+            scheduleDwellPromotion()
+    }
+
     /** v76 (Barney): seed from the shade — capsule
      *  contains ALL current shade notifications except
      *  silent ones. Insert/update without stealing
      *  selection or changing mode. */
     fun postSeeded(event: IslandEvent) {
         if (capsuleExcludedPackage(event.pkg)) return
+        // v199 D1: the shade seed must not smuggle
+        // WhatsApp's transient check in either.
+        if (capsuleIsTransientCheckNotification(
+                event.pkg, event.title, event.text,
+                event.isMedia, event.isCall)) {
+            pendingDwell.remove(event.key); return }
         // v102: X-closed player stays out of seeds
         // until genuinely new playback/post (see
         // mediaReseedSuppressed); checked before
@@ -2741,6 +2883,12 @@ object IslandState {
         // clear both records.
         if (mediaSuppressed(event)) return
         if (event.key in dismissedKeys) return
+        // v199 D2: a seed of a still-dwelling event
+        // refreshes the held copy only.
+        if (pendingDwell.containsKey(event.key) &&
+                events.value.none {
+                    it.key == event.key }) {
+            pendingDwell[event.key] = event; return }
         val existing = events.value.indexOfFirst {
             it.key == event.key }
         // v124 battery: shade re-seeds replace + notify
@@ -2766,6 +2914,16 @@ object IslandState {
                 return
             }
         }
+        // v199 D2: a fresh seed inside its dwell
+        // is held, exactly like a fresh post — the
+        // seed cadence (250ms) would otherwise
+        // defeat the dwell every time.
+        if (existing < 0 && capsuleDwellApplies(
+                event.ongoing, event.isCall,
+                event.isMedia) &&
+            capsuleDwellPending(event.postTimeMs,
+                System.currentTimeMillis())) {
+            pendForDwell(event); return }
         events.value = if (existing >= 0)
             events.value.toMutableList()
                 .also { it[existing] = event }
@@ -2804,6 +2962,20 @@ object IslandState {
 
     fun post(event: IslandEvent) {
         if (capsuleExcludedPackage(event.pkg)) return
+        // v199 D1: WhatsApp's transient check
+        // notification never surfaces (Barney).
+        if (capsuleIsTransientCheckNotification(
+                event.pkg, event.title, event.text,
+                event.isMedia, event.isCall)) {
+            pendingDwell.remove(event.key); return }
+        // v199 D2: a repost of a still-dwelling
+        // event refreshes the held copy only —
+        // the dwell clock stays anchored to the
+        // original postTime.
+        if (pendingDwell.containsKey(event.key) &&
+                events.value.none {
+                    it.key == event.key }) {
+            pendingDwell[event.key] = event; return }
         if (mediaSuppressed(event)) return
         if (event.key in dismissedKeys) return
         val existing = events.value.indexOfFirst { it.key == event.key }
@@ -2887,6 +3059,17 @@ object IslandState {
             notifyChanged()
             return
         }
+        // v199 D2: a plain notification must
+        // survive the min-dwell before it earns a
+        // capsule presence (Barney: pop-ups that
+        // vanish in ~a second must never show).
+        // Held here; promotion re-enters post()
+        // once the dwell has passed.
+        if (capsuleDwellApplies(event.ongoing,
+                event.isCall, event.isMedia) &&
+            capsuleDwellPending(event.postTimeMs,
+                System.currentTimeMillis())) {
+            pendForDwell(event); return }
         // Genuinely new: media/live first, newest first within group.
         val rest = events.value.filter {
             !(it.pkg == event.pkg && it.id == event.id) }
@@ -3044,6 +3227,13 @@ object IslandState {
     }
 
     fun removeByKey(key: String?, id: Int, pkg: String? = null) {
+        // v199 D2: a still-dwelling event removed
+        // inside its dwell is dropped silently —
+        // it never had a capsule presence.
+        if (key != null) pendingDwell.remove(key)
+        else pendingDwell.entries.removeAll {
+            it.value.id == id &&
+                (pkg == null || it.value.pkg == pkg) }
         // v59: remember live removals for the repost guard.
         events.value.filter {
             if (key != null) it.key == key
@@ -3381,6 +3571,16 @@ object IslandState {
      *  dead; lower rows worked). Overlay surfaces
      *  hide while Settings is up, exactly like home. */
     val settingsForeground = mutableStateOf(false)
+    /** v199 (Barney's security thread): true while
+     *  Intent Vault is the foreground app. The
+     *  overlay service's usage-stats watch sets
+     *  it; the overlay windows hide for exactly
+     *  that span (capsuleOverlayVisible) and the
+     *  capsule returns when the user leaves the
+     *  Vault. Visibility only — none of the
+     *  launcher-foreground bookkeeping (pancake
+     *  returns, show windows) keys off it. */
+    val vaultForeground = mutableStateOf(false)
     /** v41 (Barney): true while the App Library is the
      *  current/targeted page — the minimised capsule
      *  pancakes to the screen edge there so it does not

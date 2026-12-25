@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -1141,17 +1142,34 @@ fun CapsuleIntentCard(prefs: Prefs,
         candidates += CapsuleCardCandidate(
             CapsuleCardType.MORNING_BRIEFING,
             BRIEFING_RELEVANCE)
-    for (type in capsuleCardPlan(candidates)) {
-        when (type) {
-            CapsuleCardType.FOR_NOW ->
-                CapsuleForNowAppCard(prefs)
-            CapsuleCardType.CONTINUE_BROWSING ->
-                BrowsingForNowCard(prefs)
-            CapsuleCardType.MORNING_BRIEFING ->
-                MorningBriefingCard(prefs)
-            // Registered types without a producer
-            // never reach the plan; no fake card.
-            else -> Unit
+    // v197: the plan cards stack in a real Column.
+    // Pre-v197 they were emitted as bare siblings
+    // into the footer's Box in
+    // CapsuleExpandedBubbles, where siblings share
+    // one TopStart origin — with two live types
+    // (For now + Continue browsing) the cards
+    // OVERLAPPED: the taller card's border peeked
+    // below the front card as a doubled outline
+    // that travelled with the overlay transform
+    // (Barney's device video on v196: "double
+    // animation" + overlapped For now cards).
+    // Same 10dp rhythm as the bubble stack.
+    Column(Modifier.fillMaxWidth(),
+            verticalArrangement =
+                Arrangement.spacedBy(
+                    CAPSULE_BUBBLE_GAP_DP.dp)) {
+        for (type in capsuleCardPlan(candidates)) {
+            when (type) {
+                CapsuleCardType.FOR_NOW ->
+                    CapsuleForNowAppCard(prefs)
+                CapsuleCardType.CONTINUE_BROWSING ->
+                    BrowsingForNowCard(prefs)
+                CapsuleCardType.MORNING_BRIEFING ->
+                    MorningBriefingCard(prefs)
+                // Registered types without a producer
+                // never reach the plan; no fake card.
+                else -> Unit
+            }
         }
     }
 }

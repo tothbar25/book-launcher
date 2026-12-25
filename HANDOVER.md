@@ -1,3 +1,340 @@
+# Boo(k) Launcher handover - v203 (0.203.0 / 209)
+
+Three separately-reported sections — the
+three diagnosed capsule divergences from
+the capsule-overlay-divergence audit
+(25 Dec), one per audit question, each with
+its own executing tests so verdicts stay
+attributable: RETRACT (Q1, the landing),
+SWIPE (Q2, the proxy), STACK (Q3, the cap
+inputs). Nothing else is in this build:
+no icon edge-turn (the v202 named
+deferral stays deferred), nothing
+undiagnosed, nothing outside the capsule.
+Base: the v202 branch tip (b2339ab).
+DEVICE-UNPROVEN. Barney's device checks
+(morning test plan §48) are the acceptance
+tests, one per section; this build does
+NOT claim any of the three is fixed.
+
+## RETRACT — the sheet shrink waits for
+## the landing, not the flag
+
+Diagnosis (audit Q1, confirmed): v202 made
+the retract DRIVER one shared
+implementation, but the overlay's shrink
+decision still hung off the driver's
+isRunning falling edge (MainActivity
+running report → IslandOverlay
+.onMorphRunningChange → onDriverSettled →
+machine.settle) and applied synchronously
+via syncWindowParams. isRunning is
+bookkeeping, not presentation: the window
+shrank in the same beat the animation
+completed, before the final squash frames
+were presented in sheet geometry — the
+still-scaled stack flashed once inside the
+small window (the detached thumbnail in
+Barney's A/B video, ~24.5s) and the tail
+was never drawn. Home cannot fail this
+way: its window never moves.
+
+Fix: new pure CapsuleLandingGate
+(MotionEngine.kt). The Morph settle that
+shrinks the sheet now needs BOTH halves,
+in either order: (1) the driver completed
+(the falling edge, as before), and (2) a
+PRESENTED frame of the minimised branch.
+The presented signal is real, not a timer:
+SideIsland's minimised branch reports its
+layout through CapsuleRoot's new
+onMinimisedBranchLaidOut callback (fired
+from the same onSizeChanged that feeds
+the retract's size recorder — during an
+intercept retract that branch is composed
+only at the landing flip, so the report
+IS the landing), and the service converts
+it with View.postOnAnimation on the sheet
+root: the callback runs on the next
+frame's animation beat, so the frame
+carrying that layout has been presented
+by the time it fires. onDriverSettled
+returns BEFORE machine.settle while the
+gate holds; the held settle re-enters
+from the presented-frame callback and
+applies through the unchanged path below.
+setPhase resets the gate whenever
+machine.goTo starts a real transition, so
+no stale half-signal can release a later
+settle early; a Morph settle that applies
+also resets it. Home path untouched (the
+callback defaults to a no-op; home's
+window never shrinks). Expand untouched.
+
+Named edges, deliberately as they were:
+the RetractMorph fallback (born-expanded,
+no recorded sizes) — its minimised branch
+genuinely lays out and presents before
+its driver completes, so the gate
+releases in the presented-first order
+(pinned by test); a retract first
+requested mid-pancake-squash; the
+fresh-composition cuts
+(raiseAboveTaskbar/rebuildWindows); the
+reply-typing exact-rect exception;
+notification-arrival mid-morph reflow.
+
+Executing tests (V203Test, Retract group,
+3 tests): the REAL CapsuleRetractIntercept
+driven to completion under a
+BroadcastFrameClock (the V202Test
+pattern), composed with the REAL
+CapsuleMotionMachine and the REAL gate in
+the service's own sequence —
+goTo(Minimised) holds applied at Expanded;
+driver completion alone (gate
+.onDriverCompleted) returns false and
+applied is STILL Expanded (the window
+does not shrink); the presented frame
+(gate.onLandingFramePresented) returns
+true; machine.settle(Morph) then applies
+→ Minimised. Plus the reverse signal
+order and the reset case. What does NOT
+execute: the Android window application
+itself (syncWindowParams /
+updateViewLayout) — the machine's applied
+state is the geometry source those calls
+consume, and it is what the tests read.
+
+## SWIPE — the proxy parks in every kind;
+## the detector gets the native stream
+
+Diagnosis (audit Q2, confirmed): overlay
+minimised/pancake touches were
+re-dispatched as copies through the touch
+proxy (IslandOverlay's forwarding
+listener); the visual view's inner
+consumers (the pill's combinedClickable
+rows) read the copy in the main pass
+before the surface-level detector, leaving
+slow moves already consumed — and the
+v198 detector aborts outright on a
+consumed move (MainActivity, scroll-wins
+discipline). Slow ordinary swipe-outs
+died before the 26dp threshold; only
+deliberate fast ones survived. Home's
+detector receives the native stream and
+fires at any speed.
+
+Fix (the audit's smallest change):
+capsuleProxyParked now returns true for
+EVERY CapsuleWindowKind — it was
+sheet-only (v199). The visual window is
+already touchable with
+FLAG_WATCH_OUTSIDE_TOUCH and exact-rect
+in the non-sheet kinds, so it takes the
+minimised/pancake stream natively,
+exactly as the sheet already did when
+expanded and exactly as home does. The
+reply-typing exception is preserved
+verbatim: touchProxyParams still
+un-parks the proxy for that span, and
+the forwarding / v110 pancake-fallback
+listener now serves only it (the
+composition's native pancake handling —
+the home path — covers the pancake, as
+it does at home where no proxy exists).
+Outside taps still reach the visual
+window as ACTION_OUTSIDE via its own
+flag — all the proxy's retract branch
+ever re-implemented by hand; the
+expanded tap-outside remains the
+composition's catcher, untouched.
+
+Supporting changes, each forced by the
+fix: (1) the detector's gesture
+bookkeeping is extracted VERBATIM into
+the pure CapsuleSwipeTracker (Island.kt,
+beside capsuleSwipeDecision) and
+Modifier.capsuleSwipe is now a thin
+pointer adapter over it — same check
+order, same consumption points, callbacks
+unchanged — so the tested logic is the
+shipped logic. (2) touchProxyParams is
+split: the exact-rect computation is now
+exactRectParams, and visualWindowParams
+derives the VISUAL window's size from it
+— pre-v203 that derivation read
+touchProxyParams and was safe only
+because parking was sheet-only; with
+parking everywhere it would have
+inherited the parked 1x1 and collapsed
+the visual window. All other
+touchProxyParams callers are the proxy's
+own params, where parking is intended.
+(3) setPhase mirrors the system-gesture
+exclusion rects onto the VISUAL view
+whenever the proxy is parked for the
+applied kind (expanded already used the
+real anchor; minimised/pancake now get
+the exact-rect slack anchor) — the
+touches moved windows, so the v109
+gesture-pilfer protection moves with
+them; for Hidden the rect computation
+returns an empty list, as it did on the
+proxy.
+
+DELIBERATE PIN UPDATE (called out per
+the v202 precedent): V199Test
+.proxyParksExactlyWithTheSheet asserted
+parked == sheet-only — that WAS the v199
+rule and v203 supersedes it. The test now
+pins the surviving half (the Expanded
+sheet span still parks) with the
+supersession recorded in its comment;
+V203Test pins the new predicate.
+
+Executing tests (V203Test, Swipe group,
+5 tests): the REAL CapsuleSwipeTracker
+fed (i) a native-stream slow swipe —
+unconsumed steps 8/16/24/30dp — fires
+Edge past the 26dp minimised threshold;
+(ii) the proxied-stream shape — the same
+steps with the first move consumed —
+aborts on that move and never fires: the
+pre-fix fault reproduced against the
+production decision logic, and the
+post-fix stream is shape (i) by the
+predicate pin (capsuleProxyParked true
+for every kind; capsuleWindowIsSheet
+unchanged, Expanded only). Plus: the
+fired tail is inert (no re-fire, a
+consumed tail move cannot retro-abort),
+and scroll-wins still aborts at the
+expanded 14dp threshold (the settled
+rule, unchanged semantics).
+
+## STACK — the cap is fed the host pair
+## again; Item G's measured pair deleted
+
+Diagnosis (audit Q3): Barney's claim that
+the For now cards live in a separate
+container is REFUTED in code — the card
+is the footer inside the same capped,
+scrolling column as the notification
+bubbles (Island.kt), on both surfaces.
+What was not copied was the cap's INPUTS:
+v202 Item G fed capsuleExpandedMaxHeightDp
+a measured pair whose height was the
+latched WINDOW's root height. The latch
+can exceed the display in use (it keeps
+its previous value across surface
+changes; the window code itself calls an
+oversized window harmless because
+gravity anchoring tolerates it — true
+for anchoring, fatal for a height cap).
+The inflated cap meant the stack
+"fitted", the column's scroll never
+enabled (maxValue == 0), and the bottom
+cards — the For now cards, by stack
+order — sat off-display with no scroll
+to reach them (Barney's 17:20 screenshot).
+
+Fix: CapsuleRoot passes the host pair
+straight through to SideIsland again —
+overlay: the service's physicalSurfaceDp
+(the real display size) + the recorded
+anchor, i.e. the v200 inputs; home: the
+activity's pair, as it always was. The
+measured-pair substitution is deleted
+whole: the sheetRootHeightPx /
+sheetRootTopPx / sheetStackTopPx state,
+both onGloballyPositioned recorders that
+existed only for it, the
+effectiveSurfaceHeightDp /
+effectiveStackTopDp computation, and
+capsuleMeasuredStackGeometry +
+CAPSULE_MEASURED_ROOT_MIN_DP in
+IslandOverlay.kt (replaced by a
+do-not-reintroduce note at the deletion
+site). The column, the cap formula and
+the scroll rule were always shared and
+are untouched.
+
+Tests: V202ItemGTest (4 tests pinning the
+deleted chooser) is DELETED with the
+mechanism. V203Test (Stack group,
+2 tests) runs the REAL
+capsuleExpandedMaxHeightDp: display
+800dp, stack top 100dp — a 750dp stack
+exceeds the host-pair cap (692dp side
+dock / 582dp bottom) so the column's own
+comparison (content − cap > 0, the
+maxValue > 0 that enables its scroll)
+fires, but does NOT exceed the
+latched-900 pair (792 / 682), where the
+same comparison stays 0 — the v202 fault
+reproduced numerically, the fix shown
+against the production function. Plus
+source pins: the chooser definition, the
+constant and the measured-state names
+must not return to either source file,
+and CapsuleRoot must pass the host pair
+by name.
+
+## Gates
+
+- Build: BUILD SUCCESSFUL (offline,
+  local-repo init script, lintVital
+  excluded — pre-existing, not in the
+  offline cache). Tasks: assembleRelease,
+  bundlePlayRelease,
+  compileReleaseUnitTestKotlin.
+- Suite (manual JUnitCore; the Gradle
+  test executor NPEs in this environment,
+  pre-existing): 722 run / 12 failures —
+  the failure set is BYTE-IDENTICAL to
+  the v202 baseline's 12 (LogicTest
+  noUntranslatedTrKeysV60 M22; V136Export
+  sourceScan; V160
+  pairedDeviceLastVerifiedRoundTrip;
+  V163 visualWindowNeverTouchable;
+  V164 ×2; V166 capsuleFullyOpaque;
+  V168; V170; V177/V178/V179 stale version
+  pins), zero new. Run-count delta vs
+  v202's 716 is exactly the test delta:
+  −4 (V202ItemGTest deleted with its
+  mechanism) +10 (V203Test) = 722.
+  V203Test standalone: OK (10 tests).
+- Artefact proof: the shipped APK's dex
+  contains CapsuleLandingGate +
+  CapsuleSwipeTracker and does NOT
+  contain capsuleMeasuredStackGeometry;
+  manifest reads versionCode 209 /
+  versionName 0.203.0 (an intermediate
+  package briefly carried v202's version
+  fields from build.gradle.kts — caught
+  by the badging check, bumped, rebuilt
+  and re-verified before delivery).
+- Signing cert b0421d87…25abc verified
+  via apksigner on the shipped APK —
+  identical to v202; direct install-over.
+- APK book-launcher-v203.apk 6,750,809 B
+  SHA-256 accf3038…7cbd7; AAB
+  book-launcher-v203.aab 6,953,916 B
+  SHA-256 80e7fb7a…33b.
+- Changelog: in-app entry EN + HU at the
+  top of changelogEntries; CHANGELOG.md
+  entry above v202's; CURRENT_VERSION_CODE
+  208 → 209 and build.gradle.kts
+  versionCode/versionName bumped to
+  match.
+- Branch: v203 is committed on the v202
+  branch in the fold-duo-v202 worktree,
+  on top of b2339ab; nothing else merged
+  in. DEVICE-UNPROVEN — §48 is the
+  acceptance test, one check per section.
+
 # Boo(k) Launcher handover - v202 (0.202.0 / 208)
 
 Eight separately-reported sections: the

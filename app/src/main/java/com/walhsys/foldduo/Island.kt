@@ -1028,6 +1028,60 @@ fun capsuleSwipeDecision(dxDp: Float, dyDp: Float,
         else CapsuleSwipeAction.Away
 }
 
+/** v203: the capsuleSwipe detector's gesture
+ *  bookkeeping, extracted pure from the
+ *  modifier's loop (MainActivity.capsuleSwipe
+ *  is now a thin pointer adapter over this
+ *  tracker, so the logic that decides a
+ *  swipe is the logic the tests execute).
+ *  The rules are the v198 loop's, unchanged:
+ *  total displacement from the finger-down
+ *  point decides via capsuleSwipeDecision;
+ *  a move that arrives ALREADY CONSUMED
+ *  before the swipe fires aborts the gesture
+ *  outright (the expanded stack's scroll won
+ *  — scroll-wins is a settled rule); after
+ *  firing, no move can fire or abort again
+ *  (the modifier consumes the tail). The
+ *  abort rule is exactly why the stream
+ *  matters (divergence audit Q2): in a
+ *  stream re-dispatched as copies through
+ *  the overlay's touch proxy, the visual
+ *  view's inner consumers leave early moves
+ *  consumed, so a slow ordinary swipe
+ *  aborted before its threshold — the same
+ *  tracker over the native stream home
+ *  receives fires it. Pure. */
+class CapsuleSwipeTracker(
+        private val islandLeft: Boolean,
+        private val thresholdDp: Float) {
+    var fired = false; private set
+    var aborted = false; private set
+
+    /** One move: [dxDp]/[dyDp] are the total
+     *  displacement from the down point,
+     *  [consumed] is whether this change
+     *  arrived already consumed. Returns the
+     *  action to fire, or null (keep waiting,
+     *  the gesture died, or it already
+     *  fired). */
+    fun onMove(dxDp: Float, dyDp: Float,
+               consumed: Boolean):
+            CapsuleSwipeAction? {
+        if (fired || aborted) return null
+        if (consumed) {
+            aborted = true
+            return null
+        }
+        val action = capsuleSwipeDecision(
+            dxDp, dyDp, islandLeft, thresholdDp)
+        if (action == CapsuleSwipeAction.None)
+            return null
+        fired = true
+        return action
+    }
+}
+
 fun capsuleFrameOffsetAccepted(locYPx: Int,
                                paramsYPx: Int,
                                currentPx: Int): Int {

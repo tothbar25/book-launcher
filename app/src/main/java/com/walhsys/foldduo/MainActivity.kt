@@ -4136,6 +4136,15 @@ fun CapsuleRoot(prefs: Prefs,
                 onSquashStart: () -> Unit = {},
                 onSettled: () -> Unit = {},
                 onMorphRunningChange: (Boolean) -> Unit = {},
+                // v203 (divergence audit Q1): the
+                // minimised branch of the morph
+                // reported a layout inside this
+                // root — the overlay host turns it
+                // into the presented-frame signal
+                // its sheet shrink waits for. Home
+                // leaves it a no-op (its window
+                // never shrinks).
+                onMinimisedBranchLaidOut: () -> Unit = {},
                 surfaceWidthDp: Int? = null,
                 surfaceHeightDp: Int? = null,
                 // v199 C: the stack's real top on the
@@ -4149,42 +4158,27 @@ fun CapsuleRoot(prefs: Prefs,
                 stackTopDp: Float? = null,
                 rootModifier: Modifier = Modifier,
                 capsuleWrapperModifier: Modifier = Modifier) {
-    // v202 Item G: the stack cap binds to the
-    // SHEET's own measured geometry on the
-    // overlay (see capsuleMeasuredStack
-    // Geometry): the root's real height — the
-    // sheet's actual visible height — and the
-    // stack's real top within this root, both
-    // read from THIS composition's layout, one
-    // coordinate space. Home keeps its
-    // host-supplied values exactly (its root
-    // measurement is recorded but never fed
-    // back — the home geometry is proven).
-    var sheetRootHeightPx by remember {
-        mutableStateOf(0) }
-    var sheetRootTopPx by remember {
-        mutableStateOf(0) }
-    var sheetStackTopPx by remember {
-        mutableStateOf(-1) }
-    val sheetDensity = LocalDensity.current.density
-    val (effectiveSurfaceHeightDp,
-        effectiveStackTopDp) =
-        if (!homeSurface)
-            capsuleMeasuredStackGeometry(
-                if (sheetRootHeightPx > 0)
-                    sheetRootHeightPx / sheetDensity
-                else 0f,
-                if (sheetStackTopPx >= 0)
-                    (sheetStackTopPx -
-                        sheetRootTopPx) / sheetDensity
-                else -1f,
-                surfaceHeightDp, stackTopDp)
-        else surfaceHeightDp to stackTopDp
-    Box(Modifier.onGloballyPositioned { coords ->
-            sheetRootHeightPx = coords.size.height
-            sheetRootTopPx =
-                coords.positionInRoot().y.toInt() }
-        .then(rootModifier).then(
+    // v203 (divergence audit Q3): the stack
+    // cap is fed the HOST pair on both
+    // surfaces again — the display in use and
+    // the stack's real top on it (home: the
+    // activity's configuration via SideIsland's
+    // null handling; overlay: the service's
+    // physicalSurfaceDp + recorded anchor,
+    // the v200 inputs). v202's Item G measured
+    // pair is DELETED: it fed the cap the
+    // latched WINDOW's height, and the latch
+    // can exceed the display in use, so the
+    // cap inflated past the visible bottom,
+    // the column counted as fitting, its
+    // scroll never enabled and the bottom
+    // cards (the For now cards, by stack
+    // order) sat off-screen unscrolled —
+    // Barney's 17:20 screenshot. The column,
+    // the cap formula and the scroll rule
+    // were always shared; the inputs were
+    // the divergence.
+    Box(rootModifier.then(
             if (expanded) Modifier.fillMaxSize()
             else Modifier.fillMaxWidth())
             .padding(top = topPaddingDp.dp),
@@ -4202,10 +4196,7 @@ fun CapsuleRoot(prefs: Prefs,
                     detectTapGestures(onTap = {
                         IslandState.tapOutsideExpanded() })
                 })
-        Box(Modifier.onGloballyPositioned { coords ->
-                sheetStackTopPx =
-                    coords.positionInRoot().y.toInt() }
-            .then(capsuleWrapperModifier)) {
+        Box(capsuleWrapperModifier) {
             CapsulePancakeTransition(
                 pancaked = pancaked,
                 islandLeft = islandLeft,
@@ -4222,6 +4213,8 @@ fun CapsuleRoot(prefs: Prefs,
                     onMorphRunningChange = { running ->
                         onMorphRunning(running)
                         onMorphRunningChange(running) },
+                    onMinimisedBranchLaidOut =
+                        onMinimisedBranchLaidOut,
                     // v128: max stays the expanded
                     // container even while retracting
                     // — dropping it to the mini width
@@ -4235,15 +4228,13 @@ fun CapsuleRoot(prefs: Prefs,
                         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
                     animateAppear = animateAppear,
                     surfaceWidthDp = surfaceWidthDp,
-                    // v202 Item G: on the overlay
-                    // these are the sheet-measured
-                    // pair when layout has landed
-                    // (host values until then);
-                    // on home they are the host
-                    // values, unchanged.
-                    surfaceHeightDp =
-                        effectiveSurfaceHeightDp,
-                    stackTopDp = effectiveStackTopDp)
+                    // v203: the host pair, straight
+                    // through on both surfaces (the
+                    // v202 measured-pair substitution
+                    // is deleted — see the note at
+                    // this root's head).
+                    surfaceHeightDp = surfaceHeightDp,
+                    stackTopDp = stackTopDp)
             }
         }
         // v135 undo pill below the bubble.
@@ -4257,6 +4248,13 @@ fun CapsuleRoot(prefs: Prefs,
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boolean) -> Unit = {}, modifier: Modifier = Modifier, animateAppear: Boolean = true, visualExpanded: Boolean? = null, onMorphRunningChange: (Boolean) -> Unit = {},
+    // v203 (divergence audit Q1): fired from
+    // the morph's minimised branch when it
+    // reports a layout — the overlay host's
+    // sheet shrink waits for a presented
+    // frame of exactly this branch. Default
+    // no-op; home never shrinks a window.
+    onMinimisedBranchLaidOut: () -> Unit = {},
     // v145: THE one capsule composable, hosted
     // identically on home and in the overlay
     // window (Barney: copy the launcher animation).
@@ -4958,9 +4956,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     // lambda; they size nothing).
                     // v202: they feed the shared
                     // intercept on both surfaces.
+                    // v203: the minimised branch's
+                    // recorder ALSO reports the
+                    // layout itself — it is the
+                    // landing the overlay's sheet
+                    // shrink waits to see presented
+                    // (CapsuleLandingGate); during
+                    // an intercept retract this
+                    // branch is composed only at
+                    // the landing flip, so the
+                    // report is the landing's own.
                     Box(Modifier.onSizeChanged {
                         retract.recordSize(
-                            isExpanded, it) }) {
+                            isExpanded, it)
+                        if (!isExpanded)
+                            onMinimisedBranchLaidOut() }) {
                         capsuleContent(isExpanded) }
                 }
             }
@@ -5343,45 +5353,48 @@ fun Modifier.capsuleSwipe(islandLeft: Boolean,
         // settled rule); after firing, the
         // rest of the gesture is consumed so
         // nothing else can act on its tail.
+        // v203: the bookkeeping lives in the
+        // pure CapsuleSwipeTracker (Island.kt)
+        // and this loop is only its pointer
+        // adapter — same order of checks, same
+        // consumption points, so the behaviour
+        // is unchanged and the logic the tests
+        // execute is the logic that runs here.
         awaitEachGesture {
             val down = awaitFirstDown(
                 requireUnconsumed = false)
-            var fired = false
-            var aborted = false
+            val tracker = CapsuleSwipeTracker(
+                islandLeft, thresholdDp)
             while (true) {
                 val ev = awaitPointerEvent()
                 val change = ev.changes.firstOrNull {
                     it.id == down.id } ?: break
                 if (change.changedToUp() ||
                         !change.pressed) break
-                if (fired) { change.consume()
-                    continue }
-                if (change.isConsumed) {
-                    aborted = true; break }
-                val dxDp = (change.position.x -
-                    down.position.x) / density
-                val dyDp = (change.position.y -
-                    down.position.y) / density
-                when (capsuleSwipeDecision(dxDp, dyDp,
-                        islandLeft, thresholdDp)) {
+                if (tracker.fired) {
+                    change.consume(); continue }
+                val action = tracker.onMove(
+                    (change.position.x -
+                        down.position.x) / density,
+                    (change.position.y -
+                        down.position.y) / density,
+                    change.isConsumed)
+                if (tracker.aborted) break
+                when (action) {
                     CapsuleSwipeAction.Edge -> {
-                        fired = true
                         change.consume(); onEdge() }
                     // v103: swipe away from the
                     // edge is also a swipe-out.
                     CapsuleSwipeAction.Away -> {
-                        fired = true
                         change.consume(); onAway() }
                     CapsuleSwipeAction.VerticalUp -> {
-                        fired = true
                         change.consume(); onVertical(1) }
                     CapsuleSwipeAction.VerticalDown -> {
-                        fired = true
                         change.consume(); onVertical(-1) }
-                    CapsuleSwipeAction.None -> { }
+                    CapsuleSwipeAction.None,
+                    null -> { }
                 }
             }
-            if (aborted) return@awaitEachGesture
         }
     }
 

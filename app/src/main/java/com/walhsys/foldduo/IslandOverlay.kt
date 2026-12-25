@@ -446,46 +446,25 @@ fun capsulePhysicalSurfaceDp(physicalWidthDp: Int,
         physicalWidthDp to physicalHeightDp
     else fallbackWidthDp to fallbackHeightDp
 
-/** v202 Item G (Barney 14:49 screenshots +
- *  differential audit §3): the expanded
- *  OVERLAY stack still ran off the bottom
- *  edge — lowest For now card cut mid-body,
- *  no internal scroll — because the cap's
- *  inputs mixed coordinate systems: physical
- *  display height from DisplayManager, stack
- *  top from the RECORDED anchor (home's
- *  composition, possibly another display /
- *  posture / density). The sheet window IS
- *  the visible surface, so the cap now binds
- *  to geometry measured inside the sheet's
- *  own composition: the root's real height
- *  (the sheet's actual visible height) and
- *  the stack's real top within that same
- *  root — one coordinate space, one density,
- *  always fresh. This chooser picks the
- *  measured pair when it describes a
- *  full-height root (the sheet, or the
- *  expanded activity root); a stale
- *  small-window measurement (root no taller
- *  than a resting pill) or a missing one
- *  keeps the host-supplied pair, so the
- *  first expanded frame before layout lands
- *  still uses the v200 inputs. The pair is
- *  (screenHeightDp, topDp) for
- *  capsuleExpandedMaxHeightDp. Pure. */
-const val CAPSULE_MEASURED_ROOT_MIN_DP = 200f
-
-fun capsuleMeasuredStackGeometry(
-        measuredHeightDp: Float,
-        measuredTopDp: Float,
-        hostHeightDp: Int?,
-        hostTopDp: Float?):
-        Pair<Int?, Float?> =
-    if (measuredHeightDp >=
-            CAPSULE_MEASURED_ROOT_MIN_DP &&
-        measuredTopDp >= 0f)
-        measuredHeightDp.toInt() to measuredTopDp
-    else hostHeightDp to hostTopDp
+/** v203 (divergence audit Q3): v202 Item G's
+ *  capsuleMeasuredStackGeometry is DELETED.
+ *  It fed the expanded stack's height cap
+ *  the sheet ROOT's measured height — the
+ *  latched window's height — in place of the
+ *  display in use. The latch can exceed the
+ *  display (it keeps its previous value
+ *  across surface changes), so the cap
+ *  inflated, the column counted as fitting,
+ *  its scroll never enabled and the bottom
+ *  (For now) cards sat off-screen — Barney's
+ *  17:20 screenshot. The cap is fed the
+ *  host pair again (physicalSurfaceDp +
+ *  recorded anchor, the v200 inputs), in
+ *  CapsuleRoot, on both surfaces. Do not
+ *  reintroduce a window-measured cap input:
+ *  for anchoring an oversized window is
+ *  harmless, for a height cap it is the
+ *  fault. */
 
 /** Root offset inside the window, px: window
  *  x + this + display width = display width
@@ -1198,6 +1177,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // falling edge reports Morph settle to the
     // machine, which alone may shrink the window.
     private var morphWasRunning = false
+    // v203 (divergence audit Q1): the landing
+    // gate on that Morph settle — the sheet
+    // shrink waits for a PRESENTED frame of
+    // the minimised branch, not just the
+    // driver's isRunning falling edge (see
+    // CapsuleLandingGate, MotionEngine.kt).
+    private val landingGate = CapsuleLandingGate()
     // v150: no applied-kind compose state — the
     // root fills the gravity-anchored window, so
     // a resize needs no compensating recompose.
@@ -1805,7 +1791,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // so no resize lands under the morph.
         val replying = phase == 1 &&
             IslandState.replyEditing.value
-        val params = touchProxyParams(kind, phase,
+        // v203: derive from exactRectParams,
+        // never touchProxyParams — with the
+        // proxy parked in every kind (Q2), the
+        // proxy's params are the 1x1 parked
+        // shape, and the visual window's size
+        // must stay the exact capsule rect.
+        // (Pre-v203 this call was safe only
+        // because parking was sheet-only.)
+        val params = exactRectParams(kind, phase,
             prefs)
         params.flags = capsuleVisualWindowFlags(
             replying)
@@ -1909,6 +1903,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // settle could ever be seen. Reply-typing
         // (visual back on the exact rect) keeps
         // the real proxy for that span.
+        // v203 (divergence audit Q2): the proxy
+        // now parks in EVERY kind — the visual
+        // window is touchable with
+        // WATCH_OUTSIDE_TOUCH in all of them, so
+        // it takes the minimised/pancake stream
+        // natively, exactly as the sheet already
+        // did expanded and exactly as home does.
+        // The forwarded-copy stream starved the
+        // swipe detector (its inner consumers
+        // left slow moves consumed, and the
+        // detector aborts on a consumed move).
+        // The reply-typing exception is
+        // unchanged: for that span the visual
+        // window is back on the exact rect and
+        // the real proxy forwards, as before.
         if (capsuleProxyParked(kind) &&
                 !IslandState.replyEditing.value)
             return WindowManager.LayoutParams(
@@ -1928,6 +1937,24 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 fitInsetsTypes =
                     CAPSULE_OVERLAY_FIT_INSETS_TYPES
             }
+        return exactRectParams(kind, phase, prefs)
+    }
+
+    /** The exact-rect params proper (the
+     *  pre-v203 touchProxyParams body): the
+     *  visible capsule rect for the machine's
+     *  applied geometry. Split out in v203
+     *  because visualWindowParams derives the
+     *  VISUAL window's size from this — and
+     *  the visual window must never inherit
+     *  the parked proxy's 1x1. Before the
+     *  split the derivation was safe only
+     *  because parking was sheet-only and the
+     *  sheet short-circuits visualWindowParams
+     *  before it gets here. */
+    private fun exactRectParams(
+            kind: CapsuleWindowKind, phase: Int,
+            prefs: Prefs): WindowManager.LayoutParams {
         val (surfaceWDp, surfaceHDp) =
             actualSurfaceDp()
         val undoActive = IslandState
@@ -2343,6 +2370,31 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                                 .Morph)
                                     morphWasRunning =
                                         running },
+                                // v203 (Q1): the
+                                // minimised branch
+                                // laid out in the
+                                // sheet. Post a frame
+                                // callback on the
+                                // sheet's root view:
+                                // it runs on the
+                                // NEXT frame's
+                                // animation beat, so
+                                // the frame carrying
+                                // that layout has
+                                // been PRESENTED by
+                                // the time it fires —
+                                // only then may a
+                                // held Morph settle
+                                // shrink the sheet
+                                // (CapsuleLandingGate).
+                                onMinimisedBranchLaidOut =
+                                    {
+                                    root?.postOnAnimation {
+                                        if (landingGate
+                                                .onLandingFramePresented())
+                                            onDriverSettled(
+                                                CapsuleSettleSource
+                                                    .Morph) } },
                                 // Window geometry is
                                 // owned solely by the
                                 // setPhase driver.
@@ -2631,7 +2683,43 @@ class IslandOverlayService : Service(), LifecycleOwner,
             source: CapsuleSettleSource) {
         if (!capsuleSettleAccepted(machine.state,
                 source)) return
+        // v203 (divergence audit Q1): the
+        // retract's Morph settle — the one
+        // settle that shrinks the sheet — is
+        // additionally gated on the LANDING.
+        // The isRunning falling edge that
+        // reports it is bookkeeping, not
+        // presentation: in v202 it fired in
+        // the same beat the animation
+        // completed and the shrink below
+        // landed synchronously, before the
+        // squash's final frames were presented
+        // in sheet geometry — the stack
+        // flashed once, still scaled, inside
+        // the small window (Barney's detached
+        // thumbnail) and the tail was never
+        // drawn. The gate (CapsuleLandingGate)
+        // holds this settle until the
+        // minimised branch has laid out in
+        // the sheet AND a frame carrying it
+        // has been presented; the held settle
+        // re-enters here from the
+        // presented-frame callback and applies
+        // in the beat below, unchanged. Both
+        // signal orders are safe — the gate
+        // remembers each half.
+        if (source == CapsuleSettleSource.Morph &&
+                machine.state ==
+                    CapsuleMotionState.Minimised &&
+                machine.applied ==
+                    CapsuleMotionState.Expanded &&
+                !landingGate.onDriverCompleted())
+            return
         val changed = machine.settle(source)
+        // A Morph settle that applied (or was
+        // superseded) ends the gate's episode.
+        if (source == CapsuleSettleSource.Morph)
+            landingGate.reset()
         // v199 A: the settle is the sheet's one
         // shrink beat — mirror it into the
         // composition flag in this same beat.
@@ -2783,8 +2871,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val prefs = PrefsStore.get(this)
         val expanded = IslandState.mode.value ==
             CapsuleMode.Expanded && phase == 1
-        machine.goTo(capsuleMotionState(
-            phase, expanded))
+        // v203 (Q1): a real transition starting
+        // supersedes any landing the gate is
+        // still holding from the last episode —
+        // drop the hold so no stale half-signal
+        // can release a later settle early.
+        if (machine.goTo(capsuleMotionState(
+                phase, expanded)))
+            landingGate.reset()
         // v199 A: growth to the sheet happens in
         // this flip beat (applied jumps to
         // Expanded on growth), so the window is
@@ -2862,10 +2956,28 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // parked), so the expanded edge-strip
         // exclusion moves to it, at the real
         // anchor inside the full-screen window.
-        if (sheetActive) view.post {
-            applyCapsuleExclusion(view, phase,
-                capsuleAnchorPx(prefs).toFloat() /
-                    resources.displayMetrics.density) }
+        // v203 (Q2): the proxy now parks in
+        // every kind, so the visual window takes
+        // the minimised/pancake touches too —
+        // the exclusion follows it there as
+        // well, at the exact-rect anchor (the
+        // slack: window y = anchor - slack), or
+        // the v109 pilfer returns on the states
+        // that just changed hands. (For the
+        // hidden kind the rect computation
+        // returns an empty list, as it did on
+        // the proxy.)
+        if (capsuleProxyParked(
+                kindOf(machine.applied)))
+            view.post {
+                applyCapsuleExclusion(view, phase,
+                    if (sheetActive)
+                        capsuleAnchorPx(prefs)
+                            .toFloat() /
+                            resources.displayMetrics
+                                .density
+                    else
+                        CAPSULE_OVERLAY_TOP_SLACK_DP) }
         armMachineDwell(phase)
     }
 
@@ -3458,10 +3570,44 @@ fun capsuleWindowIsSheet(
  *  stack still wins, the catcher is a true-tap
  *  detector behind the stack). The touch proxy
  *  therefore parks hidden at 1x1 NOT_TOUCHABLE
- *  for exactly the sheet's span. Pure. */
+ *  for exactly the sheet's span.
+ *  v203 (divergence audit Q2): the parking
+ *  now covers EVERY kind. The visual window
+ *  is touchable with WATCH_OUTSIDE_TOUCH in
+ *  all of them (capsuleVisualWindowFlags) and
+ *  exact-rect in the non-sheet kinds, so it
+ *  can take the minimised/pancake stream
+ *  natively — the identical stream home's
+ *  detector receives. What the proxy's
+ *  forwarding actually delivered was a
+ *  re-dispatched COPY: the visual view's
+ *  inner consumers (the pill's combined
+ *  Clickable rows) read the copy in the main
+ *  pass before the surface-level detector,
+ *  leaving slow moves already consumed —
+ *  and the v198 detector aborts outright on
+ *  a consumed move, so ordinary swipe-outs
+ *  died before their threshold while
+ *  deliberate fast ones survived (Barney:
+ *  swipe-out barely works on the overlay,
+ *  works on the launcher). Outside taps
+ *  still arrive at the visual window as
+ *  ACTION_OUTSIDE (its WATCH_OUTSIDE_TOUCH
+ *  flag), which is all the proxy's retract
+ *  branch ever re-implemented by hand; the
+ *  expanded tap-outside lives in the
+ *  composition's catcher, as it did under
+ *  the sheet. The proxy's own gesture
+ *  branches (forwarding, the v110 pancake
+ *  fallback) now serve only the
+ *  reply-typing span, where touchProxyParams
+ *  still un-parks it — the composition's
+ *  native pancake handling (the home path)
+ *  covers the pancake, as it does at home
+ *  where no proxy exists. Pure. */
 fun capsuleProxyParked(
         kind: CapsuleWindowKind): Boolean =
-    capsuleWindowIsSheet(kind)
+    true
 
 /** v200: CapsuleOverlayTransformContent is
  *  DELETED (it lived here, v190-v199). Barney's

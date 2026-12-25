@@ -50,10 +50,20 @@ class V199Test {
     }
 
     @Test fun proxyParksExactlyWithTheSheet() {
-        for (kind in CapsuleWindowKind.values())
-            assertEquals(
-                capsuleWindowIsSheet(kind),
-                capsuleProxyParked(kind))
+        // v203 (divergence audit Q2) SUPERSEDES
+        // this pin's original form: parking was
+        // sheet-only in v199; v203 parks the
+        // proxy in EVERY kind so the visual
+        // window takes the minimised/pancake
+        // stream natively (the forwarded-copy
+        // stream starved the swipe detector).
+        // The v203 predicate is pinned in
+        // V203Test; what survives of the v199
+        // rule is that the sheet span still
+        // parks (it is a subset now, not the
+        // whole set).
+        assertTrue(capsuleProxyParked(
+            CapsuleWindowKind.Expanded))
     }
 
     @Test fun sheetSpanIsTheAppliedExpandedSpan() {

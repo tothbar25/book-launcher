@@ -246,3 +246,72 @@ class CapsuleMotionMachine(
         block(); return true
     }
 }
+
+/** v203 (capsule-overlay-divergence audit Q1):
+ *  the sheet-shrink landing gate. The Morph
+ *  settle that shrinks the overlay's sheet
+ *  window may not be decided by the retract
+ *  Animatable's isRunning falling edge alone:
+ *  isRunning is bookkeeping, not presentation
+ *  — it flips in the animation coroutine the
+ *  beat animateTo returns, before the final
+ *  squash frames are PRESENTED in sheet
+ *  geometry, so a shrink keyed to it lands in
+ *  the same beat and the still-scaled stack
+ *  flashes for one frame inside the small
+ *  window (Barney's detached thumbnail, A/B
+ *  video 17:11) while the squash's tail is
+ *  never drawn. Home cannot fail this way —
+ *  its window never moves, so every frame
+ *  presents in the geometry it started in.
+ *  The gate therefore holds the shrink until
+ *  BOTH signals have arrived, in either
+ *  order: the driver-completion report AND
+ *  a presented frame of the minimised branch
+ *  laid out in the sheet (the host posts a
+ *  frame callback off the branch's own
+ *  layout report; the callback runs only
+ *  after that frame has been presented).
+ *  Shrink on the landing, not on the flag.
+ *  Pure; the host consumes via reset() once
+ *  the settle is applied, and resets on any
+ *  new transition so a stale signal can
+ *  never release a later shrink. */
+class CapsuleLandingGate {
+    private var driverCompleted = false
+    private var landingFramePresented = false
+
+    /** The Morph driver reported completion
+     *  (the isRunning falling edge). Returns
+     *  true iff the sheet shrink may be
+     *  applied in this beat — only when the
+     *  landing frame has already presented;
+     *  false holds the settle for it. */
+    fun onDriverCompleted(): Boolean {
+        driverCompleted = true
+        return landingFramePresented
+    }
+
+    /** A frame presenting the laid-out
+     *  minimised branch has been shown.
+     *  Returns true iff a settle is being
+     *  held and must now be applied. */
+    fun onLandingFramePresented(): Boolean {
+        landingFramePresented = true
+        return driverCompleted
+    }
+
+    /** A settle was consumed, or a new
+     *  transition started: both signals
+     *  belong to one landing only. */
+    fun reset() {
+        driverCompleted = false
+        landingFramePresented = false
+    }
+
+    /** A driver completion is waiting for
+     *  its landing frame. */
+    val holding: Boolean
+        get() = driverCompleted &&
+            !landingFramePresented
+}

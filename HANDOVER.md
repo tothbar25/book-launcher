@@ -1,3 +1,106 @@
+# Boo(k) Launcher handover - v188 (0.188.0 / 194)
+
+Barney videos 22:51: capsule opening choppy,
+retraction duplicated. Build = capsule motion
+audit section 7 plan executed exactly (M3 completed)
++ full audit M15. Overlay host/driver ONLY;
+home capsule + taskbar untouched.
+
+1. Growth gate DELETED (IslandOverlay.kt):
+   pendingVisual* fields, layout-listener flip
+   and the 180ms postDelayed fallback (token
+   was a local counter, not the machine epoch)
+   are gone. visualPhase/visualExpanded flip in
+   the same setPhase beat as the window syncs -
+   visual state = machine state, one resize per
+   transition, in the flip beat. Dead helpers
+   capsuleVisualFlipImmediate /
+   capsuleGrowthFlipReady /
+   capsuleGrowthGateApplies deleted with it.
+2. measuredExpandedCardDp KEPT for the
+   session (the per-settle reset is deleted,
+   incl. the L8 brace leak): opens land at the
+   card's real height, no settle shrink.
+   Candidates recorded during a morph are
+   consumed at the next transition's flip beat;
+   at settle only while already settled
+   expanded (content height changed with no
+   transition). First-ever open may
+   settle-learn once (audit's exception).
+3. onSizeChanged immediate-apply branch
+   DELETED (mid-morph resize race: guards
+   lagged a frame, machine not "transitioning"
+   during growth). Callback records a candidate
+   only. morphRunningNow/squashRunningNow
+   fields went with it.
+4. Settle is single-owner per segment
+   (MotionEngine.capsuleSettleAccepted):
+   Minimised=Morph, Expanded=Squash,
+   Pancake=Squash, Hidden=none. A non-owner
+   report is a full host no-op (no window sync,
+   no height apply, no queued raise). The
+   accepted settle syncs window params
+   SYNCHRONOUSLY in the morph-end beat (was
+   scope.launch { refresh() } a frame later) -
+   retract is one act.
+5. M15: expanded capsule column scroll
+   restored overflow-only (enabled =
+   expandedScroll.maxValue > 0, the v145
+   rule): overflow content reachable; when
+   everything fits the vertical card swipe
+   keeps sole ownership (v165 theft cannot
+   recur). Island.kt, one modifier.
+
+PRESERVED (regression gate, checked in code):
+v180 solid contract - capsuleVisualWindowFlags
+has NO FLAG_NOT_TOUCHABLE (count identical
+pre/post diff), alpha pinned 1f, exact-rect
+touchable windows, no version label in the
+capsule path; v165 scroll-intention (Island.kt
+swipe/tap-outside logic untouched); v187
+category persistence (LibraryEdit/MainActivity
+untouched); pancake rules + dwell machine
+untouched; Connected · live untouched;
+no-dock-while-searching untouched; home
+CapsuleRoot/SideIsland/MainActivity capsule
+code paths untouched (zero diff).
+
+Tests: build successful offline 19m19s (lint
+excluded, offline cache), unit-test compile
+ok. Manual JUnitCore (fresh classes first -
+the bundleReleaseClassesToRuntimeJar jar is
+stale in this tree, pre-existing): targeted
+capsule sets 24/24 + 39/39 OK incl. V188Test
+5/5 (settle ownership matrix, retract settles
+once on Morph only, pancake on Squash only,
+growth applies in flip beat, same-state goTo
+no-op). Full suite 573 run, 12 failures ALL
+pre-existing on v187 (verified vs diff):
+V177/V178/V179 exact-version asserts (fail at
+any code != their own), V163Test asserts the
+pre-v180 NOT_TOUCHABLE design (superseded by
+the v180 contract; V181-V187 assert the
+opposite and pass), V164Test x2 stale
+constants (dots 0..6, threshold 24), V166/
+V168/V170 pre-v175 theme alphas (0.88),
+LogicTest untranslated tr keys (audit M22),
+V136ExportTest unclassified pref key
+capsuleBuiltVersionCode (v176), V160Test
+org.json not-mocked classpath failure.
+out/book-launcher-v188.apk 6,652,505 B sha256
+d63af1a03928f23e99605cfb8799d982dd46a3f10f8c81e38c82b640ed37a09e
+out/book-launcher-v188.aab 6,871,996 B sha256
+aaeb31bd60e16a030214f164c918b4c3d297989f9f9062129bab9ac05173e14d
+vc194/0.188.0 aapt2, cert b0421d87...25abc
+identical v187 (apksigner) - install-over.
+No Play push.
+Device-unproven: install v188, open capsule
+over another app - one smooth opening at real
+height, single retract with no duplicate
+settle, expanded cards scroll fully when they
+overflow, solid no bleed.
+
+---
 # Boo(k) Launcher handover - v185 (0.185.0 / 191)
 
 Barney: v184 not fixed, copy exact home

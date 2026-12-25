@@ -798,29 +798,6 @@ const val CAPSULE_OVERLAY_TOP_SLACK_DP = 14f
  *  clipped at the window's bottom edge either. */
 const val CAPSULE_OVERLAY_BOTTOM_SLACK_DP = 10f
 
-/** v162 pure: may the overlay VISUAL state flip
- *  to the target in this same beat? Growth
- *  (pancake -> minimised -> expanded) must NOT:
- *  the window resizes first and the visual flips
- *  once the new window size has landed, so the
- *  shared home morph/squash runs entirely inside
- *  its final window exactly like home (where
- *  nothing ever resizes). In v158-v161 the mode
- *  flip recomposed the expanded card inside the
- *  still-mini window and the async resize landed
- *  mid-morph — chopped/glitched expanded, and
- *  the same race on summon. Shrink/equal flips
- *  immediately (animation runs in the held
- *  larger window, shrink at settle as before);
- *  growth flips immediately only when the window
- *  already has the target size. Ranks are
- *  CapsuleMotionState.rank. Pure. */
-fun capsuleVisualFlipImmediate(visualRank: Int,
-                               targetRank: Int,
-                               windowAtTargetSize: Boolean):
-        Boolean =
-    targetRank <= visualRank || windowAtTargetSize
-
 /** v160 pure: explicit window X for a FIXED
  *  dock edge. Gravity dock-edge placement made
  *  the edge inset width-dependent on Samsung
@@ -894,19 +871,6 @@ fun capsuleFixedRootOffsetDp(windowWidthDp: Float,
                              islandLeft: Boolean): Float =
     if (islandLeft) 0f else windowWidthDp - rootWidthDp
 
-/** v181 pure: growth flip only once the exact
- *  window has actually reached the applied
- *  target size (layout listener), never on a
- *  posted frame that can beat the async
- *  WindowManager resize and start the morph
- *  clipped inside the old mini/pancake rect. */
-fun capsuleGrowthFlipReady(viewWidthPx: Int,
-                           viewHeightPx: Int,
-                           targetWidthPx: Int,
-                           targetHeightPx: Int): Boolean =
-    viewWidthPx >= targetWidthPx &&
-        viewHeightPx >= targetHeightPx
-
 /** v183 (Barney: v182 overlay STILL missing):
  *  v181/v182 common delta vs visible+solid
  *  v180 was the fixed-strip root (requiredWidth
@@ -933,8 +897,6 @@ fun capsuleExplicitXPx(latchedEdgePx: Int,
                        islandLeft: Boolean): Int =
     if (islandLeft) latchedEdgePx
     else (latchedEdgePx - widthPx).coerceAtLeast(0)
-fun capsuleGrowthGateApplies(visualPhase: Int): Boolean =
-    visualPhase != 0
 
 /** v160/v162 pure: the one top padding every
  *  overlay state uses — constant in every state,
@@ -1179,17 +1141,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private var latchedWindowDimsPx: Pair<Int, Int>? =
         null
     private var windowDimsStale = true
-    // v160: no applied-kind compose state and no
-    // top-padding flip (see capsuleExactWindow
-    // DimsDp) — anchor lives in window Y alone.
-    // Measured expanded card height sizes only
-    // the window's bottom edge, top-anchored, so
-    // a re-measure can never move the card.
+    // v188 (M3 audit §7.3): the measured card
+    // height is KEPT for the whole session — the
+    // pre-v188 reset on every non-expanded settle
+    // made every open start at the max-cap height
+    // and shrink again at settle (the third beat
+    // of the choppy opening). A candidate recorded
+    // during a morph is consumed at the next
+    // transition's flip beat (setPhase), or at
+    // settle while already expanded
+    // (onDriverSettled) — never as a post-settle
+    // step after a transition.
     private var measuredExpandedCardDp = 0f
     // v184: last candidate height seen during a
-    // morph; applied once at settle (below), so
-    // the tall opening window still shrinks to
-    // the card and never blocks taps below it.
+    // morph; consumed per the rule above.
     private var pendingMeasuredCardDp = 0f
     // v162: NO dock-edge latch and NO gravity
     // placement. X is explicit TOP|LEFT physical
@@ -1200,28 +1165,29 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // moved the dock edge at every settle shrink
     // (v150/v151, back in v158-v161 whenever the
     // latch had not landed) cannot occur.
-    // v163: visual state flips immediately with
-    // the machine — the full-display visual window
-    // never resizes, so no growth sequencing or
-    // pending flip exists any more.
+    // v188 (M3 audit §7.1): visual state is a
+    // direct read of the machine state, flipped
+    // in the same setPhase beat as the window
+    // sync — there is NO pending/deferred flip
+    // any more. The v181-v187 growth gate (layout
+    // listener + 180ms postDelayed fallback,
+    // pendingVisual* fields, a local token outside
+    // the machine epoch) made opening a three-beat
+    // sequence home never has; it is deleted, and
+    // the machine epoch is the only token in this
+    // host.
     private var visualPhase by mutableStateOf(0)
     private var visualExpanded by mutableStateOf(false)
-    // v181: growth visual flip pending until the
-    // exact window layout reaches target size.
-    private var pendingVisualPhase = -1
-    private var pendingVisualExpanded = false
-    private var pendingVisualWidthPx = 0
-    private var pendingVisualHeightPx = 0
-    private var pendingVisualToken = 0L
     // v183: dock edge latched from the visual
     // window's real on-screen location.
     private var latchedDockEdgePx = -1
     private var latchedIslandLeft: Boolean? = null
-    // v162: animation-running guards — the window
-    // never resizes and the card is never measured
-    // while the shared morph/squash is running.
-    private var morphRunningNow = false
-    private var squashRunningNow = false
+    // v188: the old animation-running guard
+    // fields (morphRunningNow/squashRunningNow)
+    // existed only for the deleted onSizeChanged
+    // immediate-apply branch; nothing resizes or
+    // measures mid-morph any more, so they are
+    // gone with it.
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -1973,19 +1939,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     setPhase(1)
                                     IslandState
                                         .summonOverlay() },
-                                onSquashStart = {
-                                    squashRunningNow =
-                                        true },
+                                onSquashStart = { },
                                 onSettled = {
-                                    squashRunningNow =
-                                        false
                                     onDriverSettled(
                                         CapsuleSettleSource
                                             .Squash) },
                                 onMorphRunningChange =
                                     { running ->
-                                    morphRunningNow =
-                                        running
                                     if (morphWasRunning &&
                                             !running)
                                         onDriverSettled(
@@ -2016,26 +1976,40 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                         val d = resources
                                             .displayMetrics
                                             .density
-                                        // v163: measure ONLY
-                                        // settled expanded;
-                                        // sizes only the
-                                        // invisible touch
-                                        // proxy's height,
-                                        // never the visual
-                                        // window.
-                                        // v184: settled ONLY.
-                                        // v165 grew the proxy
-                                        // mid-morph, refreshing
-                                        // (resizing the exact
-                                        // window) on every
-                                        // measured height step
-                                        // under the opening
-                                        // morph - Barney's
-                                        // choppy card opening.
-                                        // Window opens at the
-                                        // max cap, so nothing
-                                        // clips; one settled
-                                        // shrink after morph.
+                                        // v188 (M3 audit
+                                        // §7.4): RECORD
+                                        // ONLY. This
+                                        // callback never
+                                        // resizes a window
+                                        // and never
+                                        // refreshes. The
+                                        // candidate is
+                                        // consumed at the
+                                        // next transition's
+                                        // flip beat
+                                        // (setPhase), or at
+                                        // settle while
+                                        // already expanded
+                                        // (onDriverSettled).
+                                        // The v184
+                                        // immediate-apply
+                                        // branch is
+                                        // DELETED: its
+                                        // guards lagged a
+                                        // frame (morph
+                                        // running is a
+                                        // LaunchedEffect
+                                        // reading, and the
+                                        // machine is not
+                                        // "transitioning"
+                                        // during growth),
+                                        // so a candidate
+                                        // landing at morph
+                                        // start resized the
+                                        // window mid-morph
+                                        // — the frame-level
+                                        // chop under the
+                                        // opening.
                                         if (d > 0f &&
                                             visualExpanded) {
                                             val cardDp =
@@ -2043,19 +2017,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                             if (cardDp > 40f)
                                                 pendingMeasuredCardDp =
                                                     cardDp
-                                            if (cardDp > 40f &&
-                                                capsuleMeasuredHeightApplies(
-                                                    morphRunningNow,
-                                                    squashRunningNow,
-                                                    machine.transitioning) &&
-                                                kotlin.math.abs(
-                                                    cardDp -
-                                                    measuredExpandedCardDp) > 4f) {
-                                                measuredExpandedCardDp =
-                                                    cardDp
-                                                scope.launch {
-                                                    refresh() }
-                                            }
                                         }
                                     })
                         }
@@ -2193,9 +2154,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
             if (v.width > 0 && v.height > 0)
                 applyCapsuleExclusion(v, visualPhase)
         }
-        // v181: apply pending growth flip the
-        // moment the exact window layout reaches
-        // the applied target size.
+        // v188 (M3 audit §7.1): this listener's
+        // ONLY job is the v183 dock-edge latch.
+        // The v181 pending-growth-flip block that
+        // also lived here is deleted with the
+        // growth gate — the visual state flips in
+        // setPhase, in the same beat as the window
+        // sync, never on layout landing.
         view.addOnLayoutChangeListener {
                 v, _, _, _, _, _, _, _, _ ->
             // v183: latch dock edge from real
@@ -2211,17 +2176,6 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     capsuleLatchedDockEdgePx(
                         loc[0], v.width, left)
                 latchedIslandLeft = left
-            }
-            if (pendingVisualPhase >= 0 &&
-                    root === v &&
-                    capsuleGrowthFlipReady(v.width,
-                        v.height,
-                        pendingVisualWidthPx,
-                        pendingVisualHeightPx)) {
-                visualPhase = pendingVisualPhase
-                visualExpanded =
-                    pendingVisualExpanded
-                pendingVisualPhase = -1
             } }
         root = view
         touchRoot = proxy
@@ -2298,33 +2252,65 @@ class IslandOverlayService : Service(), LifecycleOwner,
     }
 
     /** v147 M3: driver completion report from
-     *  the home-identical stack. The machine
-     *  accepts it only for the current segment
-     *  and applies the held window shrink
-     *  exactly once (refresh re-syncs params);
-     *  a queued raise runs in the same beat.
-     *  No timer ever shrinks the window. */
+     *  the home-identical stack.
+     *  v188 (M3 audit §7.5): exactly ONE settle
+     *  source owns each segment
+     *  (capsuleSettleAccepted). A report from the
+     *  other driver is a FULL no-op here — it
+     *  runs neither the window sync, nor the
+     *  measured-height apply, nor the queued
+     *  raise. Pre-v188 both reporters were
+     *  accepted for Minimised/Expanded, so one
+     *  retract produced two settle refreshes —
+     *  the duplicated retraction. The accepted
+     *  settle applies the held window shrink
+     *  SYNCHRONOUSLY in this beat (direct
+     *  syncWindowParams, not the v184 async
+     *  scope.launch { refresh() }), so the
+     *  shrink lands with the morph-end content
+     *  swap — retraction is one act again, like
+     *  home. No timer ever shrinks the window. */
     private fun onDriverSettled(
             source: CapsuleSettleSource) {
+        if (!capsuleSettleAccepted(machine.state,
+                source)) return
         val changed = machine.settle(source)
         if (machine.transitioning) return
-        // v184: apply the height candidate recorded
-        // during the morph exactly once, settled -
-        // the one window shrink after opening.
+        // Height candidate: consumed at settle
+        // ONLY while already settled expanded
+        // (content height changed without a
+        // transition, e.g. a taller card cycled
+        // in). During/after a transition the
+        // candidate waits for the next flip beat
+        // (setPhase), so a settle never shrinks
+        // the window a second time.
         var measuredChanged = false
         if (visualExpanded &&
-                pendingMeasuredCardDp > 40f &&
-                kotlin.math.abs(pendingMeasuredCardDp -
+                pendingMeasuredCardDp > 40f) {
+            if (kotlin.math.abs(pendingMeasuredCardDp -
                     measuredExpandedCardDp) > 4f) {
-            measuredExpandedCardDp =
-                pendingMeasuredCardDp
-            measuredChanged = true
+                measuredExpandedCardDp =
+                    pendingMeasuredCardDp
+                measuredChanged = true
+            }
+            pendingMeasuredCardDp = 0f
         }
         if (pendingRaise) {
             pendingRaise = false
             raiseAboveTaskbar()
-        } else if (changed || measuredChanged)
-            scope.launch { refresh() }
+        } else if (changed || measuredChanged) {
+            val view = root ?: return
+            val prefs = PrefsStore.get(this)
+            syncWindowParams(view,
+                visualWindowParams(
+                    kindOf(machine.applied),
+                    overlayPhase, prefs))
+            touchRoot?.let { proxy ->
+                syncWindowParams(proxy,
+                    touchProxyParams(
+                        kindOf(machine.applied),
+                        overlayPhase, prefs)) }
+        }
     }
 
     /** v147 M3: dwell lives inside the machine.
@@ -2422,17 +2408,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  refresh/summon/crossing feeds the derived
      *  visual state to the machine (same-state
      *  is a no-op, so nothing can double-play).
-     *  v163: the visual window is fixed
-     *  full-display and NOT_TOUCHABLE — syncing
-     *  it here can only change dock-side gravity,
-     *  reply focus, or a fold/rotate re-latch,
-     *  never capsule-state geometry. The touch
-     *  proxy alone follows the machine's applied
-     *  geometry (larger held through a shrink,
-     *  one invisible shrink at settle). The
-     *  visual state flips immediately, exactly
-     *  like home: nothing resizes under the
-     *  morph/squash, ever. */
+     *  v188 (M3 audit §7.1/§7.2): BOTH windows
+     *  are exact-rect and TOUCHABLE (the v180
+     *  solid contract — a NOT_TOUCHABLE window
+     *  is alpha-capped at 0.8 by the platform)
+     *  and follow the machine's applied geometry
+     *  (larger held through a shrink, one shrink
+     *  at the accepted settle). One resize per
+     *  transition, in this flip beat: the window
+     *  params sync and the visual state flip
+     *  happen together below, and the clipped
+     *  morph absorbs a resize landing a frame
+     *  into it exactly like the home edge. There
+     *  is no growth gate, no layout listener
+     *  flip and no timed fallback — the machine
+     *  epoch is the only token in this host. */
     private fun setPhase(phase: Int) {
         val previous = overlayPhase
         // v51: no early return on same phase — the
@@ -2448,16 +2438,25 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         machine.goTo(capsuleMotionState(
             phase, expanded))
-        // v160: a settled non-expanded state
-        // forgets the measured card height, so the
-        // next expand's proxy opens at the cap and
-        // shrinks once at settle — never clipping
-        // the card's own buttons.
-        if (machine.state !=
-                CapsuleMotionState.Expanded &&
-            !machine.transitioning)
-            measuredExpandedCardDp = 0f
+        // v188 (M3 audit §7.3): the measured card
+        // height is KEPT across settles — the
+        // pre-v188 reset here (which also leaked
+        // its second assignment out of the if,
+        // full audit L8) made every open start at
+        // the max-cap height and shrink again at
+        // settle. A candidate recorded during the
+        // last morph is consumed NOW, in this flip
+        // beat, so the window opens at the card's
+        // real height; it never applies as a
+        // post-settle step. First-ever open has
+        // no measurement yet and may settle-learn
+        // once — the audit's named exception.
+        if (expanded &&
+                pendingMeasuredCardDp > 40f) {
+            measuredExpandedCardDp =
+                pendingMeasuredCardDp
             pendingMeasuredCardDp = 0f
+        }
         syncWindowParams(view,
             visualWindowParams(
                 kindOf(machine.applied), phase,
@@ -2484,47 +2483,23 @@ class IslandOverlayService : Service(), LifecycleOwner,
             lastAnchorPx = anchorPx
             surfaceTick++
         }
-        // v181: growth flip only once the exact
-        // window layout has reached the applied
-        // target size (layout listener in
-        // buildWindow) - v180 posted one frame,
-        // which could beat the async resize and
-        // start the open morph clipped in the
-        // old rect. Shrink/equal flips now, in
-        // the held larger window, exactly as
-        // v179. Fallback wakeup only if the
-        // resize never lands (never owns the
-        // animation itself).
-        val targetRank = capsuleMotionState(
-            phase, expanded).rank
-        val visualRank = capsuleMotionState(
-            visualPhase, visualExpanded).rank
-        val wantParams = visualWindowParams(
-            kindOf(machine.applied), phase, prefs)
-        if (!capsuleGrowthGateApplies(visualPhase) ||
-                capsuleVisualFlipImmediate(visualRank,
-                targetRank,
-                capsuleGrowthFlipReady(view.width,
-                    view.height, wantParams.width,
-                    wantParams.height))) {
-            pendingVisualPhase = -1
-            visualPhase = phase
-            visualExpanded = expanded
-        } else {
-            pendingVisualPhase = phase
-            pendingVisualExpanded = expanded
-            pendingVisualWidthPx = wantParams.width
-            pendingVisualHeightPx = wantParams.height
-            val token = ++pendingVisualToken
-            view.postDelayed({
-                if (root === view &&
-                        pendingVisualPhase == phase &&
-                        pendingVisualToken == token) {
-                    visualPhase = phase
-                    visualExpanded = expanded
-                    pendingVisualPhase = -1
-                } }, 180L)
-        }
+        // v188 (M3 audit §7.1/§7.2): NO growth
+        // gate. The visual state IS the machine
+        // state, flipped in this same beat as the
+        // window syncs above — one flip, one
+        // owner. The v181-v187 gate (pending
+        // fields + layout-listener flip + 180ms
+        // postDelayed fallback whose token was a
+        // local counter outside the machine
+        // epoch) made opening a three-beat
+        // sequence home never has: window grows,
+        // visual waits, morph starts late or
+        // clipped. Deleted entire; a resize
+        // landing a frame into the clipped morph
+        // clips like the home edge instead of
+        // re-laying-out content mid-flight.
+        visualPhase = phase
+        visualExpanded = expanded
         // v109 root cause: pancake flush in
         // back-gesture inset with no exclusion —
         // system pilfered tap/swipe. Mirror taskbar

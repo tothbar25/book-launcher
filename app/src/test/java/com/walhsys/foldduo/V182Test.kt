@@ -28,8 +28,6 @@ class V182Test {
         }
         assertEquals(CAPSULE_EXPANDED_CONTAINER_WIDTH_DP,
             capsuleFixedRootWidthDp(800f), 0.001f)
-        assertTrue(capsuleGrowthFlipReady(
-            1077, 900, 1077, 900))
     }
     @Test fun versionIs188() {
         assertTrue(CURRENT_VERSION_CODE >= 188)

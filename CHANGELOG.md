@@ -5,6 +5,11 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.188.0 (194)
+- Overlay capsule motion M3 completed (audit-driven, Barney videos 22:51 choppy opening + duplicated retraction): the growth gate is DELETED — visual state = machine state, flipped in the same setPhase beat as the one window resize per transition (no layout-listener flip, no 180ms postDelayed fallback, no local token outside the machine epoch). Measured card height is kept for the session (no reset per settle), consumed at the next flip beat, so opens land at real height with no settle shrink. The onSizeChanged immediate-apply branch (mid-morph resize race) is deleted — the callback records a candidate only. Settle is single-owner per segment (capsuleSettleAccepted: Minimised=Morph, Expanded/Pancake=Squash) and the accepted settle syncs window params synchronously in the morph-end beat — retract is one act. Dead gate helpers removed (capsuleVisualFlipImmediate/capsuleGrowthFlipReady/capsuleGrowthGateApplies).
+- Expanded capsule column scroll restored (full audit M15): enabled only when content overflows (maxValue > 0) — lower cards/footer reachable again; when everything fits the vertical card swipe keeps sole ownership (v165 theft cannot recur).
+- Solid touchable exact-rect overlay (v180 contract), home capsule, taskbar, category persistence (v187), scroll-intention (v165), pancake, Connected · live untouched. V188Test added; gate-helper tests in V162/V181/V182/V183 removed with the helpers.
+
 ## 0.187.0 (193)
 - Category stays where dragged (Barney video 22:46, Categories already Custom, tile snapped back on drop): order was written only on drop and LaunchedEffect(libraryEdit,cats) could overwrite editOrder with derived order after drop. Now pickup forces Custom seeded with displayed order (no jump), every re-slot persists live, cancel keeps/persists visible reorder, sync effect seeds only on entering edit.
 

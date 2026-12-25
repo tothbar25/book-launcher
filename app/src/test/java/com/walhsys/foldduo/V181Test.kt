@@ -1,7 +1,6 @@
 package com.walhsys.foldduo
 import android.view.WindowManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class V181Test {
@@ -26,14 +25,6 @@ class V181Test {
             capsuleFixedRootWidthDp(800f), 0.001f)
         assertEquals(320f,
             capsuleFixedRootWidthDp(320f), 0.001f)
-    }
-    @Test fun growthFlipWaitsForLayout() {
-        assertFalse(capsuleGrowthFlipReady(
-            276, 222, 1077, 900))
-        assertTrue(capsuleGrowthFlipReady(
-            1077, 900, 1077, 900))
-        assertTrue(capsuleGrowthFlipReady(
-            1200, 1000, 1077, 900))
     }
     @Test fun versionIs187() {
         assertTrue(CURRENT_VERSION_CODE >= 187)

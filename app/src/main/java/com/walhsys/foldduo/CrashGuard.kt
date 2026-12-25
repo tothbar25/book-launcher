@@ -80,6 +80,10 @@ object CrashGuard {
             appendLine("Boo(k) Launcher crash")
             appendLine("When: $whenText")
             appendLine("Version: $version")
+            // v196 (Step 5.1, EXTRACTION-PLAN §1.2): the
+            // shared-core version rides in diagnostics
+            // from the first adopting build on.
+            appendLine("Core: ${com.walhsys.bookcore.BookCore.VERSION}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Thread: ${thread.name}")

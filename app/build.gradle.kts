@@ -3,7 +3,24 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 201; versionName = "0.195.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 202; versionName = "0.196.0" }
+    // v196 (Step 5.1): the shared core is compiled INTO this
+    // app from its single home outside this repo
+    // (~/workspace/ecosystem/shared-core/kotlin — modules
+    // intent-core + search-rank). Package id, signing and
+    // install-over identity are untouched: the core is a
+    // source set, not a separate app or a remote AAR
+    // (EXTRACTION-PLAN §1.1). The core source is NOT part
+    // of this repo (IP boundary, plan R8): a fresh clone of
+    // the launcher alone will not build v196+ until the
+    // core tree sits beside it at ../../ecosystem.
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDirs(
+                "../../ecosystem/shared-core/kotlin/intent-core/src/main/kotlin",
+                "../../ecosystem/shared-core/kotlin/search-rank/src/main/kotlin")
+        }
+    }
     // v54: debug signing key persisted in the project. The
     // environment-generated ~/.android/debug.keystore rotated
     // between build sessions (v49->v50 and v53->v54 certs differ),

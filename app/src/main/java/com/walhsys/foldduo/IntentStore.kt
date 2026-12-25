@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import java.util.Calendar
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Android storage/context adapter for [IntentEngineCore].
@@ -32,9 +33,32 @@ object IntentStore {
     @Volatile private var generation = 0L
     private var boostsCacheKey: String? = null
     private var boostsCache: Map<String, Int> = emptyMap()
-    private val writer = Executors.newSingleThreadExecutor { r ->
+    private val writer = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "book-intent").apply { isDaemon = true }
     }
+    // v194 (Step 2e, audit E-E1): batched profile
+    // writes. The launch path used to encode the
+    // WHOLE profile (up to 180 KB) and write it on
+    // every single launch. Now launches only mark
+    // the profile dirty: the writer flushes at most
+    // once per PROFILE_BATCH_WINDOW_MS (plus one
+    // scheduled flush so an idle process still
+    // persists), and explicit user actions
+    // (feedback, ignore, reset, the one-time seed)
+    // still write immediately — user intent is
+    // never batched. HONEST LIMIT: if the process
+    // is killed hard inside a batch window, the
+    // signals from that window (<= 30 s of launches)
+    // can be lost; everything older is on disk.
+    const val PROFILE_BATCH_WINDOW_MS = 30_000L
+    @Volatile private var profileDirty = false
+    @Volatile private var lastFlushMs = 0L
+    @Volatile private var flushScheduled = false
+    // v194: the learned day-start shift (hours),
+    // refreshed whenever the profile is loaded;
+    // contextNow reads it lock-free. 0 = fixed
+    // buckets (cold start / not enough data yet).
+    @Volatile private var learnedShift = 0
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("foldduo", Context.MODE_PRIVATE)
@@ -94,13 +118,28 @@ object IntentStore {
         val cal = Calendar.getInstance().apply {
             timeInMillis = nowMs }
         val day = cal.get(Calendar.DAY_OF_WEEK)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
         return IntentContext(
             surface = surface(context),
-            timeBucket = IntentTimeBucket.forHour(
-                cal.get(Calendar.HOUR_OF_DAY)),
+            // v194: bucket assignment goes through
+            // the learned day-start shift. With no
+            // learned shift (0) this is exactly the
+            // pre-v194 fixed mapping.
+            timeBucket = IntentTimeBucket.forHourShifted(
+                hour, learnedShift),
             weekend = day == Calendar.SATURDAY ||
                 day == Calendar.SUNDAY,
-            nowMs = nowMs)
+            nowMs = nowMs,
+            hourOfDay = hour)
+    }
+
+    /** v194: the user's current day-start hour
+     *  (learned shift applied to the fixed 05:00),
+     *  for the morning-briefing window. Loads the
+     *  profile first so the shift is fresh. */
+    fun dayStartHour(context: Context): Int {
+        synchronized(lock) { loadLocked(context) }
+        return ((5 + learnedShift) % 24 + 24) % 24
     }
 
     private fun loadLocked(context: Context): IntentProfile {
@@ -108,14 +147,57 @@ object IntentStore {
         val profile = IntentEngineCore.decode(
             prefs(context).getString(PROFILE_KEY, null))
         cached = profile
+        learnedShift = IntentEngineCore.dayStartShift(profile)
         return profile
     }
 
+    /** Immediate write (explicit user actions, the
+     *  one-time seed, reset). Clears the batch state:
+     *  after this call nothing is owed to disk. */
     private fun saveLocked(context: Context,
                            profile: IntentProfile) {
         prefs(context).edit()
             .putString(PROFILE_KEY, IntentEngineCore.encode(profile))
             .apply()
+        profileDirty = false
+        lastFlushMs = System.currentTimeMillis()
+        learnedShift = IntentEngineCore.dayStartShift(profile)
+    }
+
+    /** v194: the launch path's write — mark dirty
+     *  and flush only when the batch window has
+     *  elapsed; otherwise arm ONE scheduled flush
+     *  on the writer thread so persistence does not
+     *  depend on another launch happening. Must be
+     *  called under [lock], on the writer thread
+     *  (the scheduled flush re-enters safely). */
+    private fun markDirtyLocked(context: Context,
+                                profile: IntentProfile) {
+        profileDirty = true
+        learnedShift = IntentEngineCore.dayStartShift(profile)
+        val now = System.currentTimeMillis()
+        if (IntentEngineCore.profileFlushDue(profileDirty,
+                now, lastFlushMs, PROFILE_BATCH_WINDOW_MS)) {
+            saveLocked(context, profile)
+            return
+        }
+        if (!flushScheduled) {
+            flushScheduled = true
+            val delay = PROFILE_BATCH_WINDOW_MS -
+                (now - lastFlushMs)
+            try {
+                writer.schedule({
+                    synchronized(lock) {
+                        flushScheduled = false
+                        val current = cached
+                        if (profileDirty && current != null)
+                            saveLocked(context, current)
+                    }
+                }, maxOf(1L, delay), TimeUnit.MILLISECONDS)
+            } catch (e: Exception) {
+                flushScheduled = false
+            }
+        }
     }
 
     private fun seedLocked(context: Context,
@@ -147,7 +229,9 @@ object IntentStore {
                     IntentEngineCore.recordLaunch(profile,
                         app.packageName, app.category,
                         intentContext)
-                    saveLocked(appContext, profile)
+                    // v194: batched — no full encode
+                    // per launch any more (audit E-E1).
+                    markDirtyLocked(appContext, profile)
                 }
             } catch (e: Exception) {
                 // Learning must never break launching.
@@ -277,6 +361,53 @@ object IntentStore {
             saveLocked(context, profile)
         }
         SuggestionRefresh.tick++
+    }
+
+    /** v194 (Step 2e): a For now pick was dismissed
+     *  or ignored. Records the SOFT per-context
+     *  negative in the CURRENT time bucket only
+     *  (IntentEngineCore.recordIgnore) — the app
+     *  stops being suggested in this context while
+     *  the signal is fresh, is merely demoted as it
+     *  decays, and is never hard-banned. Written
+     *  immediately, like all explicit feedback. */
+    fun recordIgnore(context: Context, packageName: String) {
+        if (!learningConsented(context)) return
+        val intentContext = contextNow(context)
+        synchronized(lock) {
+            val profile = loadLocked(context)
+            IntentEngineCore.recordIgnore(profile, packageName,
+                intentContext.timeBucket, intentContext.nowMs)
+            saveLocked(context, profile)
+        }
+        SuggestionRefresh.tick++
+    }
+
+    // ---- v194 morning briefing day state ----
+    // Once-per-day bookkeeping for the briefing
+    // card, keyed by the USER's day (the day that
+    // started at the learned day-start hour), so a
+    // shift worker's "morning" briefing belongs to
+    // the day their shift started, not midnight's.
+    private const val BRIEFING_SHOWN_KEY = "briefingShownDay"
+    private const val BRIEFING_DISMISSED_KEY =
+        "briefingDismissedDay"
+
+    fun briefingShownDay(context: Context): String? =
+        prefs(context).getString(BRIEFING_SHOWN_KEY, null)
+
+    fun briefingDismissedDay(context: Context): String? =
+        prefs(context).getString(BRIEFING_DISMISSED_KEY, null)
+
+    fun markBriefingShown(context: Context, dayKey: String) {
+        prefs(context).edit()
+            .putString(BRIEFING_SHOWN_KEY, dayKey).apply()
+    }
+
+    fun markBriefingDismissed(context: Context,
+                              dayKey: String) {
+        prefs(context).edit()
+            .putString(BRIEFING_DISMISSED_KEY, dayKey).apply()
     }
 
     fun reset(context: Context) {

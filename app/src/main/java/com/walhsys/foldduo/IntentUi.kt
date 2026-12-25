@@ -659,6 +659,11 @@ fun IntentFeedbackDialog(app: AppEntry, apps: List<AppEntry>,
                 TextButton(onClick = {
                     IntentStore.feedback(context, app.packageName,
                         IntentFeedback.NOT_NOW)
+                    // v194: a "Not now" here is the
+                    // same dismissal — it teaches the
+                    // soft per-context negative too.
+                    IntentStore.recordIgnore(context,
+                        app.packageName)
                     onDismiss()
                 }) { Text(tr("Not now")) }
                 TextButton(onClick = {
@@ -718,9 +723,14 @@ fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
  *    the right moment) into this same stack.
  *    NO producer, NEVER renders in this build;
  *    no fake content is invented for it.
- *  - MORNING_BRIEFING: the producer lands in
- *    Step 2e (morning briefing capsule card).
- *    Registered now, NEVER renders in this build. */
+ *  - MORNING_BRIEFING: producer landed in
+ *    v194 (Step 2e) — see MorningBriefingState.
+ *    First expansion inside the user's learned
+ *    morning window, at most once per user-day,
+ *    content only from signals the launcher
+ *    already holds (the day's likely apps + the
+ *    weather glance state). No calendar, no new
+ *    data source. */
 enum class CapsuleCardType {
     FOR_NOW, CONTINUE_BROWSING, WALLET_MOMENT,
     MORNING_BRIEFING
@@ -731,7 +741,8 @@ enum class CapsuleCardType {
 fun capsuleCardTypeHasProducer(
         type: CapsuleCardType): Boolean =
     type == CapsuleCardType.FOR_NOW ||
-        type == CapsuleCardType.CONTINUE_BROWSING
+        type == CapsuleCardType.CONTINUE_BROWSING ||
+        type == CapsuleCardType.MORNING_BRIEFING
 
 /** Per-type relevance floor: below it the type
  *  is omitted entirely. FOR_NOW's floor mirrors
@@ -739,9 +750,13 @@ fun capsuleCardTypeHasProducer(
  *  (a FOR_NOW candidate is only ever built from
  *  a pick that already passed that gate, so the
  *  floor can never hide a previously-shown app
- *  card). The two producer-less types carry a
- *  placeholder floor for their future bricks.
- *  Pure, tested. */
+ *  card). WALLET_MOMENT carries a placeholder
+ *  floor for its future brick. MORNING_BRIEFING's
+ *  floor sits below BRIEFING_RELEVANCE (the fixed
+ *  relevance an eligible briefing carries): the
+ *  briefing's real gating is its own eligibility
+ *  (morning window + once per user-day + real
+ *  content), not a score. Pure, tested. */
 fun capsuleCardTypeThreshold(
         type: CapsuleCardType): Double =
     when (type) {
@@ -796,6 +811,99 @@ fun capsuleCardPlan(
         .map { it.key }
 }
 
+/** v194 (Step 2e, audit U7): the MORNING_BRIEFING
+ *  producer. The briefing is eligible only inside
+ *  the user's morning window — the first
+ *  [BRIEFING_WINDOW_HOURS] hours from their
+ *  day-start (learned by the shift-aware model,
+ *  05:00 until it learns otherwise) — at most
+ *  once per USER-day, and only with real content.
+ *  All pure, all tested. */
+const val BRIEFING_WINDOW_HOURS = 3
+
+/** The fixed plan relevance of an eligible
+ *  briefing: strong enough to lead the morning
+ *  stack, below a maximally-confident app pick.
+ *  The briefing's real gates are eligibility and
+ *  the once-per-day rule, not this number. */
+const val BRIEFING_RELEVANCE = 0.85
+
+/** True when [hour] is inside the morning window
+ *  that starts at [dayStartHour]. Circular. */
+fun inBriefingWindow(hour: Int, dayStartHour: Int): Boolean =
+    ((hour - dayStartHour) % 24 + 24) % 24 <
+        BRIEFING_WINDOW_HOURS
+
+/** The key of the USER-day containing [nowMs]:
+ *  the calendar date of (now - dayStart), so the
+ *  hours between midnight and day-start still
+ *  belong to the day that began yesterday at
+ *  day-start. A shift worker's briefing day is
+ *  their shift day, not the calendar's. */
+fun briefingDayKey(nowMs: Long, dayStartHour: Int,
+                   zone: java.time.ZoneId): String =
+    java.time.Instant.ofEpochMilli(nowMs)
+        .atZone(zone)
+        .minusHours(dayStartHour.toLong())
+        .toLocalDate().toString()
+
+/** The full eligibility gate, in one place:
+ *  inside the window, not shown yet today, not
+ *  dismissed today, and there is honest content
+ *  (at least one likely app — the weather line
+ *  alone is not a briefing). */
+fun morningBriefingEligible(inWindow: Boolean,
+                            shownDay: String?,
+                            dismissedDay: String?,
+                            todayKey: String,
+                            hasContent: Boolean): Boolean =
+    inWindow && hasContent &&
+        shownDay != todayKey && dismissedDay != todayKey
+
+/** v194: the briefing's content, probed by
+ *  CapsuleIntentProbe exactly like the For now
+ *  pick: the day's likely apps (top relevant
+ *  rankings for the current context) plus the
+ *  weather glance state when the glance already
+ *  has some. Nothing else — no calendar, no new
+ *  source (the audit's U7 boundary, and Barney's
+ *  instruction for this build). Empty picks =
+ *  no briefing today. */
+object MorningBriefingState {
+    var picks by mutableStateOf<
+        List<Pair<AppEntry, IntentRanking>>>(emptyList())
+    var pickApps by mutableStateOf<List<AppEntry>>(
+        emptyList())
+    var weather by mutableStateOf<WeatherInfo?>(null)
+    var dayKey: String? = null
+    val hasContent: Boolean get() = picks.isNotEmpty()
+    fun clear() {
+        picks = emptyList()
+        pickApps = emptyList()
+        weather = null
+        dayKey = null
+    }
+}
+
+/** v194 (Step 2e consistency fix, flagged in the
+ *  v193 handover): does anything earn the
+ *  intent-only minimised pill? The SAME relevance
+ *  floors as the expanded stack's plan
+ *  (capsuleCardPlan) apply: a browsing pick whose
+ *  card would be gated out of the stack (zero
+ *  real visits — relevance 0.0, below the 0.1
+ *  floor) must not raise the pill either. The
+ *  app pick in CapsuleIntentState already passed
+ *  capsuleIntentRelevant in the probe, which is
+ *  the FOR_NOW side of the same gate. Pure,
+ *  tested. */
+fun capsulePillShown(hasAppPick: Boolean,
+                     browsingVisits: Int?): Boolean =
+    hasAppPick || (browsingVisits != null &&
+        capsuleBrowsingRelevance(browsingVisits) >=
+            capsuleCardTypeThreshold(
+                CapsuleCardType.CONTINUE_BROWSING))
+
 /** v145 (Barney): Intent Engine in the expanded
  *  capsule — one For now / Continue smart card
  *  under the notification bubbles, identical home
@@ -826,9 +934,13 @@ object CapsuleIntentState {
         emptyList())
     var dismissedPkg: String? = null
     val shown: Boolean get() =
-        (pick != null &&
-            pick!!.first.packageName != dismissedPkg) ||
-            BrowsingForNowState.pick != null
+        // v194: the browsing side goes through
+        // capsulePillShown — the same relevance
+        // floor as the expanded stack (see there).
+        capsulePillShown(
+            pick != null &&
+                pick!!.first.packageName != dismissedPkg,
+            BrowsingForNowState.pick?.visits)
 }
 
 /** Capsule visible with no notifications iff a
@@ -852,6 +964,7 @@ fun CapsuleIntentProbe(prefs: Prefs,
             prefs.hiddenApps) {
         if (!enabled) {
             CapsuleIntentState.pick = null
+            MorningBriefingState.clear()
             return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.IO) {
@@ -873,9 +986,14 @@ fun CapsuleIntentProbe(prefs: Prefs,
                     context, apps,
                     excludedPackages = capsulePkgs +
                         context.packageName, limit = 8)
-                ranked.firstOrNull {
+                // v194: the relevant list rides
+                // along — its head is the For now
+                // pick, its top 3 are the morning
+                // briefing's likely apps.
+                val relevant = ranked.filter {
                     capsuleIntentRelevant(it.second) }
-                    ?.let { it to apps }
+                Triple(relevant.firstOrNull(), apps,
+                    relevant.take(3))
             }
         }
         CapsuleIntentState.pick = loaded?.first
@@ -885,7 +1003,41 @@ fun CapsuleIntentProbe(prefs: Prefs,
         // Browser same-device sync.
         withContext(Dispatchers.IO) {
             refreshBrowsingForNow(context,
-                BookSyncStore(context)) }
+                BookSyncStore(context))
+            // v194 (Step 2e): morning briefing
+            // eligibility, computed on the same
+            // probe beat. Content is set only when
+            // the full gate passes (window + once
+            // per user-day + real picks); otherwise
+            // the state is cleared so no stale
+            // briefing can render.
+            if (loaded == null) {
+                MorningBriefingState.clear()
+            } else {
+                val now = System.currentTimeMillis()
+                val dayStart =
+                    IntentStore.dayStartHour(context)
+                val key = briefingDayKey(now, dayStart,
+                    java.time.ZoneId.systemDefault())
+                val eligible = morningBriefingEligible(
+                    inBriefingWindow(
+                        IntentStore.contextNow(context, now)
+                            .hourOfDay, dayStart),
+                    IntentStore.briefingShownDay(context),
+                    IntentStore.briefingDismissedDay(
+                        context),
+                    key, loaded.third.isNotEmpty())
+                if (eligible) {
+                    MorningBriefingState.picks =
+                        loaded.third
+                    MorningBriefingState.pickApps =
+                        loaded.second
+                    MorningBriefingState.weather =
+                        glanceWeatherInfo(context)
+                    MorningBriefingState.dayKey = key
+                } else MorningBriefingState.clear()
+            }
+        }
     }
 }
 
@@ -923,12 +1075,23 @@ fun CapsuleIntentCard(prefs: Prefs,
         candidates += CapsuleCardCandidate(
             CapsuleCardType.CONTINUE_BROWSING,
             capsuleBrowsingRelevance(pick.visits)) }
+    // v194: the morning briefing joins the plan
+    // only while MorningBriefingState holds an
+    // eligible, unshown briefing (the probe gates
+    // window + once-per-day + content; the card
+    // marks it shown as it composes).
+    if (MorningBriefingState.hasContent)
+        candidates += CapsuleCardCandidate(
+            CapsuleCardType.MORNING_BRIEFING,
+            BRIEFING_RELEVANCE)
     for (type in capsuleCardPlan(candidates)) {
         when (type) {
             CapsuleCardType.FOR_NOW ->
                 CapsuleForNowAppCard(prefs)
             CapsuleCardType.CONTINUE_BROWSING ->
                 BrowsingForNowCard(prefs)
+            CapsuleCardType.MORNING_BRIEFING ->
+                MorningBriefingCard(prefs)
             // Registered types without a producer
             // never reach the plan; no fake card.
             else -> Unit
@@ -988,7 +1151,14 @@ fun CapsuleForNowAppCard(prefs: Prefs) {
                     CapsuleIntentState.pick = null
                     IntentStore.feedback(context,
                         app.packageName,
-                        IntentFeedback.NOT_NOW) },
+                        IntentFeedback.NOT_NOW)
+                    // v194: dismissing also teaches
+                    // the soft per-context negative —
+                    // this app stops being suggested
+                    // in THIS time bucket while the
+                    // signal is fresh (recordIgnore).
+                    IntentStore.recordIgnore(context,
+                        app.packageName) },
                     contentPadding =
                         androidx.compose.foundation.layout
                             .PaddingValues(
@@ -1057,7 +1227,11 @@ fun CapsuleForNowAppCard(prefs: Prefs) {
                         CapsuleIntentState.pick = null
                         IntentStore.feedback(context,
                             app.packageName,
-                            IntentFeedback.NOT_NOW) }) {
+                            IntentFeedback.NOT_NOW)
+                        // v194: same soft context
+                        // lesson as the card's ✕.
+                        IntentStore.recordIgnore(context,
+                            app.packageName) }) {
                         Text(tr("Not now"),
                             color = theme.onIsland,
                             fontSize = 12.sp) }
@@ -1071,6 +1245,97 @@ fun CapsuleForNowAppCard(prefs: Prefs) {
                         Text(tr("Don't suggest this"),
                             color = theme.onIsland,
                             fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** v194 (Step 2e): the morning briefing card —
+ *  the MORNING_BRIEFING producer's body. Renders
+ *  only while MorningBriefingState holds an
+ *  eligible briefing (probe-gated: learned
+ *  morning window, not shown/dismissed today,
+ *  real content). Content is ONLY what the
+ *  launcher already knows: the day's likely apps
+ *  (the probe's top relevant rankings) and the
+ *  weather glance state when the glance has one.
+ *  No calendar, no new data source. Composing
+ *  the card IS the showing: it marks the
+ *  user-day shown, so it can appear at most
+ *  once per day; the ✕ marks it dismissed for
+ *  the day instead. Same Suggested chrome as
+ *  the other capsule cards. */
+@Composable
+fun MorningBriefingCard(prefs: Prefs) {
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    val picks = MorningBriefingState.picks
+    val dayKey = MorningBriefingState.dayKey
+    if (picks.isEmpty() || dayKey == null) return
+    LaunchedEffect(dayKey) {
+        IntentStore.markBriefingShown(context, dayKey)
+    }
+    CapsuleSolidSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderColor = BookAiPurple,
+        borderWidth = 1.5.dp,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 2.dp)) {
+        Column(Modifier.padding(
+                horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Morning briefing"),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    IntentStore.markBriefingDismissed(
+                        context, dayKey)
+                    MorningBriefingState.clear() },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
+                    Text("✕", color = theme.onIsland,
+                        fontSize = 14.sp) }
+            }
+            MorningBriefingState.weather?.let { weather ->
+                Text(weather.text,
+                    color = theme.onIsland,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            Text(tr("Your usual starts"),
+                color = theme.onIsland.copy(alpha = .65f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp))
+            for ((app, _) in picks) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable {
+                            IslandState.minimise()
+                            launchApp(context, app) }
+                        .padding(top = 6.dp)) {
+                    AppIcon(app, showLabel = false,
+                        onLongPress = {},
+                        iconSize = 32f,
+                        dragManaged = true,
+                        suggested = true,
+                        a11yEnabled = false)
+                    Spacer(Modifier.width(10.dp))
+                    Text(app.label,
+                        color = theme.onIsland,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1)
                 }
             }
         }

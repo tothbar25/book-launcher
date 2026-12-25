@@ -8,10 +8,12 @@ import org.junit.Test
  *  multiple Intent card types + relevance gating.
  *  - the type registry: FOR_NOW and
  *    CONTINUE_BROWSING have real producers today;
- *    WALLET_MOMENT (Intent Wallet brick) and
- *    MORNING_BRIEFING (Step 2e) are registered
- *    but producer-less and must NEVER render —
- *    no fake content,
+ *    WALLET_MOMENT (Intent Wallet brick) is
+ *    registered but producer-less and must NEVER
+ *    render — no fake content. MORNING_BRIEFING
+ *    was producer-less at v193; its producer
+ *    landed in v194 (Step 2e) and V194Test pins
+ *    the new registry state,
  *  - gating: a candidate below its type's
  *    relevance floor is omitted ENTIRELY,
  *  - max one card per type (strongest wins),
@@ -36,11 +38,12 @@ class V193Test {
             CapsuleCardType.FOR_NOW))
         assertTrue(capsuleCardTypeHasProducer(
             CapsuleCardType.CONTINUE_BROWSING))
-        // No Intent Wallet app yet, no 2e briefing
-        // producer yet: registered, never render.
+        // No Intent Wallet app yet: registered,
+        // never renders. (MORNING_BRIEFING's
+        // producer landed in v194 — see V194Test.)
         assertFalse(capsuleCardTypeHasProducer(
             CapsuleCardType.WALLET_MOMENT))
-        assertFalse(capsuleCardTypeHasProducer(
+        assertTrue(capsuleCardTypeHasProducer(
             CapsuleCardType.MORNING_BRIEFING))
     }
 
@@ -62,9 +65,10 @@ class V193Test {
     @Test fun producerlessTypesNeverRender() {
         // Even a maximally "relevant" candidate for
         // a producer-less type is omitted entirely.
+        // (MORNING_BRIEFING left this set in v194:
+        // its producer is real now — V194Test.)
         val plan = capsuleCardPlan(listOf(
-            cand(CapsuleCardType.WALLET_MOMENT, 1.0),
-            cand(CapsuleCardType.MORNING_BRIEFING, 1.0)))
+            cand(CapsuleCardType.WALLET_MOMENT, 1.0)))
         assertTrue(plan.isEmpty())
     }
 

@@ -1,3 +1,156 @@
+# Boo(k) Launcher handover - v194 (0.194.0 / 200)
+
+Step 2e (feature build, after 2d): Intent
+upgrades, Launcher side. Sources: queue
+Step 2e; full-intent-engine audit W-S4 (rigid
+time model), W-S6 (no negative-context
+learning), E-E1 (full re-encode per launch),
+U4 (shift-aware time), U7 (morning briefing).
+Preserves: Island.kt / IslandOverlay.kt /
+MainActivity.kt / Taskbar.kt / SyncCore.kt /
+DiscoverFeed.kt / ProfileSecurity.kt ZERO
+diff — v190 overlay transform + solid
+contract, pancake squash, v191 fixes, v192
+Discovery ordering + Why-this scores (pinned
+below), v193 card plan/gating (one registry
+change: MORNING_BRIEFING has a producer now),
+v187 categories, Connected · live,
+no-dock-while-searching, home capsule path,
+taskbar window, package/cert all structural.
+Changed: IntentEngine.kt, IntentStore.kt,
+IntentUi.kt, Glance.kt (+11-line read-only
+weather accessor), I18n.kt (+2 keys EN+HU),
+docs/INTENT_ENGINE.md (time-model contract).
+
+What changed:
+1. Shift-aware time model. The profile now
+   keeps an aggregate per-hour launch
+   distribution (counts "h|<hour>" — NO
+   package in the key; recorded per launch,
+   seeded from the real system launch-hours).
+   learnedDayStartHour: first hour after the
+   longest quiet stretch (quiet <= half the
+   average hourly count, stretch >= 3h).
+   dayStartShift blends: 0 below 40 counted
+   launches (fixed buckets, exactly as
+   before), linear to full at 160, nothing
+   learned from a rhythm-less (24h-active)
+   distribution. contextNow assigns buckets
+   via forHourShifted(hour, shift); bucket
+   KEYS never move, historical weights keep
+   their recorded bucket. ACTIVATION, plainly:
+   ranking changes only for a user with 40+
+   counted launches AND a learnable rhythm,
+   and only in bucket assignment / the TIME
+   term. Contract for Step 5 documented in
+   docs/INTENT_ENGINE.md + code: the Browser's
+   divergent fixed boundaries (12-17/18-23)
+   must adopt this function + constants at
+   unification.
+2. Morning briefing (MORNING_BRIEFING
+   producer). Probe-gated: inside the morning
+   window (first 3h from the day-start,
+   learned or 05:00), not shown/dismissed on
+   the current USER-day (briefingDayKey =
+   date of now minus day-start — a shift
+   worker's day is their shift day), and real
+   content only: the day's likely apps (probe
+   top-3 relevant) + the weather glance state
+   when the glance has one (read-only from
+   its persisted cache; no fetch, no new
+   permission). NO calendar, NO new data
+   source. Plan relevance 0.85 (floor 0.5);
+   composing the card marks the day shown
+   (max once/day); the x-mark marks it
+   dismissed for the day.
+3. Ignore-teaches-something. The For now
+   card's x-mark, its "Not now", and the
+   feedback dialog's "Not now" now also call
+   IntentStore.recordIgnore -> a SOFT
+   per-context negative (contextNegativeApps,
+   "<bucket>|<pkg>", tag i, pruned/forgotten
+   with the context maps). Weight >= 1.0 (one
+   dismissal = 1.6, ~12 days at the 18d
+   context half-life) = not suggested in that
+   bucket; below, demoted ln(w+1)x16xcw.
+   Never dontSuggest; other buckets
+   untouched; explicit feedback unchanged.
+   With no ignores recorded the new term is
+   exactly 0.0 — v192 scores byte-identical
+   (V194Test pins: hour counts change no
+   score; other-bucket ignores change no
+   score; shift 0 == forHour for 24 hours).
+4. Batched profile writes. recordLaunch no
+   longer encodes the whole profile per
+   launch: dirty-marking + flush at most
+   once per 30s on the writer thread + one
+   scheduled flush. Feedback / recordIgnore /
+   reset / seed still write immediately.
+   HONEST LIMIT: a hard process kill inside
+   a window can lose <= 30s of launch
+   signals; everything older is on disk.
+5. Pill consistency (v193 handover flag):
+   CapsuleIntentState.shown now routes the
+   browsing side through capsulePillShown —
+   the SAME floor as the expanded stack. A
+   zero-visit browsing pick no longer raises
+   the intent-only minimised pill.
+
+Tests: manual JUnitCore (fresh
+kotlin-classes first, Gradle test classpath):
+V194Test 15/15, V193Test 9/9 (updated for
+the registry change), V192Test 12/12,
+V191Test 10/10, V190Test 5/5, V189Test 3/3,
+V188Test 6/6, IntentEngineTest 10/10,
+V153SyncTest 4/4; LogicTest 100 run, 1
+failure = noUntranslatedTrKeysV60, the
+PRE-EXISTING audit-M22 failure (same 2 old
+keys; both v194 keys carry HU). Build:
+assembleRelease + bundlePlayRelease + test
+compile, offline, lint excluded (not in
+offline cache), 18m48s. DEVICE-UNPROVEN.
+
+Artifacts:
+- out/book-launcher-v194.apk (6,701,657 B)
+  sha256 4b859898b566fb328ec7603b0d8c4d1bd8aa0ade9c822e2c861e985eb931a5c6
+- out/book-launcher-v194.aab (6,908,835 B)
+  sha256 a83274e8502dfd53c62d3caea8fdacaf29020e89adf8c946459d4ac9a3fec554
+vc200/0.194.0 aapt2, cert b0421d87...25abc
+(identical to v193 — direct install-over).
+No Play push.
+
+Morning test script (observable):
+1. Morning briefing: on the first capsule
+   expansion inside your morning window,
+   a "Morning briefing" card appears (your
+   likely apps, weather line if the glance
+   has one). It does NOT reappear on later
+   expansions the same day; x-mark dismisses
+   it for the day. Note: it needs relevant
+   picks to exist (same evidence bar as
+   For now) and your learned day-start —
+   on a fresh profile the window is
+   05:00-08:00.
+2. Dismissal lesson: dismiss a For now pick
+   with x-mark in one time of day; it should
+   stop being suggested in that time of day
+   for days, while still being suggestible
+   at other times. "Don't suggest" still
+   removes it everywhere, as before.
+3. Shift-aware time (slow-burn): only
+   observable once 40+ launches are counted
+   and your rhythm is learnable — Why this?
+   time reasons then follow YOUR day-start.
+   Nothing should change before that.
+4. Pill: a Continue browsing suggestion for
+   a site with no real visits must not raise
+   the minimised capsule pill on its own
+   any more.
+5. Preserves: capsule solid + v190 motion,
+   pancake, category drag, Discover order
+   and Why this? numbers as v192/v193,
+   Connected · live.
+
 # Boo(k) Launcher handover - v193 (0.193.0 / 199)
 
 Step 2d (feature build, after 2c): capsule

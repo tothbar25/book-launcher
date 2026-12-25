@@ -43,6 +43,29 @@ enum class IntentTimeBucket(val key: String) {
             in 17..22 -> EVENING
             else -> NIGHT
         }
+        /** v194 (Step 2e, audit W-S4/U4): the
+         *  shift-aware assignment. [shift] is the
+         *  learned day-start offset in hours
+         *  (IntentEngineCore.dayStartShift): the
+         *  fixed boundaries rotate by it, so a
+         *  shift worker whose day starts at 17:00
+         *  gets MORNING at 17:00. Shift 0 is
+         *  byte-identical to forHour — the cold
+         *  start and the no-data case. The bucket
+         *  KEYS never change; only which bucket a
+         *  clock hour maps to. CONTRACT for the
+         *  Step 5 unification: bucket assignment
+         *  is a per-app context concern computed
+         *  from (hour, dayStartShift) with the
+         *  constants in IntentEngineCore; the
+         *  Browser's divergent fixed boundaries
+         *  (12–17/18–23) must adopt this same
+         *  function + constants when the cores
+         *  unify, or the shared brain's timeApps
+         *  keys will disagree across apps. */
+        fun forHourShifted(hour: Int, shift: Int):
+                IntentTimeBucket =
+            forHour(((hour - shift) % 24 + 24) % 24)
         fun fromKey(key: String?): IntentTimeBucket =
             entries.firstOrNull { it.key == key } ?: MORNING
     }
@@ -77,7 +100,13 @@ data class IntentContext(
     val timeBucket: IntentTimeBucket,
     val weekend: Boolean,
     val previousPackage: String? = null,
-    val nowMs: Long
+    val nowMs: Long,
+    // v194: the raw clock hour, so recordLaunch can
+    // feed the shift-aware learner's per-hour
+    // distribution (counts key "h|<hour>"). -1 =
+    // unknown (older callers/tests): no hour signal
+    // is recorded, buckets behave exactly as before.
+    val hourOfDay: Int = -1
 )
 
 data class DecayedWeight(val value: Double, val updatedAtMs: Long) {
@@ -97,6 +126,17 @@ data class IntentProfile(
     val globalCategories: MutableMap<String, DecayedWeight> = mutableMapOf(),
     val surfaceCategories: MutableMap<String, DecayedWeight> = mutableMapOf(),
     val negativeApps: MutableMap<String, DecayedWeight> = mutableMapOf(),
+    // v194 (Step 2e, audit W-S6): SOFT per-context
+    // negatives, keyed "<bucket>|<pkg>". Dismissing
+    // or ignoring a For now pick in a time bucket
+    // teaches THIS map only: the app is demoted —
+    // and, while the signal is fresh, not suggested
+    // at all — in that bucket, and unaffected in
+    // every other bucket. It decays with the same
+    // half-life as the positive time weights, and
+    // it is NEVER a hard ban (dontSuggest is the
+    // only hard ban, and only the user sets it).
+    val contextNegativeApps: MutableMap<String, DecayedWeight> = mutableMapOf(),
     // v192 (audit W-S2): REAL launch counts beside the
     // decayed weights, keyed "g|<pkg>", "s|<surface>|<pkg>",
     // "t|<bucket>|<pkg>", "d|<weekday|weekend>|<pkg>",
@@ -163,6 +203,10 @@ object IntentEngineCore {
     private const val CONTEXT_HALF_LIFE = 18.0
     private const val TRANSITION_HALF_LIFE = 24.0
     private const val NEGATIVE_HALF_LIFE = 45.0
+    // v194: soft per-context negatives (recordIgnore).
+    const val IGNORE_BUMP = 1.6
+    const val IGNORE_SUPPRESS_AT = 1.0
+    private const val IGNORE_PENALTY = 16.0
     private const val TRANSITION_WINDOW_MS = 45L * 60_000L
     private const val NOT_NOW_MS = 7L * 24 * 3600_000L
 
@@ -201,6 +245,12 @@ object IntentEngineCore {
             key(context.timeBucket.key, packageName), 0.9, now,
             CONTEXT_HALF_LIFE)
         count(profile, "t|" + key(context.timeBucket.key, packageName))
+        // v194: per-hour launch distribution for the
+        // shift-aware learner — an aggregate over ALL
+        // apps (no package in the key), so it describes
+        // the user's rhythm, never one app's habits.
+        if (context.hourOfDay in 0..23)
+            count(profile, "h|" + context.hourOfDay)
         bump(profile.dayApps,
             key(if (context.weekend) "weekend" else "weekday",
                 packageName), 0.38, now, CONTEXT_HALF_LIFE)
@@ -257,6 +307,13 @@ object IntentEngineCore {
                 min(6.0, current + add), nowMs)
             val ck = "t|$k"
             profile.counts[ck] = (profile.counts[ck] ?: 0) + count
+            // v194: the seed's real per-hour system
+            // counts also feed the rhythm learner, so
+            // a long-time user's day-start can be
+            // learned from day one instead of after
+            // weeks of fresh launches.
+            val hk = "h|$hour"
+            profile.counts[hk] = (profile.counts[hk] ?: 0) + count
         }
         profile.seededAtMs = nowMs
         prune(profile, nowMs)
@@ -289,6 +346,119 @@ object IntentEngineCore {
         prune(profile, nowMs)
     }
 
+    /** v194 (Step 2e, audit W-S6): a For now pick was
+     *  dismissed/ignored in [bucket]. Records the soft
+     *  per-context negative ONLY (see
+     *  IntentProfile.contextNegativeApps): no global
+     *  negative, no notNowUntil, never dontSuggest.
+     *  One dismissal weighs [IGNORE_BUMP]; while the
+     *  decayed weight is at/above
+     *  [IGNORE_SUPPRESS_AT] the app is not suggested
+     *  in this bucket at all; below that it is merely
+     *  demoted by the rank penalty. With the context
+     *  half-life (18 days — the same decay as the
+     *  positive time weights) a single dismissal
+     *  suppresses for ~12 days, then fades. */
+    fun recordIgnore(profile: IntentProfile, packageName: String,
+                     bucket: IntentTimeBucket, nowMs: Long) {
+        if (packageName.isBlank()) return
+        bump(profile.contextNegativeApps,
+            key(bucket.key, packageName), IGNORE_BUMP, nowMs,
+            CONTEXT_HALF_LIFE)
+        prune(profile, nowMs)
+    }
+
+    // ---- v194 shift-aware time model (audit W-S4/U4) ----
+
+    /** Launches needed before ANY learned shift is
+     *  trusted, and before it is trusted fully. The
+     *  applied shift blends linearly between the two:
+     *  shift = round(targetShift x confidence). */
+    const val LEARN_MIN_TOTAL = 40
+    const val LEARN_FULL_TOTAL = 160
+
+    /** Per-hour launch totals from the profile's
+     *  aggregate "h|<hour>" counts (recordLaunch +
+     *  seed). Index = clock hour 0..23. */
+    fun hourTotals(profile: IntentProfile): IntArray {
+        val out = IntArray(24)
+        for ((k, v) in profile.counts) {
+            if (!k.startsWith("h|")) continue
+            val hour = k.substring(2).toIntOrNull() ?: continue
+            if (hour in 0..23) out[hour] += v
+        }
+        return out
+    }
+
+    /** The learned day-start hour, or null when the
+     *  rhythm is not learnable yet: fewer than
+     *  [LEARN_MIN_TOTAL] counted launches, or no
+     *  quiet stretch of >= 3 hours (a user active
+     *  around the clock has no day-start to learn —
+     *  the fixed buckets stay). The day-start is
+     *  the first hour after the LONGEST quiet
+     *  stretch, where quiet = no more than half
+     *  the average hourly count (floor 1, so a
+     *  very light user still has quiet hours).
+     *  Ties: longer stretch,
+     *  then the candidate whose start hour has the
+     *  most launches (real wake evidence), then
+     *  the smallest hour — deterministic. */
+    fun learnedDayStartHour(totals: IntArray): Int? {
+        if (totals.size != 24) return null
+        val total = totals.sum()
+        if (total < LEARN_MIN_TOTAL) return null
+        val quietAt = max(1.0, total / 24.0 * 0.5)
+        fun quiet(h: Int) = totals[h] <= quietAt
+        var bestLen = 0
+        var bestStart = -1
+        for (s in 0..23) {
+            if (!quiet(s) || quiet((s + 23) % 24)) continue
+            var len = 0
+            while (len < 24 && quiet((s + len) % 24)) len++
+            if (len < 3 || len >= 24) continue
+            val start = (s + len) % 24
+            val better = len > bestLen ||
+                (len == bestLen && (bestStart < 0 ||
+                    totals[start] > totals[bestStart] ||
+                    (totals[start] == totals[bestStart] &&
+                        start < bestStart)))
+            if (better) { bestLen = len; bestStart = start }
+        }
+        return if (bestStart >= 0) bestStart else null
+    }
+
+    /** The day-start shift to APPLY right now, in
+     *  -12..+12 hours: 0 until [LEARN_MIN_TOTAL]
+     *  counted launches, then blended toward the
+     *  learned target as data grows, fully applied
+     *  at [LEARN_FULL_TOTAL]. The target is the
+     *  circular distance from the fixed 05:00
+     *  day-start to the learned one. */
+    fun dayStartShift(profile: IntentProfile): Int {
+        val totals = hourTotals(profile)
+        val learned = learnedDayStartHour(totals) ?: return 0
+        val total = totals.sum()
+        val confidence = ((total - LEARN_MIN_TOTAL).toDouble() /
+            (LEARN_FULL_TOTAL - LEARN_MIN_TOTAL))
+            .coerceIn(0.0, 1.0)
+        var target = learned - 5
+        while (target > 12) target -= 24
+        while (target < -12) target += 24
+        return kotlin.math.round(target * confidence).toInt()
+    }
+
+    /** v194 (Step 2e, audit E-E1): the batched-write
+     *  decision for IntentStore — a dirty profile is
+     *  flushed once the batch window has elapsed
+     *  since the last flush; inside the window the
+     *  caller schedules one delayed flush instead of
+     *  encoding on every launch. Pure. */
+    fun profileFlushDue(dirty: Boolean, nowMs: Long,
+                        lastFlushMs: Long,
+                        windowMs: Long): Boolean =
+        dirty && nowMs - lastFlushMs >= windowMs
+
     fun forgetApp(profile: IntentProfile, packageName: String) {
         profile.globalApps.remove(packageName)
         profile.negativeApps.remove(packageName)
@@ -303,6 +473,9 @@ object IntentEngineCore {
         profile.timeApps.removeApp()
         profile.dayApps.removeApp()
         profile.transitions.removeApp()
+        // v194: forgetting an app forgets its soft
+        // context negatives too.
+        profile.contextNegativeApps.removeApp()
         // v192: forget the app's counts too (every count key
         // ends with the package, or is "x|<pkg>|<other>").
         profile.counts.keys.removeAll { it == "g|$packageName" ||
@@ -333,12 +506,29 @@ object IntentEngineCore {
             ?: profile.lastPackage?.takeIf {
                 now - profile.lastPackageAtMs in 1..TRANSITION_WINDOW_MS }
         val seen = mutableSetOf<String>()
+        // v194: the soft per-context negative for THIS
+        // bucket. Zero for every profile that predates
+        // v194 and for every app never dismissed in
+        // this bucket — in both cases ranking is
+        // byte-identical to v192.
+        fun contextNegative(pkg: String): Double =
+            profile.contextNegativeApps[
+                key(context.timeBucket.key, pkg)]
+                ?.at(now, CONTEXT_HALF_LIFE) ?: 0.0
         return candidates.asSequence()
             .filter { it.packageName.isNotBlank() &&
                 it.packageName !in excludedPackages &&
                 seen.add(it.packageName) &&
                 !isSuppressed(profile, it.packageName,
-                    context.surface, now) }
+                    context.surface, now) &&
+                // A fresh dismissal in this bucket
+                // removes the app from THIS bucket's
+                // suggestions until the signal decays
+                // below the threshold (~12 days for a
+                // single dismissal). Other buckets
+                // are untouched; it is never a ban.
+                contextNegative(it.packageName) <
+                    IGNORE_SUPPRESS_AT }
             .map { candidate ->
                 val pkg = candidate.packageName
                 val global = profile.globalApps[pkg]
@@ -397,7 +587,16 @@ object IntentEngineCore {
                     transition * 1.4 + categorySurface * 0.35
                 val score = parts.sumOf { it.second } +
                     candidate.seedScore.coerceIn(0.0, 20.0) -
-                    ln(negative + 1.0) * 22.0
+                    ln(negative + 1.0) * 22.0 -
+                    // v194: below the suppression
+                    // threshold the context negative
+                    // still demotes (decayed dismissals
+                    // fade through this term before
+                    // they vanish). Zero when the app
+                    // was never dismissed in this
+                    // bucket — v192 scores unchanged.
+                    ln(contextNegative(pkg) + 1.0) *
+                        IGNORE_PENALTY * cw
                 val confidence = (evidence / (evidence + 5.5))
                     .coerceIn(0.0, 1.0)
                 // Honesty guards: a contextual reason whose
@@ -540,11 +739,22 @@ object IntentEngineCore {
         pruneMap(profile.globalCategories, GLOBAL_HALF_LIFE, 40)
         pruneMap(profile.surfaceCategories, CONTEXT_HALF_LIFE, 80)
         pruneMap(profile.negativeApps, NEGATIVE_HALF_LIFE, 180)
+        // v194: context negatives prune with the other
+        // context maps, same half-life and cap.
+        pruneMap(profile.contextNegativeApps,
+            CONTEXT_HALF_LIFE, 280)
         // v192: counts live exactly as long as the weight
         // they annotate — a count whose weight was pruned
         // (or whose app was uninstalled) is dropped, so the
         // map stays bounded by the weight maps.
         profile.counts.keys.retainAll(profile.counts.keys.filter {
+            // v194: "h|<hour>" rhythm counts are
+            // aggregate (no package) and bounded at
+            // 24 keys by construction — they live as
+            // long as the profile does.
+            if (it.startsWith("h|"))
+                return@filter it.substring(2)
+                    .toIntOrNull() in 0..23
             val rest = it.substring(2)
             when (it.substring(0, 2)) {
                 "g|" -> rest in profile.globalApps
@@ -649,6 +859,10 @@ object IntentEngineCore {
             if (out.length > MAX_PROFILE_CHARS) break
         }
         weights("n", profile.negativeApps)
+        // v194: soft context negatives (tag i) ride
+        // with the other feedback sections, ahead of
+        // the relearnable positive weights.
+        weights("i", profile.contextNegativeApps)
         weights("g", profile.globalApps)
         weights("s", profile.surfaceApps)
         weights("t", profile.timeApps)
@@ -705,6 +919,7 @@ object IntentEngineCore {
                 "c" -> profile.globalCategories
                 "k" -> profile.surfaceCategories
                 "n" -> profile.negativeApps
+                "i" -> profile.contextNegativeApps
                 else -> null
             }
             for (line in lines.drop(1)) {

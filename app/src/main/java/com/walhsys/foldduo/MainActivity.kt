@@ -16084,7 +16084,15 @@ fun SettingSwitch(title: String, subtitle: String, checked: Boolean, darkBg: Boo
                         subtitle.takeIf { it.isNotBlank() }
                             ?.let { tr(it) })) }
             .padding(vertical = 7.dp)) {
-        Column(Modifier.weight(1f)) {
+        // v197: end padding reserves a clear zone
+        // before the On/Off label + switch. Without
+        // it a wrapped subtitle line could end flush
+        // at the column edge and butt straight into
+        // the state label ("...each other — noOn
+        // pairing" on the Intent Network page,
+        // Barney's v195 screenshot).
+        Column(Modifier.weight(1f)
+                .padding(end = 12.dp)) {
             Text(tr(title), color = LocalDuoTheme.current.onSheet, fontSize = 16.sp)
             if (subtitle.isNotBlank()) Text(tr(subtitle), color = LocalDuoTheme.current.onSheet.copy(alpha = .7f), fontSize = 12.sp)
         }

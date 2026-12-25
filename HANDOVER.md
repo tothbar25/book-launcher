@@ -1,3 +1,458 @@
+# Boo(k) Launcher handover - v205 (0.205.0 / 211)
+
+THE OVERLAY REWRITE — all six migration
+steps of the rewrite design
+(workspace/ecosystem/capsule-overlay-
+rewrite-design-2026-12-25.md) in ONE build,
+each step its own section below with its
+own executing tests and its own verdict
+line, per Barney's authorisation (25 Dec
+19:58: "All six steps in one build,
+sectioned"; directive 19:44: "Don't patch,
+rewrite it right — sample the launcher").
+
+The design's proven premise: the capsule
+COMPOSITION was already shared since v148
+(one CapsuleRoot, one SideIsland, one
+morph, one shared retract intercept, one
+footer). Every overlay fault lived in the
+overlay HOST's parallel driver stack — a
+stored phase shadow, the
+CapsuleMotionMachine, a ~200-line
+refresh() re-derivation, a settle protocol,
+a ~1,000-line geometry stack and a
+permanent touch-proxy window. The rewrite
+deletes the parallel stack; the overlay
+host now drives the SAME surface home
+drives, through one contract.
+
+NON-NEGOTIABLES, and how each was kept:
+(a) HOME FROZEN — home's only change is
+composing the Step 0 wrapper with the
+no-op outputs it always effectively had;
+no home behaviour code was touched at any
+step (CapsuleRoot/SideIsland byte-identical;
+the retract intercept, footer and data
+path untouched).
+(b) The notification data path is untouched
+at every step — no Island.kt data code, no
+listener, no state writes changed; refresh's
+policy inputs/outputs are the same values,
+only their consumer changed.
+(c) The historical race guards were
+re-homed and test-pinned BEFORE the
+machine was deleted: v188's settle
+ownership → capsuleSettleAcceptedForKind +
+the applier (Step 2, pinned there and in
+the re-pointed V188Test); v161's dwell
+re-arm → CapsuleDwellArbiter (Step 3,
+pinned in V147/V160/V205); v44's crossing
+guard → untouched in refresh's derivation
+(it was never the machine's; it feeds the
+target, as before — the guard's inputs and
+its phase arithmetic are byte-identical).
+(d) The SHEET MODEL STAYS (v199 design):
+full-screen sheet only while expanded,
+grow before the morph, shrink after the
+retract lands, tap-outside consumed as a
+collapse. What changed is WHO drives it:
+the applier, under the landing rule.
+
+Base: v204 tip (7837503) on branch v202.
+Six step commits (bcd1722, c172129,
+e55eac2, d0bcfb7, 69a9151, c8cca56,
+4e18119) + this documentation commit.
+DEVICE-UNPROVEN. Barney's device pass
+(morning test plan §50) is the acceptance
+test; nothing below claims a device
+behaviour is proven.
+
+## SECTION 0 — name the surface
+
+NEW CapsuleSurface (CapsuleSurface.kt) is
+the one capsule surface behind the host
+contract (design §2.2). It wraps
+CapsuleRoot (untouched) and owns the
+settle conversion both hosts used to
+hand-roll at their call sites: the Squash
+settle passes through from CapsuleRoot's
+onSettled; the Morph settle is derived
+ONCE, inside the surface, from the
+morph-running falling edge. It also feeds
+the new onTouchStreamActive output from a
+NON-CONSUMING Initial-pass pointer
+observer (sees every down/up before the
+children, consumes nothing — the stream
+the surface itself receives is
+bit-identical to the unwrapped one).
+Outputs: onDriverSettled(source),
+onLandingFrame, onTouchStreamActive.
+Home composes it with no-op outputs; the
+overlay service composes it with its real
+ones; the service's own morphWasRunning
+bookkeeping field is deleted.
+Tests (V205Test, executing): structural
+pins — both hosts compose CapsuleSurface;
+CapsuleRoot(prefs, occurs EXACTLY ONCE in
+the whole main tree (inside the surface);
+the settle conversion + the Initial-pass
+observer live in the surface; the service
+no longer carries the edge bookkeeping.
+What does NOT execute: the Compose layout
+itself (no harness can); the conversion
+logic the tests pin is source-level, the
+surface's runtime behaviour is §50's to
+prove.
+VERDICT (Step 0): DONE — compiles, pins
+green, home frozen. Device-unproven.
+
+## SECTION 1 — kill the phase shadow
+
+The host stored THREE shadows of
+IslandState.mode (the phase int + two
+composition mirrors). It now stores ONE:
+overlayTarget: CapsuleWindowKind, derived
+by the pure overlayCapsuleTarget /
+capsuleWindowKindForPhase (Island.kt),
+composed over the untouched
+overlayCapsulePhase policy core. The
+composition reads the target directly
+(expanded = target is Expanded, pancaked
+= target is Pancake, shown = target is
+not Hidden). The legacy phase Int survives
+only as a computed getter
+(capsuleKindLegacyPhase) for the consumers
+that still take an Int (exclusion rects,
+the dwell arm, the outside-touch rule) —
+computed on the spot, never stored.
+setPhase still drove the machine in this
+step; only the representation changed.
+Tests (V205Test, executing the real
+functions): the derivation's semantics
+across the policy grid (hidden / mini /
+expanded / ringing / show-window /
+library / pancake); the phase↔kind
+round-trip for every phase; the composed
+derivation equals the phase derivation
+mapped (one derivation, not two);
+source pins that the mirrors and the
+stored phase are gone.
+VERDICT (Step 1): DONE — one
+representation, derivation pinned.
+Device-unproven.
+
+## SECTION 2 — extract the window applier
+
+NEW CapsuleWindowApplier (MotionEngine.kt)
+is the host's ONLY path to window
+geometry. Geometry is a pure function of
+the host latch (CapsuleGeometryKey: target
+kind + sheet span + replying + mini width,
+anchor, surface dims, undo state, dock
+side — computed from the same readings the
+params builders consume, in the same
+beat). The applier's rules are the
+design's:
+- GROWTH applies in the flip beat (the
+  window is full-size BEFORE the morph's
+  first frame).
+- A SHRINK is held at the larger geometry
+  until the owning driver settles
+  (capsuleSettleAcceptedForKind — the v188
+  ownership table re-homed onto kinds).
+- The Expanded→Mini shrink additionally
+  waits for the LANDING: driver completion
+  AND a presented frame of the minimised
+  branch, either order (the v203
+  CapsuleLandingGate, moved inside the
+  applier — the landing gate promoted to
+  the applier's defining rule).
+- NO application while a touch stream is
+  active: a demanded application is held
+  and flushed at stream end ONLY if earned
+  by then. This is the rule that closes
+  the geometry-flap channel (diagnosis
+  Part B): a notification repost
+  re-deriving the latch mid-drag can no
+  longer reach the window under the
+  finger — reposts/policy updates reach
+  the applier as latch inputs, never
+  updateViewLayout directly.
+- One accepted settle per episode; a
+  target change resets the settle and the
+  gate (the v188/v203 guards, re-homed).
+- A same-kind latch change (sheet span,
+  reply state, a scalar input) applies in
+  its own beat — no settle exists for it.
+setPhase is DELETED. applyTarget is the
+funnel (it still runs visibility, the
+anchor recompose, both exclusion posts
+and the dwell arm on every call, as the
+old funnel did); executeGeometry is the
+only syncWindowParams caller —
+wm.updateViewLayout occurs exactly once
+in the host (pinned). DiagLog extended
+per the design: EVERY applier application
+is logged with its beat (via = refresh /
+summon / crossing / settle / landing /
+touch-end / raise / rebuild), the parity
+checker §50 reads. The machine survived
+this step for dwell only.
+Tests (V205Test, executing the REAL
+applier): exactly two applications per
+expand→retract cycle (grow in the flip
+beat via=refresh, shrink via=landing,
+nothing between however prodded); the
+presented-first signal order releases at
+the settle; a 50-beat repost storm during
+an active touch stream issues ZERO
+commands and flushes exactly once at
+stream end with the current latch; an
+unearned shrink never flushes at touch
+end; pancake shrink is the Squash's
+alone, duplicates no-op; the reply span
+(same kind, sheet down/up) applies in its
+own beat; a mid-retract target change
+resets settle+gate so stale signals can
+never release a later shrink. V204Test
+Section 2 re-pointed at the new line
+format + the single-window-path pins.
+What does NOT execute: updateViewLayout
+itself (Android-bound) — the applier's
+commands are what the host applies, and
+they are what the tests read.
+VERDICT (Step 2): DONE — one path, two
+beats, touch-hold pinned. Device-unproven.
+
+## SECTION 3 — delete CapsuleMotionMachine
+
+Deleted: CapsuleMotionMachine,
+CapsuleMotionState, capsuleMotionState,
+the state-based capsuleSettleAccepted.
+Their duties were re-homed BEFORE the
+deletion (design §5): settle ownership →
+Step 2's kind table; the landing gate →
+inside the applier (Step 2); dwell → NEW
+CapsuleDwellArbiter (this step), the
+machine's dwell half verbatim: the same
+deadline+target re-arm returns the LIVE
+token (v161 — refresh storms cannot
+postpone the dwell); a real target change
+invalidates tokens (from applyTarget, as
+goTo once did); due() fires exactly once
+and only at/after the deadline; the host
+refreshes on a due (the derivation lands
+the capsule). CapsuleSettleSource
+survives — it is the surface's settle
+vocabulary. armMachineDwell became
+armDwell(target) on the arbiter.
+Tests re-pointed (the intercept cases are
+UNTOUCHED): V188Test (ownership matrix on
+kinds; applier segments incl. the landing
+completion), V147Test's one-driver script
+(now the applier + arbiter driven as the
+host drives them), V160Test
+(no-double-play/interrupt/reverse on the
+applier; dwell stale-epoch on the
+arbiter), V199Test's sheet-span case (the
+APPLIED latch is the sheet's lifetime),
+V203Test's two machine cases (the REAL
+retract intercept still drives to
+completion under the test clock; the
+applier holds/releases — and
+resetClosesAStaleHold stands unchanged:
+the gate class survives, inside the
+applier). V205Test adds the arbiter pins
+(re-arm/invalidation/clear) and the
+structural pin: no main source declares
+or instantiates the machine, its enum, or
+the state-based mappings.
+VERDICT (Step 3): DONE — machine deleted,
+guards pinned on their new homes first.
+Device-unproven.
+
+## SECTION 4 — the touch proxy is
+## reply-span only
+
+The proxy window existed for the
+service's whole life (parked at 1×1
+since v203). Now it exists ONLY while a
+reply is being typed. buildProxyWindow
+factors the v163/v110 listener VERBATIM
+(forwarding, ACTION_OUTSIDE retract,
+pancake fallback); buildWindow creates
+the proxy only when a window is born
+mid-reply; NEW syncProxyPresence —
+called on every refresh, and the onCreate
+reply collector routes every replyEditing
+flip through refresh — creates it when a
+reply starts and removes it when the
+reply ends. touchProxyParams loses its
+parked branch (for the span, the params
+are the exact rect); capsuleProxyParked
+is deleted with the always-on proxy it
+described. Every proxy consumer was
+already null-safe (applyTarget,
+executeGeometry, raise/rebuild, onDestroy).
+Named behaviour note: creating the window
+at the span's start is the same mid-
+episode window creation raiseAboveTaskbar
+and rebuildWindows already perform.
+Tests: V203Test's proxy case re-pointed
+(predicate gone; lifecycle pinned by
+source; the tracker stream cases it
+protected are untouched and still
+execute), V199Test's sheet-parking case
+re-pointed, V205Test step-4 pin (params
+carry no parked branch; birth is
+reply-gated). What does NOT execute: the
+window add/remove itself (Android-bound)
+— pinned by source, stated plainly.
+VERDICT (Step 4): DONE — proxy reduced
+to the reply span. Device-unproven.
+
+## SECTION 5 — bury the geometry stack
+
+DELETED, each verified at zero production
+callers first, tombstones in place:
+CapsuleWindowGeometry +
+capsuleWindowGeometryInitial/Step/
+RearmHold (the v142–v145 window driver),
+capsuleCalibrationAllowed,
+CAPSULE_WINDOW_HOLD_MS +
+capsuleWindowHoldActive, the duplicate
+capsuleWindowKind, capsuleOverlayWindowXPx
++ capsuleOverlayAnchorEdgePx (v147
+explicit-X; gravity anchoring since
+v150), capsuleOverlayRootOffsetXPx,
+capsuleTouchableRectDp +
+capsuleRegionFieldName +
+capsuleFallbackWindowDimsDp (the v151/v152
+reflective-region model),
+capsuleFixedRootWidthDp +
+capsuleFixedRootOffsetDp (v181/v185
+fixed-strip root), CAPSULE_VISUAL_WINDOW_
+WIDTH_DP + capsuleVisualWindowWidthPx
+(v174 strip), capsuleProxyExpandedHeightDp
+(Island.kt). KEPT (live): the exact-rect
+dims, display/physical surface readings,
+gravity + dock-edge + latched-edge +
+explicit-X, visual-window size + the
+fixed-size latch, the flags functions,
+forward offset, outside-touch rule,
+capsuleWindowIsSheet, capsuleShowExpanded,
+and capsuleWindowXPx (test-pinned
+arithmetic — a named survivor, not a
+driver). One consolidation found on the
+way: capsuleWindowKind duplicated Step 1's
+capsuleWindowKindForPhase exactly; it is
+deleted, the Island.kt derivation is the
+one.
+Test surgery mirrors the v202 Item G
+precedent (a mechanism and its pins are
+deleted together, with notes): V144Test.kt
+deleted whole (its subject was the
+driver); dead-subject methods removed
+from V140/V142/V143/V145/V147/V149/V151/
+V152/V153/V156/V157/V165/V174/V181/V182/
+V185, each with a tombstone note (the
+live cases in those files stand);
+V141/V150 lost only their dead assertions
+and keep their methods on live subjects.
+Count effect, reconciled in Gates.
+V205Test step-5 pin: no buried declaration
+exists in any main source; the survivors
+are present.
+VERDICT (Step 5): DONE — no second
+geometry driver remains to be mistaken
+for the path. Device-unproven.
+
+## SECTION 6 — close the stale-window gap
+
+refresh() — the render-driving beat,
+every IslandState change — now checks
+windowsStale FIRST, before any target or
+geometry work, and rebuilds the windows
+in place (rebuildWindows) when the
+persisted built stamp differs from the
+installed build. Pre-v205 the check ran
+only inside onStartCommand and
+refreshNow's intent choice: a surviving
+service that received no start command
+rendered the old build indefinitely —
+exactly the stale pre-v204 window whose
+two-For-now-cards segment poisoned the
+v204 overlay verdict. buildWindow
+persists the fresh stamp, so the tooth
+fires once per update; rebuildWindows'
+own closing refresh re-checks clean.
+Tests (V205Test): the capsuleWindowsStale
+matrix executes (pinned since v176/v179);
+the placement is source-pinned (the check
+precedes proxy/target work inside
+refresh). The rebuild itself is
+Android-bound and does not execute here.
+VERDICT (Step 6): DONE — a surviving
+window from an older build can no longer
+silently render; §50 step 1 proves it on
+device. Device-unproven.
+
+## Gates
+
+- Full suite (manual JUnitCore, the
+  established harness): 722 run / 12
+  failures — the failure SET is byte-for-
+  byte the v204 baseline 12 (LogicTest
+  noUntranslatedTrKeysV60, V136ExportTest
+  sourceScanFindsNoUnclassifiedPrefKey,
+  V160Test pairedDeviceLastVerifiedRoundTrip,
+  V163Test visualWindowNeverTouchable,
+  V164Test dotsWindowed + thresholdAndVersion,
+  V166Test capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test versionIs183,
+  V178Test versionIs184, V179Test
+  versionIs185). ZERO new failures.
+  Count reconciliation: 731 (v204) − 28
+  removed dead-subject cases (Step 5:
+  V140×1, V142×3, V143×2, V144×2, V145×2,
+  V147×4, V149×4, V151×1, V152×2, V153×1,
+  V156×1, V157×1, V165×1, V174×1, V181×1,
+  V182×1, V185×1) + 19 new V205Test cases
+  = 722.
+- Per-step targeted suites were run green
+  (baseline-only failures) at every step
+  commit before the next step began.
+- Cert: b0421d87…25abc (apksigner,
+  verified on the shipped APK) — the key
+  pinned since v54; direct install-over
+  v204. versionCode 211 / versionName
+  0.205.0 (aapt badging, verified).
+- APK: book-launcher-v205.apk, 6,767,193
+  bytes, SHA-256
+  1df423465cd29f173b4d7cdacdbab045e2eb1
+  eeb459787fad3084903868b813e.
+- AAB: book-launcher-v205.aab, 6,967,912
+  bytes, SHA-256
+  2a22aaf99c34c76f3dafa475a4527d4ce5f656
+  9f875b06ec8509fcd961fec3d2.
+- Changelog EN+HU (Changelog.kt +
+  CHANGELOG.md); CURRENT_VERSION_CODE
+  210 → 211.
+- Acceptance: morning test plan §50 —
+  build-stamp confirmation FIRST (the
+  Step 6 tooth makes a stale overlay
+  impossible to mistake), then the
+  design's 9-step side-by-side with the
+  geometry-log reading (applications only
+  at sanctioned beats). If a device pass
+  still fails with a CLEAN geometry log,
+  the design's own §5 verdict applies:
+  the fault is below the app layer and no
+  further code should be written from
+  this design alone.
+- DEVICE-UNPROVEN.
+
 # Boo(k) Launcher handover - v204 (0.204.0 / 210)
 
 Two separately-reported sections, per

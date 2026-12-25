@@ -581,6 +581,56 @@ fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
     else -> 2
 }
 
+/** v205 Step 1 (capsule-overlay rewrite design
+ *  §3 step 1): phase + mode-expanded -> the
+ *  window TARGET kind — the ONE representation
+ *  of IslandState.mode the overlay host stores
+ *  and consumes. Phase 1 with the mode expanded
+ *  is the Expanded window; phase 1 minimised
+ *  is Mini. Pure. */
+fun capsuleWindowKindForPhase(phase: Int,
+        expanded: Boolean): CapsuleWindowKind = when {
+    phase == 0 -> CapsuleWindowKind.Hidden
+    phase == 2 -> CapsuleWindowKind.Pancake
+    expanded -> CapsuleWindowKind.Expanded
+    else -> CapsuleWindowKind.Mini
+}
+
+/** v205 Step 1: THE overlay target derivation —
+ *  the policy core above, mapped onto the
+ *  window kind in one pure step. The overlay
+ *  host's refresh derives its target through
+ *  exactly this composition (its post-guard
+ *  phase goes through capsuleWindowKindForPhase
+ *  with the same expanded reading). Pure. */
+fun overlayCapsuleTarget(hasEvents: Boolean,
+        launcherForeground: Boolean,
+        expanded: Boolean, callActive: Boolean,
+        nowMs: Long, showUntilMs: Long,
+        libraryForeground: Boolean = false):
+        CapsuleWindowKind =
+    capsuleWindowKindForPhase(
+        overlayCapsulePhase(hasEvents,
+            launcherForeground, expanded, callActive,
+            nowMs, showUntilMs, libraryForeground),
+        expanded)
+
+/** v205 Step 1: the legacy Int reading of a
+ *  target kind, for the consumers that still
+ *  take a phase Int (exclusion rects, the
+ *  dwell arm, the outside-touch rule). Computed
+ *  from the kind on the spot — never stored, so
+ *  it can never shadow or drift from the
+ *  target. Round-trips with
+ *  capsuleWindowKindForPhase. Pure. */
+fun capsuleKindLegacyPhase(
+        kind: CapsuleWindowKind): Int = when (kind) {
+    CapsuleWindowKind.Hidden -> 0
+    CapsuleWindowKind.Pancake -> 2
+    CapsuleWindowKind.Mini,
+    CapsuleWindowKind.Expanded -> 1
+}
+
 /** v104 (Barney 20 Dec: "Ongoing call still keeps the
  *  capsule minimal instead of going back to pancake in
  *  3s on overlay" — supersedes v69's never-pancake):

@@ -121,4 +121,99 @@ class V205Test {
         assertFalse(source("IslandOverlay.kt")
             .contains("morphWasRunning"))
     }
+
+    // ---- Step 1: one representation of the mode ----
+
+    @Test fun targetDerivationSemantics() {
+        // No events / launcher foreground: hidden.
+        assertEquals(CapsuleWindowKind.Hidden,
+            overlayCapsuleTarget(hasEvents = false,
+                launcherForeground = false,
+                expanded = false, callActive = false,
+                nowMs = 1_000L, showUntilMs = 0L))
+        assertEquals(CapsuleWindowKind.Hidden,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = true,
+                expanded = false, callActive = false,
+                nowMs = 1_000L, showUntilMs = 9_000L))
+        // Expanded mode: the Expanded window.
+        assertEquals(CapsuleWindowKind.Expanded,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = false,
+                expanded = true, callActive = false,
+                nowMs = 1_000L, showUntilMs = 0L))
+        // Ringing call, minimised mode: full
+        // capsule kind (Mini — phase 1 without
+        // the expanded mode).
+        assertEquals(CapsuleWindowKind.Mini,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = false,
+                expanded = false, callActive = true,
+                nowMs = 1_000L, showUntilMs = 0L))
+        // Inside the show window: Mini; past it:
+        // Pancake. On the Library surface the
+        // pancake comes at the deadline too.
+        assertEquals(CapsuleWindowKind.Mini,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = false,
+                expanded = false, callActive = false,
+                nowMs = 1_000L, showUntilMs = 4_000L))
+        assertEquals(CapsuleWindowKind.Pancake,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = false,
+                expanded = false, callActive = false,
+                nowMs = 5_000L, showUntilMs = 4_000L))
+        assertEquals(CapsuleWindowKind.Pancake,
+            overlayCapsuleTarget(hasEvents = true,
+                launcherForeground = false,
+                expanded = false, callActive = false,
+                nowMs = 5_000L, showUntilMs = 4_000L,
+                libraryForeground = true))
+    }
+
+    @Test fun targetPhaseRoundTrip() {
+        // The stored representation is the kind;
+        // the legacy Int is a pure reading of it
+        // and round-trips for every phase.
+        for (phase in listOf(0, 1, 2))
+            for (expanded in listOf(false, true))
+                assertEquals(phase,
+                    capsuleKindLegacyPhase(
+                        capsuleWindowKindForPhase(
+                            phase, expanded)))
+        // And the target derivation IS the phase
+        // derivation composed with the mapping —
+        // one derivation, not two.
+        for (expanded in listOf(false, true))
+            for (call in listOf(false, true))
+                assertEquals(
+                    capsuleWindowKindForPhase(
+                        overlayCapsulePhase(true, false,
+                            expanded, call, 2_000L,
+                            1_000L),
+                        expanded),
+                    overlayCapsuleTarget(true, false,
+                        expanded, call, 2_000L, 1_000L))
+    }
+
+    @Test fun phaseShadowIsGone() {
+        val overlay = source("IslandOverlay.kt")
+        // No stored composition mirrors of the
+        // mode, no stored phase int.
+        assertFalse(overlay.contains("visual" +
+            "Phase"))
+        assertFalse(overlay.contains("visual" +
+            "Expanded"))
+        assertFalse(overlay.contains(
+            "var overlayPhase"))
+        // The one stored representation exists.
+        assertTrue(overlay.contains(
+            "var overlayTarget"))
+        // The derivation lives in Island.kt.
+        val island = source("Island.kt")
+        assertTrue(island.contains(
+            "fun overlayCapsuleTarget("))
+        assertTrue(island.contains(
+            "fun capsuleWindowKindForPhase("))
+    }
 }

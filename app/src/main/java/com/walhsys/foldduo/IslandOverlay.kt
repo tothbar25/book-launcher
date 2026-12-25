@@ -1158,9 +1158,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
         SupervisorJob() + Dispatchers.Main)
     private var dwellWakeup: Job? = null
     private var dwellWakeupToken = -1L
-    // Compose-observed phase: 0 hidden, 1 full capsule,
-    // 2 edge pancake (see overlayCapsulePhase).
-    private var overlayPhase by mutableStateOf(0)
+    // v205 Step 1: THE one representation of
+    // IslandState.mode in this host — the window
+    // TARGET kind, derived from the mode by the
+    // pure derivation in Island.kt and written
+    // only by the driver funnel. Pre-v205 this
+    // host kept three stored shadows of the mode
+    // (the phase int and two composition
+    // mirrors); the mirrors are deleted and the
+    // phase int survives only as this computed
+    // reading for the consumers that still take
+    // an Int — computed on the spot, never
+    // stored, so it cannot drift.
+    private var overlayTarget by mutableStateOf(
+        CapsuleWindowKind.Hidden)
+    private val overlayPhase: Int
+        get() = capsuleKindLegacyPhase(overlayTarget)
     private var wasLauncherForeground = false
     // v43: while the pancake AnimatedContent is the one
     // animation, SideIsland's appearing scale/fade is
@@ -1253,8 +1266,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // sequence home never has; it is deleted, and
     // the machine epoch is the only token in this
     // host.
-    private var visualPhase by mutableStateOf(0)
-    private var visualExpanded by mutableStateOf(false)
+    // v205 Step 1: the two composition mirrors
+    // that lived here are DELETED — the
+    // composition reads overlayTarget directly
+    // (its Expanded kind is the old expanded
+    // mirror; its Pancake kind is the old
+    // phase-2 reading). One representation.
     // v199 A: the composition-side sheet flag
     // (see syncSheetActive) — the root's top
     // padding keys off it, flipping in the same
@@ -2214,7 +2231,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         // capsule can appear minimised.
                         CapsuleIntentProbe(prefs,
                             IslandState.events.value)
-                        if (visualPhase != 0 &&
+                        if (overlayTarget !=
+                                CapsuleWindowKind.Hidden &&
                             (IslandState.events.value.isNotEmpty() ||
                                 CapsuleIntentState.shown ||
                                 IslandState.undoDismissActive(
@@ -2307,9 +2325,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // two outputs.
                             CapsuleSurface(prefs,
                                 islandLeft = islandLeft,
-                                expanded = visualExpanded,
+                                expanded = overlayTarget ==
+                                    CapsuleWindowKind.Expanded,
                                 pancaked =
-                                    visualPhase == 2,
+                                    overlayTarget ==
+                                        CapsuleWindowKind.Pancake,
                                 miniWidthDp =
                                     miniContainerDp(),
                                 // v163: recorded home
@@ -2350,7 +2370,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     capsuleAppearAnimated(
                                         homeSurface = false,
                                         pancaked =
-                                            visualPhase == 2,
+                                            overlayTarget ==
+                                                CapsuleWindowKind
+                                                    .Pancake,
                                         overlayAppear =
                                             IslandState
                                                 .overlayAppearAnimated
@@ -2475,13 +2497,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     android.view.MotionEvent
                         .ACTION_OUTSIDE) {
                 if (capsuleOutsideTouchRetracts(
-                        visualPhase,
+                        overlayPhase,
                         IslandState.mode.value ==
                             CapsuleMode.Expanded,
                         IslandState.replyEditing.value))
                     IslandState.tapOutsideExpanded()
                 true
-            } else if (visualPhase != 2) {
+            } else if (overlayTarget !=
+                    CapsuleWindowKind.Pancake) {
                 // v163: forward the whole stream
                 // into the visual CapsuleRoot.
                 // Offset from both windows' real
@@ -2568,7 +2591,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         proxy.addOnLayoutChangeListener { v, _, _, _,
                 _, _, _, _, _ ->
             if (v.width > 0 && v.height > 0)
-                applyCapsuleExclusion(v, visualPhase)
+                applyCapsuleExclusion(v, overlayPhase)
         }
         // v188 (M3 audit §7.1): this listener's
         // ONLY job is the v183 dock-edge latch.
@@ -2643,7 +2666,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 // pill area, never a full-width
                 // band.
                 expanded = phase == 1 &&
-                    visualExpanded,
+                    overlayTarget ==
+                        CapsuleWindowKind.Expanded,
                 replying = IslandState.replyEditing.value,
                 islandLeft = islandLeft(prefs),
                 windowWidthDp = view.width / density,
@@ -2910,7 +2934,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // over the launcher (the dead Done button).
         if (phase != previous)
             suppressAppear = phase == 2 || previous == 2
-        overlayPhase = phase
+        // v205 Step 1: the phase is stored as the
+        // window TARGET it derives — the one
+        // representation of the mode in this host.
+        overlayTarget = capsuleWindowKindForPhase(
+            phase, IslandState.mode.value ==
+                CapsuleMode.Expanded)
         val view = root ?: return
         val prefs = PrefsStore.get(this)
         val expanded = IslandState.mode.value ==
@@ -2987,8 +3016,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // landing a frame into the clipped morph
         // clips like the home edge instead of
         // re-laying-out content mid-flight.
-        visualPhase = phase
-        visualExpanded = expanded
+        // v205 Step 1: the composition mirrors
+        // that used to be written here are gone —
+        // overlayTarget (written at this funnel's
+        // head) is the only visual state.
         // v109 root cause: pancake flush in
         // back-gesture inset with no exclusion —
         // system pilfered tap/swipe. Mirror taskbar

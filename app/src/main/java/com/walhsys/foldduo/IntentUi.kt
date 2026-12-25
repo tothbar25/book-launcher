@@ -695,6 +695,107 @@ fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
         ranking.evidence >= 2.0 &&
         ranking.confidence >= 0.25
 
+/** v193 (Step 2d; Barney 24 Dec): capsule card
+ *  TYPE REGISTRY. The expanded capsule carries
+ *  several Intent card types as ONE scrollable
+ *  stack — at most ONE card per type, ordered by
+ *  current relevance, and a type whose relevance
+ *  signals are absent or weak is OMITTED
+ *  ENTIRELY: no empty placeholder, no "nothing
+ *  here" card (e.g. a loyalty moment only exists
+ *  at the shop it belongs to).
+ *  A type renders only when it has a real
+ *  producer TODAY:
+ *  - FOR_NOW: the Intent-ranked app pick
+ *    (CapsuleIntentState, gated by
+ *    capsuleIntentRelevant) — real.
+ *  - CONTINUE_BROWSING: the top browsing
+ *    suggestion from Boo(k) Browser same-device
+ *    sync (BrowsingForNowState) — real.
+ *  - WALLET_MOMENT: Intent Wallet does not exist
+ *    yet — registered so the Wallet brick plugs
+ *    its moment surfacing (ticket / loyalty at
+ *    the right moment) into this same stack.
+ *    NO producer, NEVER renders in this build;
+ *    no fake content is invented for it.
+ *  - MORNING_BRIEFING: the producer lands in
+ *    Step 2e (morning briefing capsule card).
+ *    Registered now, NEVER renders in this build. */
+enum class CapsuleCardType {
+    FOR_NOW, CONTINUE_BROWSING, WALLET_MOMENT,
+    MORNING_BRIEFING
+}
+
+/** True only for types with a real backing
+ *  producer in this build. Pure, tested. */
+fun capsuleCardTypeHasProducer(
+        type: CapsuleCardType): Boolean =
+    type == CapsuleCardType.FOR_NOW ||
+        type == CapsuleCardType.CONTINUE_BROWSING
+
+/** Per-type relevance floor: below it the type
+ *  is omitted entirely. FOR_NOW's floor mirrors
+ *  the confidence gate in capsuleIntentRelevant
+ *  (a FOR_NOW candidate is only ever built from
+ *  a pick that already passed that gate, so the
+ *  floor can never hide a previously-shown app
+ *  card). The two producer-less types carry a
+ *  placeholder floor for their future bricks.
+ *  Pure, tested. */
+fun capsuleCardTypeThreshold(
+        type: CapsuleCardType): Double =
+    when (type) {
+        CapsuleCardType.FOR_NOW -> 0.25
+        CapsuleCardType.CONTINUE_BROWSING -> 0.1
+        CapsuleCardType.WALLET_MOMENT -> 0.5
+        CapsuleCardType.MORNING_BRIEFING -> 0.5
+    }
+
+/** Cross-type relevance of a browsing suggestion:
+ *  the Browser's real visit counts, mapped to
+ *  0..1 (10+ visits saturates). Zero visits =
+ *  no evidence = below the floor, so a record
+ *  without real visits no longer earns a card.
+ *  Pure, tested. */
+fun capsuleBrowsingRelevance(visits: Int): Double =
+    (visits.coerceAtLeast(0) / 10.0)
+        .coerceAtMost(1.0)
+
+/** One candidate card: a type plus its current
+ *  relevance score (0..1). */
+data class CapsuleCardCandidate(
+    val type: CapsuleCardType,
+    val relevance: Double)
+
+/** The v193 plan: which card types render, in
+ *  order. Rules (Barney's spec): producer-backed
+ *  types only; relevance at/above the type's
+ *  floor (weak or absent signals omit the type
+ *  ENTIRELY); at most ONE card per type (the
+ *  strongest candidate wins); ordered by
+ *  relevance, strongest first, registry order
+ *  breaks ties deterministically. Pure, tested. */
+fun capsuleCardPlan(
+        candidates: List<CapsuleCardCandidate>):
+        List<CapsuleCardType> {
+    val best = LinkedHashMap<CapsuleCardType, Double>()
+    for (c in candidates) {
+        if (!capsuleCardTypeHasProducer(c.type))
+            continue
+        if (c.relevance <
+                capsuleCardTypeThreshold(c.type))
+            continue
+        val cur = best[c.type]
+        if (cur == null || c.relevance > cur)
+            best[c.type] = c.relevance
+    }
+    return best.entries
+        .sortedWith(compareByDescending<
+            Map.Entry<CapsuleCardType, Double>> {
+            it.value }.thenBy { it.key.ordinal })
+        .map { it.key }
+}
+
 /** v145 (Barney): Intent Engine in the expanded
  *  capsule — one For now / Continue smart card
  *  under the notification bubbles, identical home
@@ -795,15 +896,58 @@ fun CapsuleIntentCard(prefs: Prefs,
             !prefs.intentCapsuleEnabled ||
             prefs.intentPausedUntil >
                 System.currentTimeMillis()) return
+    // v193 (Step 2d): the footer is a PLAN of
+    // card types (registry above), not a fixed
+    // pair of cards. Candidates are built only
+    // from real state; weak or absent types are
+    // omitted entirely; surviving cards render
+    // strongest-first inside the same scrollable
+    // capsule column (M15), under the same v190
+    // overlay transform — the plan only decides
+    // WHICH cards compose, never layout, window
+    // sizing or the morph.
+    val appPick = CapsuleIntentState.pick
+    // Pre-v193 semantics kept: a dismissed pick
+    // suppresses the whole footer until the
+    // probe replaces it.
+    if (appPick != null &&
+            appPick.first.packageName ==
+                CapsuleIntentState.dismissedPkg) return
+    val candidates =
+        mutableListOf<CapsuleCardCandidate>()
+    if (appPick != null)
+        candidates += CapsuleCardCandidate(
+            CapsuleCardType.FOR_NOW,
+            appPick.second.confidence)
+    BrowsingForNowState.pick?.let { pick ->
+        candidates += CapsuleCardCandidate(
+            CapsuleCardType.CONTINUE_BROWSING,
+            capsuleBrowsingRelevance(pick.visits)) }
+    for (type in capsuleCardPlan(candidates)) {
+        when (type) {
+            CapsuleCardType.FOR_NOW ->
+                CapsuleForNowAppCard(prefs)
+            CapsuleCardType.CONTINUE_BROWSING ->
+                BrowsingForNowCard(prefs)
+            // Registered types without a producer
+            // never reach the plan; no fake card.
+            else -> Unit
+        }
+    }
+}
+
+/** v193: the For now / Continue app card,
+ *  extracted unchanged from CapsuleIntentCard
+ *  (the v145-v192 body, incl. the v192 deeper
+ *  Why this? with magnitudes). Renders only
+ *  when the plan includes FOR_NOW. */
+@Composable
+fun CapsuleForNowAppCard(prefs: Prefs) {
     val context = LocalContext.current
     val theme = LocalDuoTheme.current
     var whyOpen by remember { mutableStateOf(false) }
     val pickApps = CapsuleIntentState.pickApps
-    val appPick = CapsuleIntentState.pick
-    if (appPick == null) {
-        BrowsingForNowCard(prefs)
-        return
-    }
+    val appPick = CapsuleIntentState.pick ?: return
     val (app, ranking) = appPick
     if (app.packageName ==
             CapsuleIntentState.dismissedPkg) return
@@ -931,7 +1075,6 @@ fun CapsuleIntentCard(prefs: Prefs,
             }
         }
     }
-    BrowsingForNowCard(prefs)
 }
 
 /** v153: browsing For now card (browser.suggestions

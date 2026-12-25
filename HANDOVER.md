@@ -1,3 +1,141 @@
+# Boo(k) Launcher handover - v193 (0.193.0 / 199)
+
+Step 2d (feature build, after 2c): capsule
+multiple Intent card types + relevance gating.
+Sources: queue Step 2d, Barney's 24 Dec spec
+(max one card per type, scrollable stack,
+irrelevant types omitted entirely — Clubcard
+only in Tesco), intent-engine audit capsule
+sections (U6/U7 producers stay future bricks).
+Capsule solid contract + v190 overlay
+transform (IslandOverlay.kt / Island.kt zero
+diff), pancake squash, v191 fixes (SyncCore.kt
+zero diff), v192 Discovery/Why-this
+(IntentEngine.kt / IntentStore.kt /
+DiscoverFeed.kt zero diff), v187 categories,
+Connected · live, no-dock-while-searching,
+home capsule path (MainActivity.kt zero diff)
+and taskbar window (Taskbar.kt zero diff) all
+untouched. Only IntentUi.kt changed in main
+sources (+ version/changelog files).
+
+What changed:
+- Card-type registry (IntentUi.kt):
+  CapsuleCardType { FOR_NOW, CONTINUE_BROWSING,
+  WALLET_MOMENT, MORNING_BRIEFING } with
+  capsuleCardTypeHasProducer / Threshold /
+  capsuleBrowsingRelevance / capsuleCardPlan
+  (all pure, V193Test-pinned). A type renders
+  only with a real producer TODAY: FOR_NOW
+  (Intent-ranked app pick) and
+  CONTINUE_BROWSING (top Boo(k) Browser
+  suggestion) are real; WALLET_MOMENT is
+  registered for the Intent Wallet brick's
+  moment surfacing and MORNING_BRIEFING for
+  Step 2e's briefing producer — both have NO
+  producer, NEVER render, and no content is
+  invented for them.
+- Relevance gating: capsuleCardPlan keeps a
+  candidate only at/above its type floor
+  (FOR_NOW 0.25 = the ranking confidence,
+  mirroring capsuleIntentRelevant's floor, so
+  no previously-shown app card can vanish;
+  CONTINUE_BROWSING 0.1 against a relevance
+  derived from the Browser's REAL visit
+  counts, visits/10 saturating at 1.0).
+  Consequence, deliberate per spec: a synced
+  browsing record with zero visits no longer
+  earns a card (pre-v193 any record rendered).
+  Weak/absent type = omitted entirely, no
+  placeholder.
+- Max one per type (strongest candidate wins)
+  and ordering by relevance, strongest first,
+  registry order breaks ties. Consequence:
+  when browsing relevance beats the app
+  pick's confidence, Continue browsing now
+  renders ABOVE the For now app card (order
+  was fixed app-first before v193).
+- CapsuleIntentCard is now the plan dispatch;
+  the app card body was extracted unchanged
+  into CapsuleForNowAppCard (v145–v192 body,
+  incl. v192 deeper Why this?) and
+  BrowsingForNowCard is untouched. The
+  dismissed-pick footer suppression is kept
+  exactly. The plan only decides WHICH cards
+  compose inside the existing scrollable
+  column (M15) — no layout, window sizing or
+  morph code touched, so the v190 transform
+  and the v189 no-measured-loop rule hold by
+  construction. Minimised pill logic (v148,
+  CapsuleIntentState.shown) untouched: note a
+  zero-visit browsing pick can still raise
+  the intent-only pill while the expanded
+  stack now omits its card as too weak —
+  pill behaviour is settled v148 scope, the
+  gate governs the expanded stack.
+- Privacy contract unchanged: on-device only,
+  no new permissions/endpoints/telemetry; the
+  browsing relevance uses counts the Browser
+  already publishes in its suggestion records.
+
+Tests: manual JUnitCore (Gradle test
+classpath, fresh kotlin-classes dirs
+prepended): V193Test 9/9, V192Test 12/12,
+V191Test 10/10, V190Test 5/5, V189Test 3/3,
+V188Test 6/6, IntentEngineTest 10/10,
+V153SyncTest 4/4; combined with LogicTest:
+159 run, 1 failure = noUntranslatedTrKeysV60,
+the PRE-EXISTING audit-M22 failure (same 2
+old keys; this diff adds zero tr() calls).
+Build: assembleRelease + bundlePlayRelease +
+test compile, offline, lint excluded (not in
+offline cache). DEVICE-UNPROVEN.
+
+Build note: the first assemble in this run
+packaged the stale bundleReleaseClasses jar
+(byte-identical to v192 — caught by aapt2
+badging showing vc198) and was rebuilt;
+final artifacts below are verified vc199.
+
+Artifacts:
+- out/book-launcher-v193.apk (6,685,273 B)
+  sha256 9a5f671811d3ef2dc6ec3b157439a8a52337077d172547b2c6b292f00e3f8b23
+- out/book-launcher-v193.aab (6,895,891 B)
+  sha256 00fe6272cd9bebe2ec93f15f6988c9cc3a1fee8e7744fe1eceff598f27756a4f
+vc199/0.193.0 aapt2, cert b0421d87...25abc
+(identical to v192 — direct install-over).
+
+Morning test script (observable):
+1. Two card types, one stack: with a For now
+   app suggestion AND a Continue browsing
+   suggestion both live, expand the capsule
+   (home and over another app): both cards
+   appear in the one scrollable stack, each
+   once, each with its Why this?, and the
+   stack scrolls as before (M15).
+2. Order by relevance: the card with the
+   stronger current signal sits on top. A
+   heavily-visited browsing site (10+ visits)
+   should outrank a lukewarm app pick; a
+   strong app pick should outrank a
+   barely-visited site.
+3. Gating: a browsing suggestion for a site
+   with no real visits behind it must NOT
+   appear at all — no empty card, no
+   placeholder. Likewise with no relevant
+   app pick, no For now card (as before).
+4. No ghost types: there must be NO Wallet
+   or morning-briefing card anywhere — those
+   types are registered in code only and show
+   nothing until their apps/producers exist.
+5. Regressions: capsule still solid black,
+   expand/retract motion unchanged (v190),
+   pancake swipe unchanged, category drag
+   still lands and stays, Discover order and
+   Why this? numbers unchanged from v192.
+
+---
+
 # Boo(k) Launcher handover - v192 (0.192.0 / 198)
 
 Step 2c (feature build, after the 2b fix

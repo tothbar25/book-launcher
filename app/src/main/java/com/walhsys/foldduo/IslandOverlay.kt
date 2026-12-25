@@ -9,10 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -414,6 +417,33 @@ fun capsuleDisplaySizePx(currentWidthPx: Int,
         currentWidthPx to currentHeightPx
     else fallbackWidthPx.coerceAtLeast(1) to
         fallbackHeightPx.coerceAtLeast(1)
+
+/** v200: surface dims for the expanded stack's
+ *  height cap — the PHYSICAL display's dp size
+ *  when that read is available, else the
+ *  service-metrics fallback. The v150 finding
+ *  stands in this file: a service-context
+ *  WindowManager's currentWindowMetrics can
+ *  describe the larger inner surface while the
+ *  capsule is on the cover, and v199 C left
+ *  the cap reading exactly that source, so on
+ *  the cover the cap exceeded the stack's
+ *  natural height, the scroll never engaged
+ *  and the physical screen clipped the stack
+ *  (Barney's v199 video: the Boo(k) card cut
+ *  mid-body at the display's bottom edge).
+ *  The cap is the one consumer that must
+ *  describe the panel actually in use; window
+ *  sizing stays on the gravity/latch path.
+ *  Pure. */
+fun capsulePhysicalSurfaceDp(physicalWidthDp: Int,
+                             physicalHeightDp: Int,
+                             fallbackWidthDp: Int,
+                             fallbackHeightDp: Int):
+        Pair<Int, Int> =
+    if (physicalWidthDp > 0 && physicalHeightDp > 0)
+        physicalWidthDp to physicalHeightDp
+    else fallbackWidthDp to fallbackHeightDp
 
 /** Root offset inside the window, px: window
  *  x + this + display width = display width
@@ -1517,6 +1547,45 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return config.screenWidthDp to config.screenHeightDp
     }
 
+    /** v200: the PHYSICAL display's dp size —
+     *  DisplayManager's default display real
+     *  size, which follows the panel actually
+     *  in use (cover vs inner) instead of this
+     *  service's WindowManager metrics (the
+     *  v150 caveat above). Used ONLY for the
+     *  dims handed to CapsuleRoot — the stack
+     *  cap's inputs — via the pure
+     *  capsulePhysicalSurfaceDp chooser;
+     *  actualSurfaceDp remains the source for
+     *  the anchor clamp and window geometry,
+     *  whose gravity anchoring is indifferent
+     *  to an oversized reading. Any failure
+     *  reads 0 and the chooser falls back. */
+    private fun physicalSurfaceDp(): Pair<Int, Int> {
+        val (fallbackW, fallbackH) = actualSurfaceDp()
+        var pw = 0; var ph = 0
+        try {
+            val display = getSystemService(
+                DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (display != null) {
+                val size = Point()
+                @Suppress("DEPRECATION")
+                display.getRealSize(size)
+                val density = resources
+                    .displayMetrics.density
+                if (density > 0f) {
+                    pw = kotlin.math.round(
+                        size.x / density).toInt()
+                    ph = kotlin.math.round(
+                        size.y / density).toInt()
+                }
+            }
+        } catch (e: Exception) { }
+        return capsulePhysicalSurfaceDp(
+            pw, ph, fallbackW, fallbackH)
+    }
+
     /** v149: CURRENT display bounds px — the
      *  display in use, current orientation.
      *  Never maximumWindowMetrics (largest
@@ -2090,7 +2159,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // the physical edge; the
                             // settled shrink removes
                             // only inward invisible area.
-                            val surfaceDp = actualSurfaceDp()
+                            // v200: the dims handed to
+                            // the root are the
+                            // PHYSICAL display's (the
+                            // stack cap's inputs) —
+                            // the service-metrics
+                            // reading can describe
+                            // the inner surface while
+                            // the capsule is on the
+                            // cover (v150), which left
+                            // the cap too tall to
+                            // bind and the stack
+                            // clipped at the physical
+                            // bottom edge (v199 video).
+                            val surfaceDp =
+                                physicalSurfaceDp()
                             val density = resources
                                 .displayMetrics.density
                             // v163: visual state flips
@@ -3099,81 +3182,26 @@ fun capsuleProxyParked(
         kind: CapsuleWindowKind): Boolean =
     capsuleWindowIsSheet(kind)
 
-@Composable
-fun CapsuleOverlayTransformContent(
-        expanded: Boolean,
-        islandLeft: Boolean,
-        animatorScale: Float,
-        onRunningChange: (Boolean) -> Unit,
-        modifier: Modifier = Modifier,
-        content: @Composable (Boolean) -> Unit) {
-    val progress = remember {
-        Animatable(if (expanded) 1f else 0f) }
-    // Which content the retract keeps showing
-    // until the transform lands (see header).
-    // Expanding shows the expanded content from
-    // the flip-beat composition itself via the
-    // `expanded ||` term below, so this state
-    // only carries the retract tail.
-    var contentExpanded by remember {
-        mutableStateOf(expanded) }
-    var miniSize by remember {
-        mutableStateOf(IntSize.Zero) }
-    var expSize by remember {
-        mutableStateOf(IntSize.Zero) }
-    // One driver, one running report: the same
-    // edges the morph's isRunning produced, so
-    // the pancake sequencing and the machine's
-    // single-owner settle are untouched.
-    LaunchedEffect(Unit) {
-        snapshotFlow { progress.isRunning }
-            .distinctUntilChanged()
-            .collect { onRunningChange(it) }
-    }
-    LaunchedEffect(expanded) {
-        val spec = tween<Float>(
-            a11yAnimationDurationMs(
-                CAPSULE_MORPH_TWEEN_MS, animatorScale),
-            easing = FastOutSlowInEasing)
-        if (expanded) {
-            contentExpanded = true
-            progress.animateTo(1f, spec)
-        } else {
-            progress.animateTo(0f, spec)
-            // Reached only when the retract ran
-            // to completion (a retarget cancels
-            // this effect inside animateTo, so a
-            // reversed retract never swaps early).
-            contentExpanded = false
-        }
-    }
-    val showExpanded = expanded || contentExpanded
-    Box(modifier,
-        contentAlignment = if (islandLeft)
-            Alignment.TopStart else Alignment.TopEnd) {
-        if (showExpanded) {
-            Box(Modifier
-                .onSizeChanged { expSize = it }
-                .graphicsLayer {
-                    scaleX =
-                        capsuleOverlayTransformScale(
-                            miniSize.width, expSize.width,
-                            progress.value)
-                    scaleY =
-                        capsuleOverlayTransformScale(
-                            miniSize.height,
-                            expSize.height,
-                            progress.value)
-                    transformOrigin = TransformOrigin(
-                        if (islandLeft) 0f else 1f, 0f)
-                }) { content(true) }
-        } else {
-            Box(Modifier
-                .onSizeChanged { miniSize = it }
-            ) { content(false) }
-        }
-    }
-}
+/** v200: CapsuleOverlayTransformContent is
+ *  DELETED (it lived here, v190-v199). Barney's
+ *  v199 video, frame-analysed in HANDOVER,
+ *  proved the overlay-only graphicsLayer scale
+ *  a hold -> full-size slide -> cut at ~3/4 of
+ *  the retract: a layer scale shuttling
+ *  between two windows (pill in the small
+ *  window, stack in the sheet) can never be
+ *  the home motion, which is a layout
+ *  animation inside one composition. The
+ *  overlay transition is now SideIsland's
+ *  morph itself (MainActivity.kt) running
+ *  inside the sheet, so the pill is a layout
+ *  element of the same composition through
+ *  the whole flight. capsuleOverlayTransform
+ *  Scale (above) survives: the v199-B HOME
+ *  retract layer still uses its arithmetic,
+ *  inside the home composition/window where
+ *  it belongs. Do not reintroduce an
+ *  overlay-only transition driver. */
 
 /** v38 edge pancake: the squashed capsule resting on the
  *  screen edge over other apps. Visual sliver is 10dp wide

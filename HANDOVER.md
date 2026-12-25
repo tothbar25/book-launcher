@@ -1,3 +1,383 @@
+# Boo(k) Launcher handover - v200 (0.200.0 / 206)
+
+Overlay transition becomes the home morph
+itself (Barney's 13:21 architecture) + stack
+cap fed the physical surface. v199 is
+DEVICE-REJECTED on overlay motion + stack
+scroll; this section's diagnosis was written
+from Barney's video BEFORE any v200 code.
+
+## FRAME-VERIFIED DIAGNOSIS (evidence first)
+
+Source: Barney's screen recording of v199
+(1080x1708, 8.62s, overlay capsule over the
+Muse app). Frames extracted at 24fps around
+the expand (2.4-3.6s) and the retract
+(4.2-5.4s) into workspace/ecosystem/
+v200-frames/ (expand/ e_001-e_029, retract/
+r_001-r_029, overview/ at 4fps). Landmarks
+measured programmatically (the Samsung
+Capture card's red icon, settled width 92
+recording-px; the stack's left edge) and
+confirmed on full-res frame reads. All px
+below are recording px (ratios and travels
+are scale-free).
+
+Settled expanded state (e_017-e_029,
+r_001-r_016): stack left edge x=270, top
+card's icon at x=294..385 (w=92); four cards
+(Samsung Capture, Messenger, Facebook
+For now, Boo(k) Browser For now). The
+Boo(k) card is clipped mid-body at the
+display's bottom edge in EVERY settled
+frame - its bottom border never enters the
+frame, and nothing scrolls (item b).
+
+EXPAND (e_001-e_016):
+- Pill alone until e_011 (2.82s).
+- e_012 (2.86s): the stack is ALREADY FULL
+  SIZE - icon w=85..92 against the settled
+  92, every card at natural height and
+  natural text size - but translated ~+210px
+  right: stack left edge ~481 against the
+  settled 270, so the cards' right side runs
+  off the display's right edge (the top
+  card's X is cut at the edge). The
+  minimised pill is simultaneously visible
+  BEHIND the stack's top-left: the pill's
+  own window is still drawing it.
+- e_013 -> e_016 (2.90-3.02s): left edge
+  379 -> 304 -> 276 -> 270 while the icon
+  width stays constant (85, 92, 92, 93): a
+  pure horizontal translation of the
+  UNSCALED stack, ~210px over ~160ms,
+  easing out into place.
+- No frame shows the stack squashed toward
+  the pill's bounds - the v190 transform's
+  signature (at progress 0 the stack would
+  sit at scaleX ~0.43 / scaleY ~0.07 of
+  natural, a thin sliver at the anchor
+  corner). The transform's grow-out-of-the-
+  pill phase never reaches the screen; what
+  reaches it measures as a slide.
+- Verdict: TWO-STEP expand - hold on the
+  pill, then the full-size stack slides in
+  from the right. Not the home morph's
+  single in-place motion (clipped
+  SizeTransform growing the layout bounds
+  out of the pill's rect, content complete
+  inside every frame).
+
+RETRACT (r_001-r_019):
+- Stack static r_001-r_016 (to 4.83s).
+- r_017 (4.87s): stack shifted +42px right,
+  icon 336..423 at w=88 (~full width). With
+  the transform's top-right origin this is
+  scale ~0.94: the first ~6% of the scale
+  range already spends ~40px of left-edge
+  travel, because the stack's far edge sits
+  ~750px from the origin - a corner-anchored
+  scale of a wide stack READS as a slide.
+- r_018 (4.91s): stack width ~610 against
+  the settled ~775 (scale ~0.79), top edge
+  pulled up toward the pill's line: the
+  stack is converging on the pill's CORNER,
+  not squashing into the pill's rect in
+  place (the pill is ~330x110; at scale
+  0.79 the stack is still ~610x1180, and
+  its on-screen centre travels right the
+  whole way). HQ's read confirmed: card
+  text is cut at the right edge in this
+  span - the stack is partially off-screen.
+- r_019 (4.95s): stack gone, pill at rest.
+  The retract renders exactly TWO
+  intermediate frames (~80ms of the nominal
+  260ms tween, progress reaching only
+  ~0.7-0.75 of the scale range) and then
+  CUTS to the pill.
+- Verdict: brief scale toward the pill's
+  screen corner (reads as a rightward
+  slide + clip) + hard cut at ~3/4. The
+  pill that lands is the OTHER window's
+  content - the pill never left its own
+  window (visible behind the stack in
+  e_012 and r_018 alike).
+
+CODE COMPARISON (why this is structural):
+- HOME (the gold baseline): pill and stack
+  are ONE composition in ONE window.
+  SideIsland's morphTransition
+  .AnimatedContent swaps the two contents
+  of the SAME capsuleContent lambda under
+  a clipped SizeTransform (260ms
+  FastOutSlowIn): the LAYOUT bounds
+  interpolate in place, anchored
+  TopEnd/TopStart; expand swaps content at
+  morph start, retract at morph end
+  (capsuleMorphContentSwapDelayMs), so the
+  pill appears only at the final bounds.
+  There is no translation term anywhere in
+  the morph and no window boundary is
+  crossed mid-flight.
+- v199 HOME RETRACT driver: a graphicsLayer
+  scale (capsuleOverlayTransformScale)
+  over the morph's natural-size expanded
+  content, gated to finish BEFORE the morph
+  target flips, landing through an instant
+  1ms morph swap. It works on home
+  precisely because it never leaves the
+  home composition/window - the pill it
+  lands on is the morph's own minimised
+  content in the same window. It is NOT
+  evidence the same arithmetic works
+  across a window handoff.
+- OVERLAY (v190/v199): a DIFFERENT driver -
+  CapsuleOverlayTransformContent
+  (IslandOverlay.kt): an Animatable scaling
+  a graphicsLayer between two sizes
+  measured inside the overlay composition
+  (miniSize/expSize), while the pill at
+  rest lives in the small exact-rect
+  window and the stack in the sheet
+  window. setPhase syncs window params and
+  only then flips visualExpanded;
+  onDriverSettled shrinks the window in
+  the beat the driver reports completion.
+  The two contents this transform
+  interpolates between are never
+  co-present in one composition at one
+  anchor the way home's are: the pill it
+  scales TOWARD is a measurement
+  (miniSize), not the pill itself. The
+  frames show the consequences at both
+  ends - the expand's early tween is
+  consumed before the first presented
+  stack frame (the first presented frame
+  is already full-size and off-anchor),
+  and the retract's late tween is
+  abandoned at the settle/window handoff,
+  the pill popping in from the other
+  window. Same hold->cut family the v190
+  investigation proved for the pre-v190
+  overlay; v190 changed the arithmetic,
+  not the architecture. No duration,
+  easing or origin tuning of this driver
+  can make it the home motion: the home
+  motion is a layout animation inside one
+  composition, this is a layer scale
+  shuttling between two windows.
+- This supersedes the scale-math reading
+  of the v200 brief's item (a): Barney's
+  13:21 requirement (next section) makes
+  the overlay transition the home morph
+  itself, not a better-matched scale.
+
+## BARNEY'S ARCHITECTURE (13:21) - v200
+
+"We have a full page now, does it not make
+it possible to have exact copy of launcher
+capsule animation?" - yes, under this
+construction, which v200 implements:
+
+- While ANY capsule animation is in flight
+  (expand or retract), the pill is a layout
+  element INSIDE the sheet composition at
+  its screen position, and the whole
+  transition is the home composition's own
+  morph - literally the home code path:
+  SideIsland's morphTransition
+  .AnimatedContent over capsuleContent,
+  identical driver, identical rects. The
+  overlay-only CapsuleOverlayTransform
+  Content is deleted; there is no second
+  transition path left to drift.
+- The small exact-rect window is used ONLY
+  at rest (minimised/pancake, no animation
+  running). Small -> sheet happens in
+  setPhase BEFORE visualExpanded flips
+  (the window sync already precedes the
+  visual flip there), so the sheet is up
+  before the first animated frame.
+  Sheet -> small happens in
+  onDriverSettled on the settle beat, when
+  the morph has landed.
+- Why the swap frames are identical (same
+  pixels, so the handoff is invisible):
+  the composition never restarts - it is
+  the same ComposeView and the same
+  morph state across the swap; only the
+  window params and the root's topPadding
+  input change, and they cancel exactly.
+  Vertical: sheet - window y = 0, top
+  padding = the recorded anchor, so the
+  pill's top = anchor. Small window -
+  window y = anchor - 14dp slack
+  (capsuleExactWindowDimsDp) and top
+  padding = the same 14dp
+  (CAPSULE_OVERLAY_TOP_PADDING_DP =
+  CAPSULE_OVERLAY_TOP_SLACK_DP), so the
+  pill's top = anchor again, by the shared
+  constants. Horizontal: both windows are
+  gravity-anchored to the dock edge
+  (TOP|RIGHT/LEFT, x = 0 - the v150-proven
+  placement) and CapsuleRoot aligns the
+  capsule to that same edge inside, so the
+  pill's dock-edge inset is the same
+  constant in both geometries. At the
+  swap beat the morph is settled on the
+  minimised content, so the frame before
+  the swap and the first frame after it
+  render the same pill at the same rect.
+- The morph's running report (SideIsland's
+  snapshotFlow over morphTransition
+  .isRunning) now reports on the overlay
+  too - it previously reported only on
+  home, the overlay hearing its transform
+  instead. The machine's Morph settle, the
+  pancake sequencing and the window shrink
+  all key off that one report on both
+  surfaces now, exactly as home.
+- The v199-B home retract layer stays
+  home-only by its existing gates
+  (homeRetractActive can only be set on
+  the homeSurface path), so the overlay
+  morph is the plain morph - no scale
+  layer anywhere in the overlay path.
+- Pancake/minimised rest paths, the sheet
+  window model itself (grow-once /
+  shrink-after, tap-outside consumed,
+  scroll-wins), the WhatsApp filter +
+  dwell, the Vault-foreground hide, the
+  v198 swipes, the v197 stack, the solid
+  black contract and the taskbar window
+  are untouched.
+
+## STACK CAP (item b) - the other input
+
+- The scroll column exists and is shared:
+  CapsuleExpandedBubbles caps its Column
+  at heightIn(max = capsuleExpandedMax
+  HeightDp(dockPosition, screenHeightDp,
+  topDp)) and enables verticalScroll
+  exactly when the content overflows the
+  cap (scroll.maxValue > 0).
+- v199 C fixed the topDp input (both hosts
+  pass the real anchor). It did not fix
+  the screenHeightDp input on the overlay
+  path: the overlay host passed
+  actualSurfaceDp(), whose source is the
+  SERVICE-context WindowManager's
+  currentWindowMetrics (currentBoundsPx).
+  This project's own v150 finding,
+  recorded in IslandOverlay.kt, is that a
+  service-context WindowManager's metrics
+  are NOT the display in use on this
+  foldable - they describe the larger
+  inner surface while the capsule sits on
+  the cover. With a side dock the bottom
+  reserve is only 8dp, so cap = wrong
+  (inner) height - anchor - 8 exceeds the
+  stack's natural height: maxValue = 0,
+  scroll never enables, the column lays
+  out into the oversized sheet window and
+  the physical screen clips it - exactly
+  the settled frames (Boo(k) card cut
+  mid-body at the display's bottom edge).
+  Home is unaffected: its host reads the
+  activity Configuration of the real
+  surface.
+- v200 fix: the overlay host takes the
+  surface dims it hands CapsuleRoot
+  (surfaceWidthDp/surfaceHeightDp - the
+  cap's inputs) from the PHYSICAL display
+  (DisplayManager default display real
+  size) via the pure capsulePhysical
+  SurfaceDp chooser, falling back to
+  actualSurfaceDp() when the read is
+  unavailable. Window sizing itself stays
+  on the v150-proven gravity/latch path:
+  an oversized sheet window is harmless
+  once the composition caps the stack to
+  the physical screen, because the stack
+  is top-anchored and the cap - not the
+  window - now bounds it. The cap formula
+  is unchanged: cap = physicalHeight -
+  stackTop - reserve, so the scroll
+  region is exactly the space between the
+  stack's top and the screen's bottom
+  (minus the reserve) in BOTH hosts.
+- PLATFORM CONSTRAINT, named rather than
+  approximated: there is no API by which
+  an overlay composition can read the
+  visible height of its own window as
+  clipped by the physical screen - a
+  window larger than the display simply
+  extends past it. The physical display
+  size is the only surface truth
+  available to the service, so the cap is
+  keyed to it; if a future device reports
+  a real size that disagrees with the
+  panel in use, the fallback ordering
+  (physical first, service metrics
+  second) is the seam to revisit.
+
+## GATES / RESULTS
+
+Build: assembleRelease + bundlePlayRelease
++ compileReleaseUnitTestKotlin, offline
+with the local-repo init script, lintVital
+excluded (not in the offline cache -
+pre-existing, same as v197-v199). BUILD
+SUCCESSFUL.
+
+Full suite (manual JUnitCore, clean stdlib
+2.2.20 first, local-maven + transforms +
+modules-2 classpath, android.jar last):
+673 run / 12 failures - EXACTLY v199's 12,
+every one inside v198's documented
+16-baseline (LogicTest.noUntranslatedTr
+KeysV60 M22; V136Export sourceScan;
+V160 pairedDeviceLastVerifiedRoundTrip;
+V163 visualWindowNeverTouchable; V164 x2;
+V166 capsuleFullyOpaque; V168; V170 -
+superseded-design pins; V177/V178/V179
+versionIs183/184/185 stale pins). ZERO new
+failures. Test count 668 -> 673 is exactly
+V200Test's 5. Gate suites (V187-V196,
+V198, V199, V200, IntentEngine, V146/V147,
+V153Sync): 144 tests OK. V200Test: 5/5
+(driver-gone source scan incl. the
+home-arithmetic survival pin; morph report
+ungated; swap-identity across anchors
+16-140dp; physical-surface chooser;
+over-tall stack binds on the physical
+height and does not bind on the inner
+height - the v199 fault as counterfactual).
+
+Artefacts: out/book-launcher-v200.apk
+(6,750,809 bytes, SHA-256 46cc216665029eb6
+435ffe80e100b812da69ffa44a069812c20cfeb
+73843e32e) + out/book-launcher-v200.aab
+(6,731,968 bytes, SHA-256 e3340d72e2294912
+6c7e79fd5d15c363729513e8c0dcf5c94b212cdca
+37e8b4c). aapt2 badging: versionCode 206,
+versionName 0.200.0, package
+com.walhsys.foldduo. apksigner: signer
+SHA-256 b0421d8782db3a18c90b2b90ed657c
+576c070662a61ce9ed6bd0f718adf25abc -
+identical to v199, direct install-over.
+Changelog EN + HU (Changelog.kt top entry
++ CHANGELOG.md). Morning test plan S40.
+
+DEVICE-UNPROVEN. This build claims only
+what the frame analysis + code prove
+changed: the overlay transition is now
+the home morph code path in one
+composition, and the cap is fed the
+physical surface. Whether the animation
+now reads as the home animation is
+Barney's device verdict, not this file's.
+
 # Boo(k) Launcher handover - v199 (0.199.0 / 205)
 
 Overlay sheet re-architecture + smooth home

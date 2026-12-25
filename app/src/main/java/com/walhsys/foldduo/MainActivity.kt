@@ -4366,12 +4366,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         // (v190: the overlay reports from its own
         // transform driver instead; home's report
         // is this flow.)
+        // v200: the overlay runs THIS morph too
+        // (the v190/v199 overlay transform is
+        // deleted — Barney's video proved it a
+        // hold->slide->cut across two windows,
+        // never the home motion), so the report
+        // is no longer home-gated: the overlay
+        // machine's Morph settle, the pancake
+        // sequencing and the sheet->small window
+        // swap all key off these edges on both
+        // surfaces, from the one driver.
         snapshotFlow { morphTransition.isRunning ||
                 homeRetractProgress.isRunning }
             .distinctUntilChanged()
             .collect { running ->
-                if (homeSurface)
-                    onMorphRunningChange(running) }
+                onMorphRunningChange(running) }
     }
     // v199: retract cleanup keys off the morph
     // transition's settle AFTER a landing: the
@@ -4757,18 +4766,29 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // hold->cut, see the investigation).
             // Home runs the morph below exactly
             // as before, byte for byte.
-            if (!homeSurface) {
-                CapsuleOverlayTransformContent(
-                    expanded = expanded,
-                    islandLeft = islandLeft,
-                    animatorScale = animatorScale,
-                    onRunningChange =
-                        onMorphRunningChange,
-                    modifier = Modifier.align(
-                        if (islandLeft) Alignment.TopStart
-                        else Alignment.TopEnd),
-                    content = capsuleContent)
-            } else
+            // v200 (Barney 13:21 + his v199 video,
+            // frame-analysed in HANDOVER): the
+            // v190/v199 overlay transform is
+            // DELETED. Its frames were a hold, a
+            // full-size slide-in and a cut at
+            // ~3/4 of the retract — a layer scale
+            // shuttling between two windows can
+            // never be the home motion. The
+            // overlay now runs THIS morph, the
+            // home code path itself: while any
+            // expand/retract is in flight the
+            // capsule lives in the full-screen
+            // sheet (IslandOverlay), so the pill
+            // is a layout element inside this
+            // same composition at its screen
+            // position and the morph interpolates
+            // the one composition's bounds —
+            // identical driver, identical rects.
+            // The small exact-rect window is used
+            // only at rest, and the swap lands on
+            // the morph's settled frame, whose
+            // pill rect is identical in both
+            // geometries (see HANDOVER v200).
             // v199 B: the home morph, wrapped in
             // the retract transform layer. The
             // layer is identity unless a home
@@ -4778,7 +4798,13 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // retract it scales the natural-size
             // expanded content into the pill's
             // bounds, anchored at the dock-edge
-            // top corner.
+            // top corner. The layer's gates
+            // (homeRetractActive) can only be set
+            // on the homeSurface path, so on the
+            // overlay the layer is always identity
+            // and the morph below is the plain
+            // morph — no scale anywhere in the
+            // overlay transition.
             Box(Modifier.align(
                     if (islandLeft) Alignment.TopStart
                     else Alignment.TopEnd)

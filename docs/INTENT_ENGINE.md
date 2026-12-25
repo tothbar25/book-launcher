@@ -56,6 +56,38 @@ Boo(k) settings export/import. Explicit choices (enabled, reasons,
 sensitivity) may travel in a settings export; learned data and pause
 state may not.
 
+## Time model (v194, Step 2e)
+
+The four time buckets (night/morning/afternoon/evening) are a
+CONTEXT ASSIGNMENT, not a property of the clock. Assignment is
+`IntentTimeBucket.forHourShifted(hour, dayStartShift)`:
+
+- The fixed boundaries (morning from 05:00) are the cold start:
+  shift 0 reproduces them exactly.
+- `IntentEngineCore.dayStartShift` learns the user's day-start
+  from the profile's aggregate per-hour launch counts ("h|<hour>",
+  no package in the key): the first hour after the longest quiet
+  stretch (>= 3 hours at most half the average hourly count).
+  Below 40 counted launches nothing is learned; the applied shift
+  blends linearly and is fully applied at 160.
+- Bucket KEYS never change; only the hour→bucket mapping rotates.
+  Weights recorded earlier keep the bucket they were recorded
+  under — the model adapts going forward.
+
+CONTRACT for the shared-core unification (Step 5): every app must
+assign buckets with this same function and these same constants
+(LEARN_MIN_TOTAL 40, LEARN_FULL_TOTAL 160, quiet = half the
+average, minimum stretch 3h). The Browser's hand-rolled fixed
+boundaries (afternoon 12–17, evening 18–23) DIVERGE from this and
+must be replaced at unification, or the shared brain's timeApps
+keys will mean different things in different apps.
+
+Also v194: dismissals record soft per-context negatives
+(IntentProfile.contextNegativeApps — demote/suppress in one
+bucket only, decaying with the context half-life, never a ban),
+and the morning briefing's day is the USER-day (the calendar
+date of now minus the day-start hour), not the calendar day.
+
 ## Future shared brain
 
 The intended ecosystem model is one user profile with separate

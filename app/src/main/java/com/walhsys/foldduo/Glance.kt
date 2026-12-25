@@ -72,6 +72,17 @@ data class WeatherInfo(val glyph: String, val tempC: Long,
                        val labelKey: String) {
     val text: String get() = "$tempC°C · ${tr(labelKey)}"
 }
+/** v194: read-only access to the weather
+ *  glance's last known state for the morning
+ *  briefing card — the same persisted cache the
+ *  clock glance renders from. Loads the cache
+ *  if this process has not yet; never fetches,
+ *  never requests a permission or a location. */
+fun glanceWeatherInfo(context: Context): WeatherInfo? {
+    WeatherCache.load(context)
+    return WeatherCache.info
+}
+
 private object WeatherCache {
     var info: WeatherInfo? = null
     var fetchedAt: Long = 0L

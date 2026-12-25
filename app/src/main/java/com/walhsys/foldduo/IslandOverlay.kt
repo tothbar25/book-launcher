@@ -1196,6 +1196,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // host.
     private var visualPhase by mutableStateOf(0)
     private var visualExpanded by mutableStateOf(false)
+    // v199 A: the composition-side sheet flag
+    // (see syncSheetActive) — the root's top
+    // padding keys off it, flipping in the same
+    // beat as the window geometry it mirrors.
+    private var sheetActive by mutableStateOf(false)
     // v183: dock edge latched from the visual
     // window's real on-screen location.
     private var latchedDockEdgePx = -1
@@ -1228,6 +1233,77 @@ class IslandOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         IslandState.onChanged = { scope.launch { refresh() } }
         scope.launch { refresh() }
+        // v199 A: reply-editing flips re-sync the
+        // windows on their own beat — entering a
+        // reply steps the sheet down to the exact
+        // rect (keyboard clearance), leaving it
+        // restores the sheet. No other mutation
+        // reliably accompanies the flip.
+        scope.launch {
+            snapshotFlow {
+                IslandState.replyEditing.value }
+                .distinctUntilChanged()
+                .collect { refresh() } }
+        // v199 E: the Vault-foreground watch.
+        scope.launch { vaultWatchLoop() }
+    }
+
+    /** v199 E (Barney's security thread): while
+     *  the capsule is up — or the Vault
+     *  suppression is already active — poll the
+     *  foreground package from usage stats and
+     *  hide the overlay for exactly Intent
+     *  Vault's span in front. The watch only
+     *  flips IslandState.vaultForeground and
+     *  refreshes on an actual change; visibility
+     *  does the rest (capsuleOverlayVisible), so
+     *  leaving the Vault restores the capsule as
+     *  it was. Without the usage-access grant the
+     *  query returns nothing and the watch is a
+     *  silent no-op — the capsule behaves
+     *  exactly as before. Polling stops
+     *  entirely while nothing is shown and the
+     *  Vault is not up. */
+    private suspend fun vaultWatchLoop() {
+        while (true) {
+            delay(700L)
+            if (overlayPhase == 0 &&
+                    !IslandState.vaultForeground.value)
+                continue
+            val suppressed =
+                capsuleForegroundSuppresses(
+                    latestForegroundPackage())
+            if (suppressed !=
+                    IslandState.vaultForeground.value) {
+                IslandState.vaultForeground.value =
+                    suppressed
+                refresh() }
+        }
+    }
+
+    /** Latest MOVE_TO_FOREGROUND package in the
+     *  last 15s of usage events, or null when
+     *  usage access is not granted / no event is
+     *  in the window. */
+    private fun latestForegroundPackage(): String? {
+        return try {
+            val usm = getSystemService(
+                android.app.usage.UsageStatsManager::class.java)
+                ?: return null
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(
+                now - 15000L, now) ?: return null
+            val ev = android.app.usage
+                .UsageEvents.Event()
+            var pkg: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                if (ev.eventType == android.app.usage
+                        .UsageEvents.Event
+                        .MOVE_TO_FOREGROUND)
+                    pkg = ev.packageName }
+            pkg
+        } catch (e: Exception) { null }
     }
 
     override fun onConfigurationChanged(
@@ -1567,6 +1643,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
             kind: CapsuleWindowKind, phase: Int,
             prefs: Prefs):
             WindowManager.LayoutParams {
+        // v199 A: while the machine's applied
+        // geometry is Expanded (and the user is
+        // not reply-typing), the visual window is
+        // the full-screen SHEET — see
+        // sheetWindowParams. Reply-typing keeps
+        // the exact rect: the keyboard lives
+        // outside the card and the sheet would
+        // cover it (the catcher is already
+        // disabled while replying, so nothing is
+        // lost — this is the pre-v199 reply
+        // geometry for exactly that span).
+        if (capsuleWindowIsSheet(kind) &&
+                !IslandState.replyEditing.value)
+            return sheetWindowParams(phase, prefs)
         // v180: visual window = exact capsule rect
         // (same applied geometry as the proxy), so
         // it can be TOUCHABLE like v153 and render
@@ -1591,6 +1681,75 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return params
     }
 
+    /** v199 A: SHEET window params — full display
+     *  (the latched fixed dims, re-latched only on
+     *  a real configuration change), y = 0, gravity
+     *  TOP|dock-side x = 0 (full width: the side is
+     *  immaterial to placement, and the shared
+     *  CapsuleRoot aligns its content to the dock
+     *  edge inside, exactly like the home root
+     *  fills the activity). Touchable: every tap
+     *  lands in this window; the root's tap-
+     *  outside catcher consumes taps on the
+     *  transparent area as a collapse and they
+     *  NEVER fall through to the app beneath
+     *  while expanded (Barney, settled: that is a
+     *  feature — the user may just want to close
+     *  the card). The window exists at this size
+     *  only while applied == Expanded: it grows
+     *  in the expand flip beat (while the content
+     *  still reads as a pill — the transform's
+     *  first frame) and the one shrink lands at
+     *  the accepted settle, after the retract
+     *  has completed. No other resize exists, so
+     *  the settle re-placement / latch re-capture
+     *  flight class (v198 Item 5 evidence) has
+     *  no mechanism left: placement never changes
+     *  during an expanded episode. */
+    private fun sheetWindowParams(
+            phase: Int, prefs: Prefs):
+            WindowManager.LayoutParams {
+        val (w, h) = fixedWindowDimsPx()
+        val replying = phase == 1 &&
+            IslandState.replyEditing.value
+        return WindowManager.LayoutParams(
+            w, h,
+            WindowManager.LayoutParams
+                .TYPE_APPLICATION_OVERLAY,
+            capsuleVisualWindowFlags(replying),
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = capsuleOverlayGravity(
+                islandLeft(prefs))
+            x = 0
+            y = 0
+            alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
+            blurBehindRadius =
+                CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS
+            dimAmount = CAPSULE_OVERLAY_DIM_AMOUNT
+            fitInsetsTypes =
+                CAPSULE_OVERLAY_FIT_INSETS_TYPES
+            softInputMode =
+                WindowManager.LayoutParams
+                    .SOFT_INPUT_STATE_UNSPECIFIED
+        }
+    }
+
+    /** v199 A: the composition-side sheet flag,
+     *  mirroring what the window sync is about
+     *  to apply (same inputs: applied kind +
+     *  reply state), so the root's top padding
+     *  flips in the same beat as the window —
+     *  anchor padding while the sheet is up
+     *  (window y = 0), the constant slack with
+     *  the exact rect (window y = anchor -
+     *  slack). The stack's physical top is the
+     *  anchor line in both geometries. */
+    private fun syncSheetActive() {
+        sheetActive = capsuleWindowIsSheet(
+            kindOf(machine.applied)) &&
+            !IslandState.replyEditing.value
+    }
+
     /** v163: TOUCH-PROXY params — exactly the
      *  visible capsule rect (v162 exact dims for
      *  the machine's applied geometry, so it
@@ -1604,6 +1763,33 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private fun touchProxyParams(
             kind: CapsuleWindowKind, phase: Int,
             prefs: Prefs): WindowManager.LayoutParams {
+        // v199 A: while the sheet is up the proxy
+        // parks hidden (1x1, NOT_TOUCHABLE via the
+        // phase-0 flags) — the sheet window takes
+        // every touch itself, so there is nothing
+        // to forward and no second window whose
+        // settle could ever be seen. Reply-typing
+        // (visual back on the exact rect) keeps
+        // the real proxy for that span.
+        if (capsuleProxyParked(kind) &&
+                !IslandState.replyEditing.value)
+            return WindowManager.LayoutParams(
+                1, 1,
+                WindowManager.LayoutParams
+                    .TYPE_APPLICATION_OVERLAY,
+                capsuleTouchProxyFlags(0),
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = capsuleOverlayGravity(
+                    islandLeft(prefs))
+                x = 0
+                y = 0
+                alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
+                blurBehindRadius =
+                    CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS
+                dimAmount = CAPSULE_OVERLAY_DIM_AMOUNT
+                fitInsetsTypes =
+                    CAPSULE_OVERLAY_FIT_INSETS_TYPES
+            }
         val (surfaceWDp, surfaceHDp) =
             actualSurfaceDp()
         val undoActive = IslandState
@@ -1868,7 +2054,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 IslandState.undoDismissActive(
                                     System.currentTimeMillis())) &&
                             !IslandState.launcherForeground.value &&
-                            !IslandState.settingsForeground.value) {
+                            !IslandState.settingsForeground.value &&
+                            // v199 E: never compose over
+                            // Intent Vault either.
+                            !IslandState.vaultForeground.value) {
                             val islandLeft = islandLeft(prefs)
                             // v38: squash to the edge pancake /
                             // spring back out, edge-anchored
@@ -1941,8 +2130,31 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // the constant slack and
                                 // content rests on the
                                 // anchor line (v162).
+                                // v199 A: with the SHEET
+                                // up the window's Y is 0,
+                                // so the padding IS the
+                                // anchor — the stack's
+                                // physical top is the
+                                // anchor line in both
+                                // geometries, and the
+                                // flip lands in the same
+                                // beat as the window's
+                                // (syncSheetActive).
                                 topPaddingDp =
-                                    CAPSULE_OVERLAY_TOP_PADDING_DP,
+                                    if (sheetActive)
+                                        capsuleAnchorPx(prefs)
+                                            .toFloat() / density
+                                    else
+                                        CAPSULE_OVERLAY_TOP_PADDING_DP,
+                                // v199 C: the stack's
+                                // real screen top for
+                                // the height cap — the
+                                // anchor line, identical
+                                // in sheet and exact-rect
+                                // geometry.
+                                stackTopDp =
+                                    capsuleAnchorPx(prefs)
+                                        .toFloat() / density,
                                 animateAppear =
                                     capsuleAppearAnimated(
                                         homeSurface = false,
@@ -2197,7 +2409,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  hidden or while replying (keyboard up). The
      *  expanded full-display window no longer
      *  requests whole-window exclusion. */
-    private fun applyCapsuleExclusion(view: View, phase: Int) {
+    private fun applyCapsuleExclusion(view: View,
+            phase: Int,
+            // v199 A: content top inside THIS view.
+            // Proxy-local default is the constant
+            // slack (v162/v163); the full-screen
+            // sheet passes the real anchor.
+            anchorTopDp: Float =
+                CAPSULE_OVERLAY_TOP_SLACK_DP) {
         if (Build.VERSION.SDK_INT < 29) return
         try {
             val prefs = PrefsStore.get(this)
@@ -2215,10 +2434,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 islandLeft = islandLeft(prefs),
                 windowWidthDp = view.width / density,
                 windowHeightDp = view.height / density,
-                // Proxy-local content top: the
-                // constant slack (v162/v163).
-                anchorTopDp =
-                    CAPSULE_OVERLAY_TOP_SLACK_DP,
+                anchorTopDp = anchorTopDp,
                 miniWidthDp = miniContainerDp())
             view.systemGestureExclusionRects = rects.map { r ->
                 android.graphics.Rect(
@@ -2264,6 +2480,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
         if (!capsuleSettleAccepted(machine.state,
                 source)) return
         val changed = machine.settle(source)
+        // v199 A: the settle is the sheet's one
+        // shrink beat — mirror it into the
+        // composition flag in this same beat.
+        syncSheetActive()
         if (machine.transitioning) return
         // v189: no height candidate exists any
         // more (the measured loop is deleted);
@@ -2413,6 +2633,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         machine.goTo(capsuleMotionState(
             phase, expanded))
+        // v199 A: growth to the sheet happens in
+        // this flip beat (applied jumps to
+        // Expanded on growth), so the window is
+        // full-screen BEFORE the transform's
+        // first frame — the content still reads
+        // as a pill at that instant. Mirror the
+        // flag before the window syncs below.
+        syncSheetActive()
         // v189: nothing is consumed here — the
         // measured-height candidate this beat used
         // to apply is deleted with its loop. The
@@ -2429,15 +2657,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 kindOf(machine.applied), phase, prefs))
             proxy.visibility = if (capsuleOverlayVisible(
                     phase, IslandState.launcherForeground.value,
-                    IslandState.settingsForeground.value))
+                    IslandState.settingsForeground.value,
+                    IslandState.vaultForeground.value))
                 View.VISIBLE else View.GONE
         }
         // v169: GONE on launcher/Settings/phase 0 —
         // empty composition alone let the pancake
         // show over home (Barney screenshot).
+        // v199 E: GONE while Intent Vault is
+        // foreground too — visibility only, the
+        // phase/machine state is untouched, so
+        // leaving the Vault restores exactly what
+        // was up.
         view.visibility = if (capsuleOverlayVisible(
                 phase, IslandState.launcherForeground.value,
-                IslandState.settingsForeground.value))
+                IslandState.settingsForeground.value,
+                IslandState.vaultForeground.value))
             View.VISIBLE else View.GONE
         // Anchor moved (home recorded a new top /
         // posture clamp): recompose the padding.
@@ -2470,6 +2705,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
         touchRoot?.let { proxy ->
             proxy.post {
                 applyCapsuleExclusion(proxy, phase) } }
+        // v199 A: while the sheet is up the VISUAL
+        // window takes the touches (the proxy is
+        // parked), so the expanded edge-strip
+        // exclusion moves to it, at the real
+        // anchor inside the full-screen window.
+        if (sheetActive) view.post {
+            applyCapsuleExclusion(view, phase,
+                capsuleAnchorPx(prefs).toFloat() /
+                    resources.displayMetrics.density) }
         armMachineDwell(phase)
     }
 
@@ -2811,6 +3055,49 @@ fun capsuleOverlayTransformScale(fromPx: Int,
     val p = progress.coerceIn(0f, 1f)
     return ratio + (1f - ratio) * p
 }
+
+/** v199 B: the HOME retract uses the transform
+ *  only when the morph target is still expanded
+ *  (the flip has not been handed to the morph
+ *  yet) and BOTH contents' settled sizes are
+ *  known; otherwise the legacy morph runs that
+ *  retract (a composition born expanded has no
+ *  minimised measurement yet). Pure. */
+fun capsuleHomeRetractUsesTransform(
+        morphTargetExpanded: Boolean,
+        miniSizeKnown: Boolean,
+        expSizeKnown: Boolean): Boolean =
+    morphTargetExpanded && miniSizeKnown &&
+        expSizeKnown
+
+/** v199 A (Barney's settled sheet design,
+ *  25 Dec 11:35): the expanded overlay window
+ *  model. Expanded = a full-screen invisible
+ *  SHEET window (the visual window grows to
+ *  full display once, before the expand motion,
+ *  and shrinks back only after the retract
+ *  completes — the machine's applied geometry
+ *  already holds Expanded through the retract
+ *  and shrinks once at the accepted settle, so
+ *  the sheet's lifetime IS the applied-Expanded
+ *  span). Every other kind keeps the exact-rect
+ *  window. Pure. */
+fun capsuleWindowIsSheet(
+        kind: CapsuleWindowKind): Boolean =
+    kind == CapsuleWindowKind.Expanded
+
+/** v199 A: while the sheet is up, the sheet
+ *  itself receives every touch (its root's
+ *  tap-outside catcher consumes taps on the
+ *  transparent area as a collapse — Barney:
+ *  that cost is a feature; scroll inside the
+ *  stack still wins, the catcher is a true-tap
+ *  detector behind the stack). The touch proxy
+ *  therefore parks hidden at 1x1 NOT_TOUCHABLE
+ *  for exactly the sheet's span. Pure. */
+fun capsuleProxyParked(
+        kind: CapsuleWindowKind): Boolean =
+    capsuleWindowIsSheet(kind)
 
 @Composable
 fun CapsuleOverlayTransformContent(

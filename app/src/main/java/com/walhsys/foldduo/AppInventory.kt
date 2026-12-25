@@ -186,18 +186,15 @@ object AppInventoryWatcher {
                         return
                     // v63: a full uninstall drops the app's
                     // category override (updates/replaces keep it).
+                    // v191 (audit H7): routed through the
+                    // shared Prefs instance — writing the
+                    // prefs key directly here raced with
+                    // Prefs' in-memory map, whose next save
+                    // resurrected the removed override.
                     if (i.action ==
                         Intent.ACTION_PACKAGE_FULLY_REMOVED) {
-                        val sp = app.getSharedPreferences(
-                            "foldduo", Context.MODE_PRIVATE)
-                        val overrides = decodeCategoryOverrides(
-                            sp.getString("categoryOverridesV63", ""))
-                        val kept = overrides.filterKeys {
-                            !it.startsWith("$pkg/") }
-                        if (kept.size != overrides.size)
-                            sp.edit().putString(
-                                "categoryOverridesV63",
-                                encodeCategoryOverrides(kept)).apply()
+                        PrefsStore.get(app)
+                            .dropCategoryOverridesForPackage(pkg)
                     }
                     AppCache.invalidatePackage(pkg)
                 }

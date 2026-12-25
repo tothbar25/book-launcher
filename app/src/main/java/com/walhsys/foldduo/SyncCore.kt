@@ -149,6 +149,78 @@ private val SYNC_FORBIDDEN_FIELD = Regex(
         "private|latitude|longitude|weatherLat|weatherLon|" +
         "weatherTemp|weatherGlyph|weatherLabel|weatherFetched")
 
+/** v191 (audit H12): per-category field allowlists,
+ *  DEFAULT-DENY. Before this, BOOKMARKS / HISTORY /
+ *  INTENT / EXTENSIONS and every foreign category
+ *  fell through to `else -> true`, so any field the
+ *  forbidden-name regex didn't happen to match
+ *  (apiKey, authHeader, note, raw payloads) travelled
+ *  and was store-and-forwarded to siblings. Shapes
+ *  are the sync-protocol contracts:
+ *  bookmarks/history = {url, title}; media =
+ *  {url, title, host, kind, positionSec, durationSec};
+ *  passwords = ciphertext {v, ct, wraps} only. */
+val SYNC_BOOKMARK_FIELDS = setOf("url", "title")
+val SYNC_HISTORY_FIELDS = setOf("url", "title")
+val SYNC_MEDIA_FIELDS = setOf("url", "title", "host",
+    "kind", "positionSec", "durationSec")
+val SYNC_PASSWORD_FIELDS = setOf("v", "ct", "wraps")
+
+/** Extensions records carry ONE record (id
+ *  "extensions") whose field KEYS are the extension
+ *  ids themselves (id -> display name), so a name
+ *  allowlist cannot apply; the structural rule is:
+ *  key must look like an extension id and both key
+ *  and value stay bounded. Anything else is dropped. */
+private val SYNC_EXTENSION_ID = Regex(
+    "^[A-Za-z0-9._@{}+\\-]{1,200}$")
+
+fun syncExtensionFieldAllowed(key: String,
+                              value: String): Boolean =
+    SYNC_EXTENSION_ID.matches(key) && value.length <= 200
+
+/** Intent-concepts records carry concept-hash ->
+ *  count entries: keys are data (hashes), values
+ *  must be plain integer counts. A non-numeric
+ *  value means the field is not a concept count
+ *  and does not travel. */
+fun syncIntentFieldAllowed(key: String,
+                           value: String): Boolean =
+    key.length in 1..256 && value.length <= 20 &&
+        value.toLongOrNull() != null
+
+/** Field gate for one record. Returns the allowed
+ *  key set, or null when the category's fields are
+ *  data-keyed (extensions / intent concepts) and the
+ *  per-entry structural checks apply instead.
+ *  Unknown categories — known or foreign — get the
+ *  EMPTY set: default-deny. New categories join by
+ *  adding their contract here, never by falling
+ *  through. */
+fun syncAllowedFields(category: String,
+                      cat: SyncCategory?): Set<String>? =
+    when (cat) {
+        SyncCategory.SETTINGS -> SYNC_SETTINGS_KEYS
+        SyncCategory.DISCOVER -> SYNC_DISCOVER_KEYS
+        SyncCategory.BROWSER_SUGGESTIONS ->
+            setOf("host", "title", "reason", "visits")
+        SyncCategory.LAUNCHER_SUGGESTIONS ->
+            setOf("label", "package", "reason")
+        SyncCategory.WIPE ->
+            setOf("v", "epoch", "categories", "at", "level")
+        SyncCategory.BOOKMARKS -> SYNC_BOOKMARK_FIELDS
+        SyncCategory.HISTORY -> SYNC_HISTORY_FIELDS
+        SyncCategory.EXTENSIONS,
+        SyncCategory.INTENT -> null
+        else -> when (category) {
+            // Foreign categories with a documented
+            // wire contract (sync-protocol §13/§14).
+            "browser.media" -> SYNC_MEDIA_FIELDS
+            "shared.passwords" -> SYNC_PASSWORD_FIELDS
+            else -> emptySet()
+        }
+    }
+
 /** Last line of defence before anything leaves the device,
  *  and again on import: unknown categories, private or
  *  secret-shaped fields, non-web bookmark/history URLs and
@@ -178,21 +250,21 @@ fun filterSyncRecords(records: List<SyncRecord>): List<SyncRecord> =
                     r.category ==
                         INTENT_PROFILE_LEGACY_CATEGORY ->
                     k in INTENT_PROFILE_SYNC_FIELDS
-                else -> when (cat) {
-                    SyncCategory.SETTINGS ->
-                        k in SYNC_SETTINGS_KEYS
-                    SyncCategory.DISCOVER ->
-                        k in SYNC_DISCOVER_KEYS
-                    SyncCategory.BROWSER_SUGGESTIONS ->
-                        k in setOf("host", "title",
-                            "reason", "visits")
-                    SyncCategory.LAUNCHER_SUGGESTIONS ->
-                        k in setOf("label", "package",
-                            "reason")
-                    SyncCategory.WIPE ->
-                        k in setOf("v", "epoch",
-                            "categories", "at", "level")
-                    else -> true
+                // v191 (audit H12): default-deny. Data-
+                // keyed categories (extensions, intent
+                // concepts) pass the per-entry
+                // structural check; everything else
+                // must be on its category's allowlist.
+                cat == SyncCategory.EXTENSIONS ->
+                    syncExtensionFieldAllowed(k,
+                        r.fields.getValue(k))
+                cat == SyncCategory.INTENT ->
+                    syncIntentFieldAllowed(k,
+                        r.fields.getValue(k))
+                else -> {
+                    val allowed = syncAllowedFields(
+                        r.category, cat)
+                    allowed != null && k in allowed
                 }
             }
         }

@@ -1056,6 +1056,20 @@ class Prefs(context: Context) {
         else categoryOverrides + (appKey(app) to cat)
         saveCategoryOverrides()
     }
+    /** v191 (audit H7): uninstall cleanup for one
+     *  package, routed through THIS shared instance.
+     *  The package receiver used to rewrite the prefs
+     *  key directly; the next saveCategoryOverrides()
+     *  then re-encoded this instance's stale in-memory
+     *  map and resurrected the removed app's override. */
+    fun dropCategoryOverridesForPackage(pkg: String) {
+        val kept = categoryOverrides.filterKeys {
+            !it.startsWith("$pkg/") }
+        if (kept.size != categoryOverrides.size) {
+            categoryOverrides = kept
+            saveCategoryOverrides()
+        }
+    }
     fun addCustomCategory(c: CustomCategory) {
         customCategories = customCategories + c
         saveCustomCategories()
@@ -1086,16 +1100,42 @@ class Prefs(context: Context) {
         if (name in categoryOrder)
             updateCategoryOrder(categoryOrder - name)
     }
-    private fun pinHash(saltHex: String, pin: String): String {
+    /** Legacy verifier (pre-v191): ONE salted SHA-256
+     *  round over a 4–6-digit PIN — a ~1M space, cracked
+     *  instantly from extracted prefs. Kept ONLY to
+     *  verify (and then migrate) hashes stored by older
+     *  builds; never written any more. */
+    private fun pinHashLegacy(saltHex: String, pin: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest("$saltHex:$pin".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
+    }
+    /** v191 (audit H11): the stored verifier is now
+     *  PBKDF2-HMAC-SHA256 at the sync stack's iteration
+     *  count (SYNC_PBKDF2_ITERATIONS, 600k), stored as
+     *  "pbkdf2$<iterations>$<hex>" so the scheme is
+     *  self-describing and a legacy value is told apart
+     *  by the missing prefix. */
+    private fun pinHashPbkdf2(saltHex: String, pin: String): String {
+        val salt = saltHex.chunked(2)
+            .map { it.toInt(16).toByte() }.toByteArray()
+        val dk = pbkdf2Sha256(pin, salt, SYNC_PBKDF2_ITERATIONS)
+        return "pbkdf2\$" + SYNC_PBKDF2_ITERATIONS + "\$" +
+            dk.joinToString("") { "%02x".format(it) }
+    }
+    private fun pinMatches(saltHex: String, pin: String,
+                           stored: String): Boolean {
+        val candidate = if (stored.startsWith("pbkdf2\$"))
+            pinHashPbkdf2(saltHex, pin)
+        else pinHashLegacy(saltHex, pin)
+        return java.security.MessageDigest.isEqual(
+            candidate.toByteArray(), stored.toByteArray())
     }
     fun setHiddenPin(pin: String) {
         val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
             .joinToString("") { "%02x".format(it) }
         sp.edit().putString("hiddenPinSalt", salt)
-            .putString("hiddenPinHash", pinHash(salt, pin))
+            .putString("hiddenPinHash", pinHashPbkdf2(salt, pin))
             .remove("hiddenPinFails").remove("hiddenPinLockoutUntil").apply()
         updateHiddenLockMode("pin")
     }
@@ -1108,10 +1148,18 @@ class Prefs(context: Context) {
         if (System.currentTimeMillis() < lockoutUntil) return false
         val salt = sp.getString("hiddenPinSalt", null) ?: return false
         val expected = sp.getString("hiddenPinHash", null) ?: return false
-        val ok = java.security.MessageDigest.isEqual(
-            pinHash(salt, pin).toByteArray(), expected.toByteArray())
+        val ok = pinMatches(salt, pin, expected)
         if (ok) {
-            sp.edit().remove("hiddenPinFails").remove("hiddenPinLockoutUntil").apply()
+            val edit = sp.edit().remove("hiddenPinFails")
+                .remove("hiddenPinLockoutUntil")
+            // v191 (audit H11): a successful verify of a
+            // LEGACY (single-round SHA-256) verifier
+            // migrates it to PBKDF2 in place — same salt,
+            // same PIN, no user-visible step.
+            if (!expected.startsWith("pbkdf2\$"))
+                edit.putString("hiddenPinHash",
+                    pinHashPbkdf2(salt, pin))
+            edit.apply()
         } else {
             val fails = sp.getInt("hiddenPinFails", 0) + 1
             val edit = sp.edit().putInt("hiddenPinFails", fails)
@@ -2461,7 +2509,12 @@ class Prefs(context: Context) {
                         columns: Int, rows: Int): Boolean {
         val w = placedWidgets.firstOrNull {
             it.widgetId == widgetId } ?: return false
-        val target = page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
+        // v191 (audit H3): page -2 is the widgets-only
+        // left page, not user page 0 — the old coerceIn
+        // teleported an exact move on -2 to page 0.
+        // Same special case addWidget has always had.
+        val target = if (page == -2) -2 else
+            page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
         // v103: unified push — icons, other widgets and
         // the clock can all be pushed out of the span;
         // the dragged widget's vacated space is free for
@@ -2484,7 +2537,10 @@ class Prefs(context: Context) {
     fun moveClockExact(page: Int, row: Int,
                        columns: Int, rows: Int): Boolean {
         if (!showClock) return false
-        val target = page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
+        // v191 (audit H3): -2 special case, as in
+        // moveWidgetExact / addWidget.
+        val target = if (page == -2) -2 else
+            page.coerceIn(0, (userPageCount - 1).coerceAtLeast(0))
         val plan = planPush(pinnedApps,
             pushWidgets(target, columns, rows), target,
             columns, rows, 0, row, columns, 2,
@@ -3499,8 +3555,28 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
     // ensurePlaced only ever see the on-screen system's data.
     val layoutSystem = homeLayoutSystem(inner, landscape, prefs.bookMode,
         bottomDock = prefs.dockPosition == "bottom")
-    if (prefs.activeLayout != layoutSystem)
-        prefs.activateLayout(layoutSystem)
+    // v191 (audit H4): activation is a SIDE EFFECT and no
+    // longer runs during composition. activateLayout
+    // mutates Compose state, writes SharedPrefs and can
+    // grow userPageCount; running it mid-composition let
+    // a fold/rotate flip activeLayout between a drop's
+    // read and its savePinned()/saveWidgets() (keyed by
+    // the CURRENT layout), writing placements into the
+    // wrong layout store. Now it runs in an effect, and
+    // while a drag/edit is in flight it WAITS for the
+    // drop to land — so the drop's reads and saves all
+    // happen under the layout the drag started in, and
+    // the switch lands immediately after.
+    LaunchedEffect(layoutSystem) {
+        if (prefs.activeLayout != layoutSystem) {
+            while (InteractionGuard.dragging ||
+                InteractionGuard.widgetEditing) {
+                kotlinx.coroutines.delay(50)
+            }
+            if (prefs.activeLayout != layoutSystem)
+                prefs.activateLayout(layoutSystem)
+        }
+    }
 
     // ---- Default-home role handling (v3 fix) ----
     // Role requests MUST be launched for a result from an Activity, with no
@@ -7099,6 +7175,20 @@ fun DiscoverPage(prefs: Prefs, modifier: Modifier = Modifier,
             try { webView?.scrollTo(0, 0) } catch (e: Throwable) { }
         }
     }
+    // v191 (audit H10): a WebView source created while
+    // Discover was only pager-composed beside Home has
+    // not loaded yet; load it the moment Discover
+    // becomes the settled page.
+    LaunchedEffect(DiscoverVisibility.visible) {
+        if (DiscoverVisibility.visible) {
+            val v = webView
+            if (v != null && v.url == null) {
+                val wanted = discoverUrl(source)
+                v.tag = wanted
+                try { v.loadUrl(wanted) } catch (e: Throwable) { }
+            }
+        }
+    }
     // v17: Discover never runs edge-to-edge. Side padding scales with
     // the pane: a book half gets a slight inset, full-screen inner
     // gets a proper aesthetic margin (Barney's screenshots).
@@ -7201,13 +7291,27 @@ fun DiscoverPage(prefs: Prefs, modifier: Modifier = Modifier,
                                 webTopPx = scrollY
                                 webMoreBelow =
                                     v.canScrollVertically(1) }
-                            loadUrl(discoverUrl(source))
+                            // v191 (audit H10): no load on
+                            // the launch/prefetch path — the
+                            // page loads when Discover is the
+                            // settled page (see the visibility
+                            // effect in DiscoverPage) or when
+                            // update() runs while visible.
+                            if (DiscoverVisibility.visible)
+                                loadUrl(discoverUrl(source))
                         }
                     },
                     update = { view ->
                         webView = view
                         val wanted = discoverUrl(source)
-                        if (view.tag != wanted) { view.tag = wanted; view.loadUrl(wanted) }
+                        if (view.tag != wanted) {
+                            view.tag = wanted
+                            if (DiscoverVisibility.visible)
+                                view.loadUrl(wanted)
+                        } else if (DiscoverVisibility.visible &&
+                            view.url == null) {
+                            view.loadUrl(wanted)
+                        }
                     }
                 )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
@@ -7271,6 +7375,13 @@ fun DiscoverPage(prefs: Prefs, modifier: Modifier = Modifier,
     }
 }
 
+/** v191 (audit H5): cap on the usage tie-break in
+ *  searchApps — usage may only order apps whose
+ *  scores are IDENTICAL, and even there its weight
+ *  is bounded so the ranking stays deterministic
+ *  in shape (score classes can never be crossed). */
+const val SEARCH_USAGE_TIEBREAK_CAP = 50
+
 /** v7: ONE search implementation for App Library + search overlay. v6 had
  *  two different filters (library: label/category contains, unranked;
  *  overlay: +package, ranked, category chip could silently empty results),
@@ -7297,9 +7408,11 @@ fun searchApps(apps: List<AppEntry>, query: String, category: String? = null,
         val score = minOf(predictiveScore(app, q),
             described[app.packageName] ?: Int.MAX_VALUE)
         if (score == Int.MAX_VALUE) null else app to score
-    }.sortedWith(compareBy({ it.second / 100 },
-        { -(usage[it.first.packageName] ?: 0) },
-        { it.second }, { it.first.label.lowercase() }))
+    }.sortedWith(compareBy({ it.second },
+        { -minOf(usage[it.first.packageName] ?: 0,
+            SEARCH_USAGE_TIEBREAK_CAP) },
+        { it.first.label.lowercase() },
+        { it.first.packageName }))
         .map { it.first }
 }
 
@@ -7638,6 +7751,21 @@ fun HomeScreen(args: HomeScreenArgs) {
         !bookSpread -> listOfNotNull(logicalPages.getOrNull(pagerState.currentPage))
         bookSnapIndex >= bookSnapCount - 1 -> listOf(-1)
         else -> nonLibraryPages.drop(bookSnapIndex).take(2)
+    }
+    // v191 (audit H10): Discover is "visible" for fetch
+    // purposes only when it is the SETTLED page — pager
+    // at rest on it, or on screen in the book spread.
+    // Pager pre-composition beside Home (beyondViewport)
+    // does NOT count: feeds and Discover WebViews gate
+    // every fetch/load on this, so nothing Discover
+    // loads on the launch path (the v30–v32 crash-loop
+    // pattern). Widgets mode on -2 is not Discover.
+    val discoverSettledVisible = hasDiscoverPage &&
+        prefs.leftPageMode != "widgets" &&
+        visibleLogical().contains(-2) &&
+        (bookSpread || !pagerState.isScrollInProgress)
+    LaunchedEffect(discoverSettledVisible) {
+        DiscoverVisibility.visible = discoverSettledVisible
     }
     /** Logical page code under a touch x (for gesture gating). */
     fun codeAt(xPx: Float, widthPx: Int): Int? = when {
@@ -8168,7 +8296,7 @@ fun HomeScreen(args: HomeScreenArgs) {
             .coerceAtLeast(0f))
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
         .onSizeChanged { screenWidthPx = it.width.coerceAtLeast(1); screenHeightPx = it.height.coerceAtLeast(1) }
-        .homeEditTapOutside(pageEdit, currentUserPage) {
+        .homeEditTapOutside(pageEdit, currentUserPage, sideDock) {
             closePageEdit() }
         .homePullGestures(prefs, bookSpread, sideDock, dockRight,
             pullZones,
@@ -13315,6 +13443,14 @@ object DiscoverReset {
     var scrolled by mutableStateOf(false)
     /** v36: bump to scroll the Discover feed to the top. */
     var topTick by mutableIntStateOf(0)
+}
+/** v191 (audit H10): true only while the Discover page
+ *  is the settled, on-screen page (set by HomeScreen).
+ *  Discover feeds and WebViews fetch/load only while
+ *  this is true (or on an explicit pull-to-refresh) —
+ *  never merely because the pager composed them. */
+object DiscoverVisibility {
+    var visible by mutableStateOf(false)
 }
 object LibraryReset { var tick by mutableIntStateOf(0) }
 /** v55: back from hidden apps returns to App Library first. */

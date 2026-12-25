@@ -1204,14 +1204,24 @@ class LogicTest {
             "com.messenger" to 40, "com.mesh" to 1)
         val r = searchApps(apps, "mes", usage = usage)
             .map { it.label }
-        // Prefix band first, most-used first inside it;
-        // substring matches after; non-matches excluded.
-        assertEquals(listOf("Messages", "Messenger", "Mesh"),
+        // v191 (audit H5): ranking is DETERMINISTIC —
+        // exact score first (Mesh 14, Messages 18,
+        // Messenger 19 for "mes"); usage is only a
+        // bounded tie-break among IDENTICAL scores and
+        // cannot reorder score classes. (Pre-v191 this
+        // asserted the usage-first band order the audit
+        // struck down.)
+        assertEquals(listOf("Mesh", "Messages", "Messenger"),
             r.take(3))
         assertTrue("GameSir" in r)
         assertFalse("Camera" in r)
-        // Deterministic: same query, same order, every time.
+        // Deterministic: same query, same order, every
+        // time — and invariant under a wildly different
+        // usage map.
         assertEquals(r, searchApps(apps, "mes", usage = usage)
+            .map { it.label })
+        assertEquals(r, searchApps(apps, "mes",
+            usage = mapOf("com.mesh" to 100_000))
             .map { it.label })
         // Exact match beats everything.
         assertEquals("Mesh",

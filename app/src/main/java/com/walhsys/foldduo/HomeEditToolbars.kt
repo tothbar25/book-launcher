@@ -177,6 +177,7 @@ fun HomeEditToolbars(prefs: Prefs,
                      sideDock: Boolean, dockRight: Boolean,
                      dockInsetDp: Float = 10f,
                      currentUserPage: Int,
+                     editPage: Int = currentUserPage,
                      visibleLogical: () -> List<Int>,
                      onAddApps: () -> Unit,
                      onAddWidget: (Int) -> Unit,
@@ -259,13 +260,24 @@ fun HomeEditToolbars(prefs: Prefs,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     EditIconButton("apps", "Apps", widthDp = editBtnDp) { onAddApps() }
                     EditIconButton("widget", "Widget", widthDp = editBtnDp) {
+                        // v202 Item U: the edit context
+                        // (editPage) is the target —
+                        // the Widgets page while it is
+                        // being edited, the current
+                        // user page otherwise. (Same
+                        // rule as before, now via the
+                        // shared context definition.)
                         onAddWidget(
-                            if (visibleLogical().contains(-2) &&
-                                prefs.leftPageMode == "widgets") -2
+                            if (editPage == -2) -2
                             else currentUserPage) }
                     EditIconButton("arrange", "Arrange", widthDp = editBtnDp) {
-                        val geom = DropZones.grids[currentUserPage]
-                        prefs.autoArrange(currentUserPage,
+                        // v202 Item U (audit D4):
+                        // Arrange acts on the page
+                        // being edited — the Widgets
+                        // page included — never on a
+                        // stale user page.
+                        val geom = DropZones.grids[editPage]
+                        prefs.autoArrange(editPage,
                             geom?.columns ?: 4, geom?.rows ?: 5) }
                     Spacer(Modifier.weight(1f))
                     Surface(shape = RoundedCornerShape(50), color = Color.Transparent,
@@ -334,11 +346,19 @@ fun HomeEditToolbars(prefs: Prefs,
                             onDone(); onSettings(null) }
                         Spacer(Modifier.weight(1f))
                     }
+                    // v202 Item U: Add/Remove page are
+                    // user-page management — while the
+                    // Widgets page is the edit context
+                    // they are DISABLED, never silently
+                    // aimed at a user page behind the
+                    // user's back.
                     EditIconButton("pagePlus", "Add page",
-                        enabled = prefs.userPageCount < 8,
+                        enabled = editPage >= 0 &&
+                            prefs.userPageCount < 8,
                         widthDp = editBtnDp) { onAddPage() }
                     EditIconButton("pageMinus", "Remove",
-                        enabled = prefs.userPageCount > 1, danger = true,
+                        enabled = editPage >= 0 &&
+                            prefs.userPageCount > 1, danger = true,
                         description = "Remove page",
                         widthDp = editBtnDp) { onRemovePage() }
                     EditIconButton("layout", "Grid",

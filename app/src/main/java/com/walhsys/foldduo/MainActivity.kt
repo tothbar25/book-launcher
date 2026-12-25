@@ -1785,8 +1785,11 @@ class Prefs(context: Context) {
                                 row = cell.second) else it }
                     break
                 }
-                target = if (target + 1 < userPageCount) target + 1
-                         else overflowPage() ?: break
+                // v202 Item E: pager-order advance
+                // (overflowNextPage) — never -1.
+                target = overflowNextPage(target,
+                    userPageCount)
+                    ?: overflowPage() ?: break
             }
         }
         for (pin in pinned.filter { it.page == page && it.col < 0 }) {
@@ -1805,8 +1808,11 @@ class Prefs(context: Context) {
                                 row = cell.second) else it }
                     break
                 }
-                target = if (target + 1 < userPageCount) target + 1
-                         else overflowPage() ?: break
+                // v202 Item E: pager-order advance
+                // (overflowNextPage) — never -1.
+                target = overflowNextPage(target,
+                    userPageCount)
+                    ?: overflowPage() ?: break
             }
         }
         if (widgets != placedWidgets) { placedWidgets = widgets; saveWidgets() }
@@ -8076,7 +8082,7 @@ fun HomeScreen(args: HomeScreenArgs) {
     // loads on the launch path (the v30–v32 crash-loop
     // pattern). Widgets mode on -2 is not Discover.
     val discoverSettledVisible = hasDiscoverPage &&
-        prefs.leftPageMode != "widgets" &&
+        !leftSlotIsWidgetsPage(prefs.leftPageMode) &&
         visibleLogical().contains(-2) &&
         (bookSpread || !pagerState.isScrollInProgress)
     LaunchedEffect(discoverSettledVisible) {
@@ -8345,7 +8351,9 @@ fun HomeScreen(args: HomeScreenArgs) {
                 if (stillDir != dir) break
                 val target = if (widget)
                     widgetEdgeTarget(WidgetDragState.page, dir,
-                        prefs.userPageCount)
+                        prefs.userPageCount,
+                        leftSlotIsWidgetsPage(
+                            prefs.leftPageMode))
                     else (currentUserPage + dir).takeIf {
                         it in 0 until prefs.userPageCount }
                 if (target == null) break
@@ -8364,7 +8372,11 @@ fun HomeScreen(args: HomeScreenArgs) {
     // v15: root drag session resolves drops + library navigation here.
     // v56: widget sessions share the icon edge-dwell exactly.
     SideEffect {
-        DropZones.visiblePages = visibleLogical().filter { it >= 0 }.toSet()
+        // v202 Item U: the Widgets page counts as
+        // a visible drag target (dragVisiblePages)
+        // — the >= 0 filter made it untargetable.
+        DropZones.visiblePages = dragVisiblePages(
+            visibleLogical(), prefs.leftPageMode)
         IconDragGhost.dropHandler = { a, src, pg, c, m -> handleIconDrop(a, src, pg, c, m) }
         IconDragGhost.moveHandler = { c ->
             updateIconPushPreview()
@@ -8400,7 +8412,8 @@ fun HomeScreen(args: HomeScreenArgs) {
     LaunchedEffect(pagerState.settledPage, pageEdit) {
         if (pageEdit && !bookSpread) {
             val code = logicalPages.getOrNull(pagerState.settledPage)
-            if (code == -1 || (code == -2 && prefs.leftPageMode != "widgets"))
+            if (code == -1 || (code == -2 &&
+                    !leftSlotIsWidgetsPage(prefs.leftPageMode)))
                 goToUserPage(currentUserPage)
         }
     }
@@ -8666,11 +8679,18 @@ fun HomeScreen(args: HomeScreenArgs) {
             pagerState = pagerState, scope = scope,
             visibleLogical = { visibleLogical() }))
     }
+    // v202 Item U: the edit session's context
+    // page — the Widgets page while it is the
+    // one being edited (editContextPage).
+    val editPage = editContextPage(pageEdit,
+        visibleLogical(), prefs.leftPageMode,
+        currentUserPage)
     HomeEditToolbars(prefs, layoutSystem,
         visible = pageEdit && FolderUi.openId == null,
         sideDock = sideDock, dockRight = dockRight,
         dockInsetDp = if (sideDock && landscape) 136f else 10f,
         currentUserPage = currentUserPage,
+        editPage = editPage,
         visibleLogical = { visibleLogical() },
         onAddApps = { addAppsOpen = true },
         onAddWidget = { widgetFlow.startAddWidgetOwn(it) },
@@ -8690,7 +8710,10 @@ fun HomeScreen(args: HomeScreenArgs) {
             else Toast.makeText(context,
                 tr("Only empty pages can be removed \u2014 unpin its apps/widgets first."),
                 Toast.LENGTH_SHORT).show() })
-    if (addAppsOpen) AddAppsDialog(prefs, apps, currentUserPage) { addAppsOpen = false }
+    // v202 Item U: the Apps dialog adds to the
+    // page being edited (the Widgets page
+    // included), not a stale user page.
+    if (addAppsOpen) AddAppsDialog(prefs, apps, editPage) { addAppsOpen = false }
     if (confirmRemovePage) AlertDialog(
         onDismissRequest = { confirmRemovePage = false },
         title = { Text(tr("Remove this page?")) },
@@ -9961,6 +9984,10 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // is laid out at native size and scaled up centred in
     // the footprint, so content is visually bigger without
     // the provider re-laying-out at the bigger size.
+    // v202 Item W: hosted widgets no longer scale at all
+    // (the distort layer is removed; the provider is told
+    // the footprint). scaleFactor still drives the
+    // built-in Suggested widget's own Compose content.
     val scaleFactor = placed.scalePct.coerceIn(50, 200) / 100f
     val nativeCols = if (placed.nativeCols > 0 &&
         effCols == placed.cols) placed.nativeCols
@@ -9974,11 +10001,18 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     // spans (3 cells at 200% -> 2 native cells scaled to
     // 4) and clipped decentred. Provider options below
     // still report these dp, so its layout matches.
-    val (footprintDp, nativeDp) = widgetFootprintDp(
+    // v202 Item W: the reported dp IS the footprint now
+    // (see widgetFootprintDp) — layout matches by
+    // construction, no scaling anywhere.
+    val (footprintDp, reportedDp) = widgetFootprintDp(
         effCols, effRows, cellWidthDp, cellHeightDp,
         placed.scalePct, padV)
-    val nativeWidthDp = nativeDp.first
-    val nativeHeightDp = nativeDp.second
+    // v202 Item W: the size reported to the
+    // provider IS the footprint (widgetFootprintDp's
+    // second pair) — the provider composes for the
+    // exact box this view occupies.
+    val reportedWidthDp = reportedDp.first
+    val reportedHeightDp = reportedDp.second
     Box(Modifier.fillMaxWidth()
         .onGloballyPositioned {
             if (moveOffset == Offset.Zero)
@@ -10094,41 +10128,67 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                     }
                 }
             } else {
-                // v58 (Barney): centre-anchored scaling. The
-                // native-size host view is centred in the
-                // footprint and scaled about its own centre,
-                // so scaled content is centred H+V exactly at
-                // every scale/span (125% rounding included) —
-                // the old top-start pivot + manual offset left
-                // it visibly off-centre/clipped.
-                // v73 (Barney video): host view occupies
-                // the FULL scaled footprint; the native-
-                // size RemoteViews child is scaled inside
-                // it (BookWidgetHostView.contentScale).
-                // The v59 graphicsLayer scaled only the
-                // drawing — interop hit-testing stayed at
-                // the native layout bounds, so an upscaled
-                // widget was only clickable on its
-                // original-size region. Native child
-                // transform inverse-maps every touch.
+                // v58/v73 history: the host view was
+                // scaled (graphicsLayer, then a native
+                // child transform) so per-widget scale
+                // rendered content bigger without the
+                // provider re-laying-out.
+                // v202 Item W (widget-host audit): the
+                // whole distort layer is REMOVED. The
+                // host view occupies the footprint, the
+                // provider is told the footprint (below),
+                // and the RemoteViews child lays out
+                // natively in it — no scale transform,
+                // no EXACTLY re-measure (BookWidgetHost
+                // View is back to AppWidgetHostView's own
+                // measure/layout). Izzy's sliced widgets
+                // were the cost of the old arrangement:
+                // content composed for one size, stretched
+                // or cut into another.
                 androidx.compose.runtime.key(configureTick) {
                 AndroidView(modifier = Modifier
                     .align(Alignment.Center)
                     .requiredSize(animWidth, animHeight),
                     factory = { ctx ->
                         Log.i("Boo(k)", "widget createView id=${placed.widgetId} provider=${widgetInfo.provider}")
+                        // v202 Item W (first render): the
+                        // provider is told the footprint
+                        // BEFORE the host view exists, so
+                        // the RemoteViews it first delivers
+                        // are composed for this box — a
+                        // re-created view (posture change,
+                        // process restart) never starts
+                        // from the bind-time generic size.
+                        // The update block below re-pushes
+                        // the same size fractionally exact.
+                        try {
+                            val fw = reportedWidthDp.toInt()
+                                .coerceAtLeast(1)
+                            val fh = reportedHeightDp.toInt()
+                                .coerceAtLeast(1)
+                            val firstOptions =
+                                AndroidBundle().apply {
+                                    putInt(AppWidgetManager
+                                        .OPTION_APPWIDGET_MIN_WIDTH, fw)
+                                    putInt(AppWidgetManager
+                                        .OPTION_APPWIDGET_MAX_WIDTH, fw)
+                                    putInt(AppWidgetManager
+                                        .OPTION_APPWIDGET_MIN_HEIGHT, fh)
+                                    putInt(AppWidgetManager
+                                        .OPTION_APPWIDGET_MAX_HEIGHT, fh)
+                                }
+                            AppWidgetManager.getInstance(ctx)
+                                .updateAppWidgetOptions(
+                                    placed.widgetId, firstOptions)
+                        } catch (e: Exception) {
+                            Log.w("Boo(k)",
+                                "widget first-size push failed", e)
+                        }
                         widgetHost.createView(ctx, placed.widgetId, widgetInfo).apply {
                             setAppWidget(placed.widgetId, widgetInfo)
                             (this as? BookWidgetHostView)?.apply {
                                 interceptAll = editMode
                                 onLongPress = { handleWidgetLongPress() }
-                                contentScale = scaleFactor
-                                nativeWidthPx = (nativeWidthDp *
-                                    resources.displayMetrics.density)
-                                    .toInt().coerceAtLeast(1)
-                                nativeHeightPx = (nativeHeightDp *
-                                    resources.displayMetrics.density)
-                                    .toInt().coerceAtLeast(1)
                             }
                         }
                     },
@@ -10141,13 +10201,6 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         (view as? BookWidgetHostView)?.apply {
                             interceptAll = editMode || resizeMode
                             onLongPress = { handleWidgetLongPress() }
-                            contentScale = scaleFactor
-                            nativeWidthPx = (nativeWidthDp *
-                                resources.displayMetrics.density)
-                                .toInt().coerceAtLeast(1)
-                            nativeHeightPx = (nativeHeightDp *
-                                resources.displayMetrics.density)
-                                .toInt().coerceAtLeast(1)
                         }
                         // v14 perf: only push options when the cell size
                         // actually changed (was every recomposition).
@@ -10175,8 +10228,10 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                             }
                             view.clipToOutline = true
                         }
-                        // v73: host view itself unscaled;
-                        // child scaling is in the host view.
+                        // v202 Item W: the host view is
+                        // never scaled (the v73 child
+                        // transform is gone with the
+                        // distort layer).
                         view.scaleX = 1f
                         view.scaleY = 1f
                         // v61 (Barney: widget fills outer,
@@ -10188,27 +10243,35 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                         // options at the current footprint —
                         // the provider must never keep the
                         // outer-screen size on the inner.
+                        // v202 Item W: this re-tell IS the
+                        // posture mechanism now — there is
+                        // no scaling left to fake a size
+                        // change with.
                         val sizeKey = nativeCols * 100000000L +
                             nativeRows * 1000000L +
                             placed.scalePct * 10000L +
-                            (nativeWidthDp * 10).toInt() * 100L +
-                            (nativeHeightDp * 10).toInt()
+                            (reportedWidthDp * 10).toInt() * 100L +
+                            (reportedHeightDp * 10).toInt()
                         if (view.tag == sizeKey) return@AndroidView
                         view.tag = sizeKey
-                        // Explicit min/max options at the NATIVE
-                        // size: provider keeps its own layout,
-                        // we only scale the rendering up.
-                        // v72: never report a size LARGER than
-                        // the host view actually is (the old
-                        // 60/40dp floors did on narrow spans —
-                        // provider lays out for 60dp inside a
-                        // smaller host and its text truncates/
-                        // clips), and give updateAppWidgetSize
-                        // the exact fractional footprint, not
-                        // the truncated int, so provider layout
+                        // Explicit min/max options at the
+                        // FOOTPRINT — v202 Item W: the size
+                        // the provider composes for is the
+                        // size of the box it is laid out
+                        // in (they were a divided "native"
+                        // size until now, with the child
+                        // scaled to fill the difference —
+                        // the slicing mechanism the audit
+                        // proved). v72's rule stands and is
+                        // now exact by construction: never
+                        // report a size larger than the
+                        // host view actually is, and give
+                        // updateAppWidgetSize the exact
+                        // fractional footprint, not the
+                        // truncated int, so provider layout
                         // matches host bounds to the dp.
-                        val wDp = nativeWidthDp.toInt().coerceAtLeast(1)
-                        val hDp = nativeHeightDp.toInt().coerceAtLeast(1)
+                        val wDp = reportedWidthDp.toInt().coerceAtLeast(1)
+                        val hDp = reportedHeightDp.toInt().coerceAtLeast(1)
                         val options = AndroidBundle().apply {
                             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
                             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
@@ -10220,11 +10283,11 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                                 .updateAppWidgetOptions(placed.widgetId, options)
                             view.updateAppWidgetSize(options,
                                 listOf(android.util.SizeF(
-                                    nativeWidthDp, nativeHeightDp)))
+                                    reportedWidthDp, reportedHeightDp)))
                             // Rebind host bounds to the new
-                            // footprint; child-fill in
-                            // BookWidgetHostView stretches
-                            // RemoteViews to match.
+                            // footprint; the child fills it
+                            // natively (BookWidgetHostView
+                            // onViewAdded MATCH_PARENT).
                             view.requestLayout()
                         } catch (e: Exception) { Log.w("Boo(k)", "widget size update failed", e) }
                     })
@@ -14949,7 +15012,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 Column {
                     Text(tr("Boo(k) Settings"), color = theme.onSheet,
                         fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Text(tr("Foldable launcher, Duo-style"),
+                    Text(tr("Launcher for foldables — and every other phone"),
                         color = theme.onSheet.copy(alpha = .65f), fontSize = 13.sp)
                 }
             }

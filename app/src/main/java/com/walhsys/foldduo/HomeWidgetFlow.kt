@@ -264,6 +264,54 @@ fun rememberHomeWidgetFlow(prefs: Prefs, widgetHost: AppWidgetHost,
                             .RESIZE_VERTICAL != 0)
             } ?: emptyList()
             prefs.addWidget(page, id, wc, wr, options)
+            // v202 Item W (first render — Izzy's
+            // Beats widget placed as a black box
+            // with only the logo showing): tell the
+            // provider the REAL footprint size NOW,
+            // at placement, before the home screen
+            // first draws the widget. Until this
+            // push the only options the provider had
+            // were the generic bind-time ones
+            // (widgetOptions: provider-declared
+            // defaults), so its first RemoteViews
+            // were composed for the wrong box and —
+            // under the old host — re-measured,
+            // scaled and clipped into this one,
+            // which is how the content landed
+            // outside the visible region. The push
+            // is also the update request: it fires
+            // the provider's onAppWidgetOptions
+            // Changed, so a fresh widget composes
+            // for its real box from the first
+            // frame. WidgetView's own pushes keep
+            // the size exact afterwards.
+            val placedNow = prefs.placedWidgets
+                .firstOrNull { it.widgetId == id }
+            if (placedNow != null) {
+                val (ow, oh) = widgetPlacementOptionsDp(
+                    placedNow.cols, placedNow.rows,
+                    metrics.cellWidthDp,
+                    metrics.cellHeightDp,
+                    placedNow.scalePct)
+                val placeOptions = AndroidBundle().apply {
+                    putInt(AppWidgetManager
+                        .OPTION_APPWIDGET_MIN_WIDTH, ow)
+                    putInt(AppWidgetManager
+                        .OPTION_APPWIDGET_MAX_WIDTH, ow)
+                    putInt(AppWidgetManager
+                        .OPTION_APPWIDGET_MIN_HEIGHT, oh)
+                    putInt(AppWidgetManager
+                        .OPTION_APPWIDGET_MAX_HEIGHT, oh)
+                }
+                try {
+                    AppWidgetManager.getInstance(context)
+                        .updateAppWidgetOptions(
+                            id, placeOptions)
+                } catch (e: Exception) {
+                    Log.w("Boo(k)",
+                        "widget placement size push failed", e)
+                }
+            }
         }
         prefs.clearPendingWidget()
         widgetToast(if (page == -2)

@@ -1,15 +1,19 @@
 # Boo(k) Launcher handover - v202 (0.202.0 / 208)
 
-Four separately-reported sections: the
+Eight separately-reported sections: the
 RETRACT DRIVER (the build's core), ITEM G
-(stack geometry), ITEM T (tap routing) and
-ITEM B (battery) — the last three folded in
-per the build-consolidation rule (Barney,
-25 Dec), each with its own tests so verdicts
-stay attributable. DEVICE-UNPROVEN. Barney's
-A/B recording (morning test plan §44) is the
-acceptance test for the driver; this build
-does NOT claim the animation is fixed.
+(stack geometry), ITEM T (tap routing),
+ITEM B (battery), ITEM W (widget host),
+ITEM E (edit trap, small fixes), ITEM U
+(edit unification) and a NAMING
+micro-item — the last seven folded in per
+the build-consolidation rule (Barney,
+25 Dec), each with its own tests so
+verdicts stay attributable.
+DEVICE-UNPROVEN. Barney's A/B recording
+(morning test plan §44) is the acceptance
+test for the driver; this build does NOT
+claim the animation is fixed.
 
 ## RETRACT DRIVER — the overlay retract IS
 ## the home retract now, as shared code
@@ -353,6 +357,378 @@ to the overlay design; S4's per-seed
 re-parse of POSTED/REMOVED rows is the
 unchanged v124 coalesced path.
 
+## ITEM W — widget host: the distort layer
+## is removed (Izzy's clipped widgets)
+
+Evidence: audits/widget-host-izzy-2026-
+12-25.md — Izzy (Pixel Fold, Play v139):
+hosted widgets sliced at their bounds
+(photo-strip thumbnails cut top/bottom, a
+picture widget cropped at the box). The
+host was BYTE-IDENTICAL v139 -> HEAD, so
+no existing build fixed it. Mechanism
+(audit §1/§3): WidgetView reported a
+divided "native" size (footprint /
+per-widget scale) to the provider as
+min=max; BookWidgetHostView then
+re-measured the RemoteViews child EXACTLY
+at that native size and scaled it to FILL
+the footprint (v73/v74), with a double
+hard clip on top. Providers composing for
+the size they were told were stretched or
+sliced into a different box.
+
+Fix (HQ's direction, implemented as
+specified):
+- HomeData.widgetFootprintDp: the second
+  pair is now the size REPORTED to the
+  provider, and it equals the footprint at
+  every scale (was footprint/scale). The
+  footprint maths itself is unchanged.
+- WidgetHost.BookWidgetHostView: the
+  distort layer is DELETED — contentScale,
+  nativeWidthPx/nativeHeightPx,
+  applyContentTransform, the onMeasure
+  EXACTLY re-measure and the onLayout
+  native re-layout are all gone;
+  AppWidgetHostView's own measure/layout
+  runs at the footprint. onViewAdded's
+  MATCH_PARENT fill stays (the child gets
+  the full bounds to lay out in — native
+  layout, not a transform). Touch
+  interception (page-edit lock, long-press)
+  untouched.
+- MainActivity.WidgetView: the provider
+  options + updateAppWidgetSize now report
+  the FOOTPRINT (fractional SizeF, as
+  before), min=max as before — the size
+  composed for is the size of the box,
+  exact by construction (v72's rule). The
+  host-view scale setters are gone. The
+  size-key options push is unchanged, and
+  it IS the posture mechanism now: a fold /
+  rotation re-tells the provider the new
+  footprint instead of faking it by
+  scaling. The rounded-corner clip
+  (Compose squircle + clipToOutline) is a
+  design feature and stays.
+- widgetTouchToNative (v73's pure touch
+  mapping for the scaled child) is deleted
+  with the mechanism it modelled; touches
+  land in the RemoteViews' own coordinates
+  natively over the whole footprint.
+
+NAMED CONSEQUENCE (not silent): the
+per-widget scale slider's transform zoom
+is retired by this fix. There is no
+honest native way to render a provider's
+composition bigger inside the same box
+without a transform — and the transform
+is the slicing mechanism. scalePct stays
+in PlacedWidget, in stored layouts and in
+the picker UI untouched, and it still
+drives the built-in Suggested widget's
+own Compose content; for HOSTED widgets
+it no longer changes rendering in this
+build. The honest future form of the
+feature is a real size change (span-
+coupled re-layout), which is QUEUED, not
+dropped — HQ to schedule.
+
+First render (evidence addendum, Izzy's
+videos, 25 Dec 16:03): a freshly placed
+Beats widget rendered as a BLACK BOX with
+only the white 'b' logo — the picker's
+preview showed the full widget. Verified
+in the flow: at bind time the provider
+gets only generic options (widgetOptions:
+its own declared defaults, 110–360 x
+40–320), so its first RemoteViews are
+composed for the wrong box; the real size
+was only pushed later by WidgetView's
+update block — and under the old host the
+wrong-box composition was then
+re-measured, scaled and clipped, which is
+how everything but the centred logo
+landed outside the visible region. Two
+placement-time pushes close that path:
+(1) HomeWidgetFlow.commitPendingWidget,
+right after prefs.addWidget lands the
+final span, pushes the footprint options
+for the id (pure widgetPlacement
+OptionsDp over the same pageMetrics the
+placement used) — before the home screen
+ever composes the widget; the push is
+also the update request the framework
+offers (it fires the provider's
+onAppWidgetOptionsChanged, so the widget
+re-composes for its real box).
+(2) WidgetView's factory pushes the same
+footprint BEFORE widgetHost.createView,
+so a re-created view (posture change,
+process restart) never starts from the
+bind-time size either; the existing
+update-block push then keeps it
+fractionally exact. Honest limit: a
+provider that composes ONLY in onUpdate
+and ignores options changes entirely
+cannot be forced by any host API — stock
+launchers have the same limit; such a
+widget would still start from its
+bind-time composition, but it now lands
+in a host that lays it out natively at
+the reported size instead of scaling and
+clipping it.
+
+Surfaces (Barney's clarification,
+25 Dec 16:12, as corrected): the Widgets
+page is one page of the home pager (page
+-2), not a separate entity and not
+Discover. Verified in code: there is
+exactly ONE WidgetView call site
+(MainActivity.kt, the shared page
+composable) and every pager page —
+page 1, the Widgets page, all other home
+pages — renders its placed widgets
+through it, with that page's own cell
+metrics passed in; BookWidgetHostView is
+the only host view. There is no second
+sizing path for the fix to miss, so Item
+W holds on both surfaces by construction.
+Izzy's evidence comes from the Widgets
+page, so §44 still asks for the check
+there explicitly (and the queued
+placement item inherits the same
+both-surfaces requirement).
+
+Placement-bounds note for HQ's separate
+edit-mode item (Izzy video 2: drag/resize
+overlaps and ghost positions — NOT chased
+here, per the brief): Item W does not
+change the footprint maths — the
+footprint formula, span occupation
+(occupiedCells) and placement fitting are
+byte-identical; only the size REPORTED to
+the provider changed (footprint/scale ->
+footprint) plus the host-view internals.
+One interaction worth knowing: under the
+old host a scaled widget's CONTENT could
+visually overflow its span (transform
+about the footprint), which can make
+neighbouring widgets look overlapped in
+edit mode even when their spans are
+disjoint; from v202 the drawn content is
+always inside the span, so any remaining
+edit-mode overlap is purely placement /
+drag-ghost logic, not sizing.
+
+Proof (V202ItemWTest, 7 tests): footprint
+maths unchanged; reported == footprint
+for spans x surfaces x scales 50..200
+with the implied child scale factor
+exactly 1.0 (the pin); source pins that
+the distort layer is gone from the host
+view, WidgetView reports the footprint
+and keeps clipToOutline, and
+widgetTouchToNative is deleted; the
+placement-options maths (== the
+footprint, min 1) and the two
+before-first-draw push orderings
+(commit: addWidget before
+updateAppWidgetOptions; factory: options
+before createView).
+Baseline pins updated deliberately (the
+old contract, called out): LogicTest
+.widgetFootprintMatrix and
+.widgetScaledCompositionCentredV74
+(renamed widgetReportedEqualsFootprint
+V202) and V103Test.widgetNativeDpEquals
+Footprint now assert reported ==
+footprint; LogicTest.widgetTouchMapping
+ScaledV73 deleted with its helper.
+
+## ITEM E — the Widgets-page edit trap,
+## small fixes (edit-model audit D1 + D5)
+
+D1: the book-strip edit clamp keyed on
+SLOT occupancy (hasDiscoverPage = the left
+slot holds anything) while its three
+sibling implementations of the v23 rule
+keyed on page TYPE — so with a Widgets
+left page, after a successful drag to
+page 1, snap 0 (the [Widgets, page 1]
+spread) was clamped away for the rest of
+the edit session (a blocked drop, which
+navigates back programmatically, returned
+her; success stranded). Fix: the clamp's
+decision is now the pure bookEditMinIndex
+(HomePages.kt) — pageEdit && slot occupied
+&& NOT the Widgets page && >= 2 user pages
+— used by BOTH clamp sites (release
+target + drag clamp) so they cannot
+disagree. Discover in the slot: unchanged.
+D5: ensurePlaced's overflow walk advanced
+target + 1, so a widget overflowing a
+full Widgets page walked -2 -> -1 — the
+App Library's code, which has no grid —
+and was homed there, rendering nowhere.
+The walk now advances via the pure
+overflowNextPage (HomeData.kt): pager
+order (-2 -> 0 -> 1 -> ...), never -1,
+null at exhaustion (the caller falls back
+to overflowPage(), which only ever
+returns a real user page). Both walk
+sites (widgets + pinned icons) use it.
+Proof (V202ItemETest, 6 tests): the clamp
+matrix (widgets -> 0 at any page count;
+Discover variants -> 1; preconditions
+unchanged), both-sites wiring, the walk
+sequence from -2 visiting only real
+pages, and the ensurePlaced wiring.
+
+## ITEM U — Widgets-page edit unification
+## (audit §4; Barney: "Do as it's
+## necessary to work")
+
+(3) RULE CONSOLIDATION. The v23 exclusion
+rule's implementations now all route
+through ONE named predicate,
+leftSlotIsWidgetsPage (HomeData.kt):
+the pager settle-bounce (MainActivity),
+the edit-entry turn (HomePages), the edit
+frame's discoverLeft (HomePages), the
+book-strip clamp (via bookEditMinIndex,
+Item E), the Discover visibility gate
+(MainActivity's discoverSettledVisible —
+same type question), the -2 content
+selection in both strip branches
+(HomePage vs DiscoverPage), the book
+strip's Discover paddings, and the
+toolbar's Widget target (via the edit
+context, editContextPage). A test pins
+that MainActivity.kt, HomePages.kt and
+HomeEditToolbars.kt contain no direct
+leftPageMode ==/!= "widgets" comparison
+any more — the predicate's definition in
+HomeData.kt is the only one. Deliberately
+NOT consumers: Settings' own mode-value
+dispatch (the mode picker list and its
+preview in VisualSettings) — it compares
+the setting's value to render its own
+UI, not to decide anything about page
+-2; listed here so the sweep is honest.
+(1) DRAG INTO THE WIDGETS PAGE (D3).
+widgetEdgeTarget gains the left-slot
+type: a leftward edge-dwell from page 0
+now yields -2 when the left slot holds
+the Widgets page (and nothing exists
+left of the slot); without a Widgets
+page, every pre-v202 result is
+unchanged. DropZones.visiblePages is
+now built by the pure dragVisiblePages:
+user pages always, -2 only in widgets
+mode, the Library never. Its consumers
+were checked one by one: the book-mode
+visible-hit retarget in
+updateWidgetLanding can now land a drag
+on the on-screen Widgets page (the fix's
+point); the post-drop navigation checks
+in HomeDrop (icon drops) and the clock
+drop/cancel path now correctly treat an
+on-screen Widgets page as visible
+instead of navigating away from it;
+HomeDrop's screen-edge icon drop only
+ever computes user-page adjacents and is
+unaffected. The drop itself was already
+-2-safe (moveWidgetExact/moveClockExact
+gained their -2 cases at v191, audit D2).
+ICONS: an icon dragged directly over the
+on-screen Widgets page in book mode
+already lands there (DropZones.gridAt
+hit-tests registered grids with no
+visibility filter — unchanged), and the
+post-drop checks now agree it is visible.
+The icon EDGE-TURN into -2 is the one
+sub-piece NOT in this build: the icon
+session has no live page field (it
+resolves landings from the ghost position
+at drop time) and its edge-turn derives
+from currentUserPage (>= 0) — a different
+mechanism from the widget session's, so
+the brief's shared-path condition does
+not hold. It is named here as v203
+material, not silently dropped: icons
+follow the widget rule the day their
+edge-turn is session-based.
+(2) EDIT CONTEXT CAN BE -2 (D4). The
+pure editContextPage (HomeData.kt): in
+an edit session with the Widgets page on
+screen (the same visibility test the
+Widget button already used), the context
+is -2; otherwise the current user page.
+HomeScreen computes editPage from it and
+the toolbar acts on it: Arrange
+auto-arranges the Widgets page while it
+is being edited (Prefs.autoArrange is
+page-generic and was verified to carry
+no >= 0 coercion; its overflow goes
+through overflowPage(), never -1); the
+Apps dialog adds to editPage; the Widget
+button targets editPage (same outcomes
+as its old open-coded rule); and
+Add page / Remove page are DISABLED
+while the context is -2 — user-page
+management never silently targets a user
+page during a Widgets-page edit. Exit is
+unchanged: Done closes the session
+(closePageEdit prunes empty user pages
+and lands on the current user page, as
+after any edit).
+NOT in this build (HQ's to schedule):
+the MEDIUM pieces beyond the brief's
+three — none; the brief's three are all
+here. The icon edge-turn (above) and
+the D6 header/add-entry parity (a
+product decision) remain open.
+Proof (V202ItemUTest, 7 tests): the
+predicate matrix + the no-open-coded-
+comparison pin across the three UI
+files; the edge-target matrix (into -2,
+blocked cases, all pre-existing moves
+unchanged); dragVisiblePages (widgets
+in, Discover/Library out); the
+edit-context matrix; toolbar wiring
+pins (Arrange on editPage, page buttons
+gated, dialog on editPage).
+
+## MICRO — Settings subtitle + Duo sweep
+## (Barney 25 Dec 15:57)
+
+- CHANGED: the Settings header subtitle
+  "Foldable launcher, Duo-style" ->
+  "Launcher for foldables — and every
+  other phone" (MainActivity tr key +
+  I18n entry; HU "Launcher összecsukható
+  telefonokra — és minden más telefonra";
+  the entry's other 18 languages were
+  re-translated to the new wording too,
+  so no locale keeps the Duo line).
+- SWEPT, nothing else found: every string
+  literal in the main sources, strings.xml
+  and the manifest labels are Boo(k)
+  already. FOUND AND LEFT, with reasons:
+  CHANGELOG.md's two "Fold Duo" mentions
+  sit inside the v139 naming-audit entry
+  itself (deliberate historical reference);
+  docs/NAMING.md documents the naming rule
+  (excluded by the brief); the code
+  identifiers DuoGlyph / LocalDuoTheme are
+  internal names, not UI strings (and the
+  namespace they belong to stays by the
+  settled rule); the package name and code
+  namespace com.walhsys.foldduo stay, per
+  the same rule.
+
 ## Gates
 
 - Build: assembleRelease + bundlePlay
@@ -362,7 +738,7 @@ unchanged v124 coalesced path.
   cache — pre-existing, same as v197-v201).
 - Suite (manual JUnitCore — the Gradle test
   executor NPEs in this environment,
-  pre-existing): 697 run / 12 failures =
+  pre-existing): 716 run / 12 failures =
   EXACTLY v200's baseline 12 (LogicTest
   noUntranslatedTrKeysV60 M22; V136Export
   sourceScan; V160 pairedDeviceLast
@@ -370,10 +746,13 @@ unchanged v124 coalesced path.
   NeverTouchable; V164 x2; V166 capsule
   FullyOpaque; V168; V170; V177/V178/V179
   stale version pins). ZERO new failures.
-  New tests: 697 - 673 = 24 (V202Test 7,
+  New tests: 716 - 673 = 43 (V202Test 7,
   V202ItemGTest 4, V202ItemTTest 6,
-  V202ItemBTest 7), all passing. V199Test's
-  gate pin updated for the rename
+  V202ItemBTest 7, V202ItemWTest 7,
+  V202ItemETest 6, V202ItemUTest 7, minus
+  the 1 deleted widgetTouchMappingScaled
+  V73), all passing. V199Test's gate pin
+  updated for the rename
   (capsuleRetractUsesTransform).
 - Cert b0421d87...25abc (apksigner on the
   shipped APK), direct install-over v201.

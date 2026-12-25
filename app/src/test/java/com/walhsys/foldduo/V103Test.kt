@@ -290,9 +290,13 @@ class V103Test {
             4, 2, 90f, 104f, 100)
         assertEquals(foot.first, native.first, 0.01f)
         assertEquals(foot.second, native.second, 0.01f)
+        // v202 Item W: at 200% the reported size is
+        // STILL the footprint (was foot/2 under the
+        // removed distort layer) — changed
+        // deliberately with the fix.
         val (_, native200) = widgetFootprintDp(
             4, 2, 90f, 104f, 200)
-        assertEquals(foot.first / 2, native200.first,
+        assertEquals(foot.first, native200.first,
             0.01f)
     }
 

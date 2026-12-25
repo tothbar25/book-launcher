@@ -52,24 +52,29 @@ class BookWidgetHostView(context: Context) : AppWidgetHostView(context) {
      *  intercepted so it cannot click through. */
     var onLongPress: (() -> Unit)? = null
 
-    /** v73 (Barney video): upscaled widget was only
-     *  clickable on its original-size region. The host
-     *  view now occupies the FULL scaled footprint and
-     *  the RemoteViews child is laid out at native size
-     *  then scaled up inside it (pivot top-start).
-     *  ViewGroup dispatch inverse-maps touches through
-     *  the child transform, so every point of the
-     *  scaled footprint hits the right RemoteViews
-     *  target at 100/125/150/200%. The old Compose
-     *  graphicsLayer scaled only the drawing — interop
-     *  hit-testing stayed at the native layout bounds. */
-    var contentScale: Float = 1f
-        set(value) { if (field != value) { field = value; requestLayout() } }
-    /** Native (unscaled) content size in px; 0 = fill. */
-    var nativeWidthPx: Int = 0
-        set(value) { if (field != value) { field = value; requestLayout() } }
-    var nativeHeightPx: Int = 0
-        set(value) { if (field != value) { field = value; requestLayout() } }
+    /* v202 Item W (widget-host audit, Izzy's
+     * clipped widgets): the v73/v74 DISTORT LAYER
+     * IS REMOVED from this view — contentScale,
+     * nativeWidthPx/nativeHeightPx, the EXACTLY
+     * re-measure of the RemoteViews child at a
+     * divided "native" size, and the scale-to-fill
+     * transform about the top-start pivot. The
+     * provider is now told the footprint itself
+     * (widgetFootprintDp's reported pair) and this
+     * view IS the footprint, so AppWidgetHostView
+     * measures and lays its child out natively at
+     * exactly the size the provider composed for:
+     * no scale factor other than 1.0 is ever
+     * applied to the child, and nothing is sliced
+     * beyond what the provider itself draws for
+     * that size. The rounded-corner clip (Compose
+     * squircle + clipToOutline in WidgetView) is
+     * a design feature and stays. Posture changes
+     * re-layout by re-telling the provider the new
+     * footprint (WidgetView's size-key options
+     * push), never by scaling. Do not rebuild a
+     * transform here — that is the regression this
+     * build removes. */
 
     private val handler = Handler(Looper.getMainLooper())
     private var downX = 0f
@@ -144,70 +149,21 @@ class BookWidgetHostView(context: Context) : AppWidgetHostView(context) {
     // roots often arrive wrap-content height, so the
     // provider content letterboxes inside the host.
     // Force the RemoteViews child to fill the host
-    // bounds — content = footprint at any span/scale.
+    // bounds — the child then lays its own content out
+    // natively across the full footprint it was told.
     // (Provider-internal fixed layouts can still
     // letterbox inside their own root; nothing a host
     // can do beyond giving it the full bounds.)
+    // v202 Item W: NO transform is applied here any
+    // more, and the v74 onMeasure/onLayout overrides
+    // (EXACTLY re-measure + native re-layout) are
+    // deleted — AppWidgetHostView's own measure/layout
+    // runs, at the footprint, untouched.
     override fun onViewAdded(child: android.view.View) {
         super.onViewAdded(child)
         child.layoutParams = android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-        applyContentTransform(child)
-    }
-
-    private fun applyContentTransform(child: android.view.View) {
-        child.pivotX = 0f
-        child.pivotY = 0f
-        child.scaleX = contentScale
-        child.scaleY = contentScale
-    }
-
-    // v74 (Barney video): scaled content cropped/off-
-    // centre — at 200% only the right half of the
-    // composition showed, text cut at the right edge.
-    // Root cause: the child was MEASURED at the full
-    // footprint (MATCH_PARENT), then merely re-laid-out
-    // at native size in onLayout. Layout without measure
-    // keeps the child's internal positions from the
-    // footprint-size measure, so scaling about the
-    // top-start pivot pushed the composition's centre
-    // to the footprint's right/bottom edge and cropped
-    // the rest. The child must be measured at native
-    // size too, so its internal layout is the native
-    // composition and scaling fills the footprint
-    // symmetrically — same picture as 100%, bigger.
-    override fun onMeasure(widthMeasureSpec: Int,
-                           heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        val cw = if (nativeWidthPx > 0) nativeWidthPx
-            else measuredWidth
-        val ch = if (nativeHeightPx > 0) nativeHeightPx
-            else measuredHeight
-        for (i in 0 until childCount) {
-            getChildAt(i).measure(
-                MeasureSpec.makeMeasureSpec(cw,
-                    MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(ch,
-                    MeasureSpec.EXACTLY))
-        }
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int,
-                          right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            // v73: child at native size, scaled to fill
-            // the footprint (see contentScale). At 100%
-            // native == host size, plain fill as before.
-            val cw = if (nativeWidthPx > 0) nativeWidthPx else width
-            val ch = if (nativeHeightPx > 0) nativeHeightPx else height
-            if (child.width != cw || child.height != ch ||
-                child.left != 0 || child.top != 0)
-                child.layout(0, 0, cw, ch)
-            applyContentTransform(child)
-        }
     }
 
     override fun onDetachedFromWindow() {

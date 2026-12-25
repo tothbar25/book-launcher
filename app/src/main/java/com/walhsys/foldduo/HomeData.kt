@@ -132,7 +132,18 @@ fun placedNativeRows(w: PlacedWidget): Int =
  *  a span on a surface. Footprint = span minus 6%-cell
  *  pads; native = footprint/scale so scaled rendering
  *  fills the footprint exactly on every surface (outer,
- *  inner portrait/landscape, book/full). Pure, tested. */
+ *  inner portrait/landscape, book/full). Pure, tested.
+ *  v202 Item W (widget-host audit, Izzy's clipped
+ *  widgets): the second pair is now THE SIZE REPORTED
+ *  TO THE PROVIDER, and it equals the footprint at
+ *  every scale — the provider composes for exactly the
+ *  box the host view occupies, and the host lays the
+ *  RemoteViews out natively in that box (no divided
+ *  native size, no scale transform; BookWidgetHostView
+ *  lost its distort layer). scalePct no longer
+ *  divides the reported size; it stays in the
+ *  signature (and in PlacedWidget) so stored layouts
+ *  and the span maths keep their shape. */
 fun widgetFootprintDp(cols: Int, rows: Int, cellWDp: Float,
                       cellHDp: Float, scalePct: Int,
                       padVDp: Float = cellWDp * 0.06f):
@@ -140,8 +151,50 @@ fun widgetFootprintDp(cols: Int, rows: Int, cellWDp: Float,
     val pad = cellWDp * 0.06f
     val fw = cols * cellWDp - pad * 2
     val fh = rows * cellHDp - padVDp * 2
-    val scale = scalePct.coerceIn(50, 200) / 100f
-    return (fw to fh) to (fw / scale to fh / scale)
+    return (fw to fh) to (fw to fh)
+}
+
+/** v202 Item W (first render): the AppWidgetManager
+ *  options size (whole dp, min 1) for a widget about
+ *  to be placed or first drawn at [cols] x [rows] on
+ *  a grid with the given cell size — the footprint
+ *  from widgetFootprintDp, so the provider's FIRST
+ *  composition for the widget targets its real box
+ *  instead of the generic bind-time options
+ *  (provider-declared defaults). Pushed at placement
+ *  (HomeWidgetFlow.commitPendingWidget) and again in
+ *  WidgetView's factory before createView; WidgetView's
+ *  update push then keeps it exact. Pure. */
+fun widgetPlacementOptionsDp(cols: Int, rows: Int,
+        cellWDp: Float, cellHDp: Float,
+        scalePct: Int = 100,
+        padVDp: Float = cellWDp * 0.06f): Pair<Int, Int> {
+    val (_, reported) = widgetFootprintDp(
+        cols, rows, cellWDp, cellHDp, scalePct, padVDp)
+    return reported.first.toInt().coerceAtLeast(1) to
+        reported.second.toInt().coerceAtLeast(1)
+}
+
+/** v202 Item E (edit-model audit D5): the
+ *  ensurePlaced overflow walk's next candidate
+ *  page. Candidates advance in pager order —
+ *  the left slot (-2, the Widgets/Discover
+ *  page) is followed by user page 0 — and -1
+ *  is NEVER a candidate: it is the App
+ *  Library's code, it has no grid, and a
+ *  widget homed there renders nowhere (the
+ *  old +1 arithmetic walked -2 -> -1 and did
+ *  exactly that to a widget overflowing a
+ *  full Widgets page). Returns null when the
+ *  user pages are exhausted; the caller then
+ *  asks overflowPage() for a fresh page (or
+ *  stops). For targets >= 0 this is exactly
+ *  the old advance. Pure. */
+fun overflowNextPage(target: Int,
+        userPageCount: Int): Int? {
+    val next = if (target == -2) 0 else target + 1
+    return if (next in 0 until userPageCount)
+        next else null
 }
 
 fun widgetNativeSpan(footprint: Int, scalePct: Int): Int {
@@ -204,16 +257,12 @@ fun remapPageAfterRemoval(page: Int, removed: List<Int>,
     return kept.indexOf(target)
 }
 
-/** v73: a touch at (x,y) in the scaled footprint maps
- *  to native RemoteViews coordinates by dividing by
- *  the scale — the whole footprint is clickable, not
- *  just the original-size region. Pure, tested; the
- *  native child transform performs this mapping. */
-fun widgetTouchToNative(x: Float, y: Float, scalePct: Int):
-    Pair<Float, Float> {
-    val scale = scalePct.coerceIn(50, 200) / 100f
-    return (x / scale) to (y / scale)
-}
+/* v202 Item W: widgetTouchToNative (v73) is
+ * DELETED with the mechanism it modelled — the
+ * scaled-child touch mapping. With no child
+ * transform there is nothing to map: touches
+ * land in the RemoteViews' own coordinates,
+ * natively, over the whole footprint. */
 
 /** Cells occupied on a page by placed icons (1x1) and widgets (cols x rows),
  *  clamped into a [columns] x [rows] grid. [exceptKey]/[exceptWidgetId]
@@ -685,6 +734,53 @@ fun pageMetrics(viewportWidthDp: Float, viewportHeightDp: Float,
  *  was explicitly stored false. Fresh installs (and
  *  installs that never chose a mode) get "combined";
  *  "social" (v23/v24) still migrates to "entertainment". */
+/** v202 Item U (rule consolidation): THE
+ *  left-slot page-type predicate. The left
+ *  slot (page code -2) holds a PAGE only in
+ *  widgets mode; in the Discover variants it
+ *  holds a non-page surface, and in off mode
+ *  it holds nothing. Every implementation
+ *  of the v23 page-edit exclusion rule —
+ *  the pager settle-bounce, the edit-entry
+ *  turn, the edit frame, the book-strip
+ *  clamp (bookEditMinIndex) — and every
+ *  "which content lives at -2" decision
+ *  (HomePage vs DiscoverPage, the Discover
+ *  visibility gate, the toolbar's Widget
+ *  target) routes through this ONE
+ *  predicate, so the implementations can
+ *  never drift apart again: the D1 edit
+ *  trap was one site keying on slot
+ *  occupancy while the others keyed on
+ *  type. Pure. (Settings' own mode-value
+ *  dispatch — the mode picker and its
+ *  preview — compares the setting's value
+ *  for its own UI and is deliberately not
+ *  a consumer.) */
+fun leftSlotIsWidgetsPage(leftPageMode: String): Boolean =
+    leftPageMode == "widgets"
+
+/** v202 Item U (audit D4): the page the
+ *  page-edit session is ADDRESSING. The
+ *  Widgets page (-2) when it is the left
+ *  page AND on screen during the edit
+ *  session (the same visibility test the
+ *  toolbar's Widget button already used);
+ *  otherwise the current user page. Until
+ *  now the edit context was currentUserPage
+ *  (coerced >= 0 by construction), so while
+ *  editing the Widgets page the toolbar's
+ *  Arrange quietly auto-arranged a user
+ *  page the user was not looking at. Pure. */
+fun editContextPage(pageEdit: Boolean,
+        visibleLogical: List<Int>,
+        leftPageMode: String,
+        currentUserPage: Int): Int =
+    if (pageEdit &&
+        leftSlotIsWidgetsPage(leftPageMode) &&
+        visibleLogical.contains(-2)) -2
+    else currentUserPage
+
 fun defaultLeftPageMode(stored: String?,
                         discoverPageStored: Boolean?): String =
     when (stored) {
@@ -2288,11 +2384,44 @@ fun categoryDropIndex(centreX: Float, centreY: Float,
 /** v56 widget edge-dwell page target, same rule as icons:
  *  one page in the dwell direction, never past the ends, no
  *  silently created page. Widgets page (-2) steps to page 0. */
-fun widgetEdgeTarget(current: Int, dir: Int, pageCount: Int): Int? {
+fun widgetEdgeTarget(current: Int, dir: Int, pageCount: Int,
+                     leftSlotWidgets: Boolean = false): Int? {
     if (pageCount < 1 || dir == 0) return null
+    // v202 Item U (audit D3): the Widgets page is
+    // a page — a leftward edge-dwell from page 0
+    // turns INTO it when the left slot holds it,
+    // exactly as a rightward dwell from -2 turns
+    // to page 0. Nothing exists left of the
+    // left slot. Without a Widgets left page
+    // (Discover/off), leftward from page 0 is
+    // still no target — unchanged.
+    if (current == 0 && dir < 0 && leftSlotWidgets)
+        return -2
+    if (current == -2 && dir < 0) return null
     val target = if (current == -2 && dir > 0) 0 else current + dir
     return target.takeIf { it in 0 until pageCount }
 }
+
+/** v202 Item U: which logical pages count as
+ *  VISIBLE for drag targeting and post-drop
+ *  navigation (DropZones.visiblePages). User
+ *  pages always count; the left slot counts
+ *  only when it holds the Widgets page (a
+ *  content page with a registered grid) —
+ *  never when it holds Discover (no grid,
+ *  not a drop target) and never the Library
+ *  (-1). Until now the filter was >= 0, which
+ *  is why a widget dragged over the on-screen
+ *  Widgets page in book mode could not target
+ *  it (audit D3) and why post-drop checks
+ *  navigated as if it were not on screen.
+ *  Pure. */
+fun dragVisiblePages(visibleLogical: List<Int>,
+        leftPageMode: String): Set<Int> =
+    visibleLogical.filter {
+        it >= 0 || (it == -2 &&
+            leftSlotIsWidgetsPage(leftPageMode))
+    }.toSet()
 
 /** v56 landing cell from the ghost's root top-left against a
  *  page grid's root geometry: nearest cell, clamped so the

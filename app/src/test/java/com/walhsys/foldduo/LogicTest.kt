@@ -1129,6 +1129,10 @@ class LogicTest {
     }
 
     // v61: widget fills footprint inner+outer, all scales.
+    // v202 Item W: the reported size IS the footprint at
+    // every scale (was footprint/scale until the distort
+    // layer was removed) — the assertions below are the
+    // new contract, changed deliberately with the fix.
     @Test fun widgetFootprintMatrix() {
         // (cellW, cellH): outer, inner portrait,
         // inner landscape book half, inner full
@@ -1138,9 +1142,8 @@ class LogicTest {
             listOf(100, 125, 150, 200)) {
             val (foot, native) = widgetFootprintDp(
                 3, 2, cw, ch, scale)
-            val f = scale / 100f
-            assertEquals(foot.first, native.first * f, 0.01f)
-            assertEquals(foot.second, native.second * f, 0.01f)
+            assertEquals(foot.first, native.first, 0.01f)
+            assertEquals(foot.second, native.second, 0.01f)
             assertTrue(foot.first > 0f && foot.second > 0f)
         }
         // inner footprint differs from outer (options must
@@ -1423,36 +1426,19 @@ class LogicTest {
         assertEquals(2, visualChoiceColumns(2, 328f))
     }
 
-    @Test fun widgetTouchMappingScaledV73() {
-        // Whole scaled footprint maps into native bounds:
-        // corners/edges at every offered scale.
-        for (pct in WIDGET_SCALE_OPTIONS) {
-            val (foot, native) = widgetFootprintDp(
-                4, 2, 82f, 97f, pct)
-            val (nx, ny) = widgetTouchToNative(
-                foot.first, foot.second, pct)
-            assertEquals(native.first, nx, 0.01f)
-            assertEquals(native.second, ny, 0.01f)
-            val (cx, cy) = widgetTouchToNative(
-                foot.first / 2, foot.second / 2, pct)
-            assertEquals(native.first / 2, cx, 0.01f)
-            assertEquals(native.second / 2, cy, 0.01f)
-        }
-        // 200%: tap in the far half (outside the old
-        // original-size region) still lands in-widget.
-        val (x, y) = widgetTouchToNative(300f, 160f, 200)
-        assertEquals(150f, x, 0.01f)
-        assertEquals(80f, y, 0.01f)
-    }
+    // v202 Item W: widgetTouchMappingScaledV73 is
+    // DELETED with widgetTouchToNative and the scaled
+    // child transform it modelled — touches now land
+    // in the RemoteViews' own coordinates natively.
 
-    // v74: scaled composition is the native picture
-    // uniformly bigger — native centre/edges scaled
-    // about the top-start pivot land on footprint
-    // centre/edges at every scale/span/surface (the
-    // child is measured at native size; measuring at
-    // footprint size pushed the centre to the right/
-    // bottom edge and cropped, Barney's video).
-    @Test fun widgetScaledCompositionCentredV74() {
+    // v74 was: scaled composition centred (native
+    // centre/edges scaled about the top-start pivot
+    // land on footprint centre/edges). v202 Item W
+    // replaces the contract: with no transform, the
+    // reported composition IS the footprint — centres
+    // and edges coincide at every scale/span/surface
+    // because there is only one size left.
+    @Test fun widgetReportedEqualsFootprintV202() {
         val surfaces = listOf(
             82f to 97f, 110f to 130f, 128f to 118f,
             150f to 120f)
@@ -1461,13 +1447,12 @@ class LogicTest {
         for (pct in WIDGET_SCALE_OPTIONS) {
             val (foot, native) = widgetFootprintDp(
                 cols, rows, cw, ch, pct)
-            val f = pct / 100f
+            assertEquals(foot.first, native.first, 0.01f)
+            assertEquals(foot.second, native.second, 0.01f)
             assertEquals(foot.first / 2,
-                native.first / 2 * f, 0.01f)
+                native.first / 2, 0.01f)
             assertEquals(foot.second / 2,
-                native.second / 2 * f, 0.01f)
-            assertEquals(foot.first, native.first * f, 0.01f)
-            assertEquals(foot.second, native.second * f, 0.01f)
+                native.second / 2, 0.01f)
         }
     }
 

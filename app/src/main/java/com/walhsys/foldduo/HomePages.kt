@@ -226,6 +226,38 @@ class HomePagesDeps(
     val visibleLogical: () -> List<Int>,
 )
 
+/** v202 Item E (edit-model audit D1): the
+ *  book-strip page-edit clamp's minimum
+ *  snap/offset. The v23 rule — page-edit
+ *  scrolling ignores Discover and the App
+ *  Library, they are not pages — keys on
+ *  page TYPE, not slot occupancy: the pager
+ *  bounce, the edit-entry effect and the
+ *  edit frame already exempt the Widgets
+ *  left page (widgets mode)
+ *  because it IS a page; this clamp was the
+ *  last slot-keyed holdout (it fired on
+ *  hasDiscoverPage = left slot occupied,
+ *  whatever occupies it), so after a
+ *  successful drag off the Widgets page,
+ *  snap 0 — the [Widgets, page 1] spread —
+ *  was unreachable for the rest of the edit
+ *  session. With the type predicate the
+ *  clamp is 1 only for a genuine non-page
+ *  left slot (Discover variants), in edit
+ *  mode, with at least two user pages —
+ *  every other case is 0, exactly as
+ *  before. Pure; used by BOTH clamp sites
+ *  (release target + drag clamp) so they
+ *  can never disagree again. */
+fun bookEditMinIndex(pageEdit: Boolean,
+        hasDiscoverPage: Boolean,
+        leftPageMode: String,
+        userPageCount: Int): Int =
+    if (pageEdit && hasDiscoverPage &&
+        !leftSlotIsWidgetsPage(leftPageMode) &&
+        userPageCount >= 2) 1 else 0
+
 @Composable
 fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
         // v138 fold posture: tabletop lifts bottom
@@ -254,7 +286,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
         // not a page and never sits inside the editor.
         LaunchedEffect(pageEdit) {
             if (pageEdit && bookSpread && hasDiscoverPage &&
-                prefs.leftPageMode != "widgets" &&
+                !leftSlotIsWidgetsPage(prefs.leftPageMode) &&
                 prefs.userPageCount >= 2 && bookSnapIndex == 0)
                 goToBookSnap(1)
         }
@@ -372,8 +404,14 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                                 if (pageEdit) {
                                                     // v23: edit scroll stays
                                                     // on user-page spreads.
-                                                    val minSnap = if (hasDiscoverPage &&
-                                                        prefs.userPageCount >= 2) 1 else 0
+                                                    // v202 Item E: type-keyed
+                                                    // (bookEditMinIndex) —
+                                                    // a Widgets left page
+                                                    // keeps snap 0.
+                                                    val minSnap = bookEditMinIndex(
+                                                        pageEdit, hasDiscoverPage,
+                                                        prefs.leftPageMode,
+                                                        prefs.userPageCount)
                                                     target = target.coerceIn(minSnap,
                                                         (bookSpreadCount - 1).coerceAtLeast(minSnap))
                                                 }
@@ -436,9 +474,16 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                         lastX = ch.position.x; lastT = ch.uptimeMillis
                                         val raw = startOffset - dx / halfPx
                                         // v23 edit clamp (see snap
-                                        // target above).
-                                        val minOff = if (pageEdit && hasDiscoverPage &&
-                                            prefs.userPageCount >= 2) 1f else 0f
+                                        // target above). v202
+                                        // Item E: same type-keyed
+                                        // decision (bookEditMin
+                                        // Index), so drag and
+                                        // release can never
+                                        // disagree.
+                                        val minOff = bookEditMinIndex(
+                                            pageEdit, hasDiscoverPage,
+                                            prefs.leftPageMode,
+                                            prefs.userPageCount).toFloat()
                                         val maxOff = if (pageEdit)
                                             (bookSpreadCount - 1).toFloat()
                                                 .coerceAtLeast(minOff)
@@ -518,12 +563,12 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                 // pushed the grid off-centre.
                                 val dynStart = if (pageEdit) 0.dp
                                     else if (sideDock && !dockRight)
-                                    (if (code == -2 && prefs.leftPageMode != "widgets")
+                                    (if (code == -2 && !leftSlotIsWidgetsPage(prefs.leftPageMode))
                                         (railPad.value * leftness).dp else railPad)
                                     else 0.dp
                                 val dynEnd = if (pageEdit) 0.dp
                                     else if (sideDock && dockRight)
-                                    (if (code == -2 && prefs.leftPageMode != "widgets")
+                                    (if (code == -2 && !leftSlotIsWidgetsPage(prefs.leftPageMode))
                                         (railPad.value * rightness).dp else railPad)
                                     else 0.dp
                                 // v55: clip each book page to its
@@ -556,7 +601,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                                     .width(halfW).fillMaxHeight()
                                     .padding(start = dynStart, end = dynEnd)) {
                                     when (code) {
-                                        -2 -> if (prefs.leftPageMode == "widgets")
+                                        -2 -> if (leftSlotIsWidgetsPage(prefs.leftPageMode))
                                             HomePage(prefs, apps, inner, bookSpread,
                                                 pageIndex = -2, widgetHost = widgetHost, bottomReserveDp = if (pageEdit) 0f else if (sideDock) 28f else 124f, topInsetDp = pageTopInsetDp, layoutStyle = pageLayoutStyle, gridOverride = pageGridOverride,
                                                 onLongPressApp = onLongPressApp,
@@ -630,7 +675,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                             val leftCode = nonLibraryPages
                                 .getOrNull(bookSnapIndex)
                             val discoverLeft = leftCode == -2 &&
-                                prefs.leftPageMode != "widgets"
+                                !leftSlotIsWidgetsPage(prefs.leftPageMode)
                             if (discoverLeft) Box(Modifier
                                 .fillMaxHeight().width(halfW)
                                 .pointerInput(Unit) {
@@ -668,7 +713,7 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                             start = if (pageEdit) 0.dp else startPad,
                             end = if (pageEdit) 0.dp else endPad)) {
                             when (code) {
-                                -2 -> if (prefs.leftPageMode == "widgets")
+                                -2 -> if (leftSlotIsWidgetsPage(prefs.leftPageMode))
                                     HomePage(prefs, apps, inner, bookSpread,
                                         pageIndex = -2, widgetHost = widgetHost, bottomReserveDp = if (pageEdit) 0f else if (sideDock) 28f else 124f, topInsetDp = pageTopInsetDp, layoutStyle = pageLayoutStyle, gridOverride = pageGridOverride,
                                         onLongPressApp = onLongPressApp,

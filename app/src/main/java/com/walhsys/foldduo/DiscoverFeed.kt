@@ -713,8 +713,17 @@ private fun NewsImage(url: String?) {
 
 /** Rank: recency decay + learned source/topic affinity + explicit
  *  interests (pinned/boosted/custom), minus nothing — hidden sources and
- *  blocked topics are filtered out before ranking. */
-fun rankNews(items: List<NewsItem>, prefs: Prefs): List<NewsItem> {
+ *  blocked topics are filtered out before ranking.
+ *  v192 (Step 2c): [intentTopics] adds the Intent Engine's
+ *  learned topics (from app-use habits, normalised 0..1,
+ *  strongest topic = 1.0) at +5.0 per matched topic — below
+ *  explicit interests (+6/unit) and the user's own article
+ *  affinity, above nothing when the map is empty: with no
+ *  learned Intent profile the ordering is EXACTLY the
+ *  pre-v192 ordering. */
+fun rankNews(items: List<NewsItem>, prefs: Prefs,
+             intentTopics: Map<String, Double> = emptyMap()):
+        List<NewsItem> {
     val now = System.currentTimeMillis()
     return items.filter { item ->
         item.sourceId !in prefs.hiddenNewsSources &&
@@ -733,6 +742,8 @@ fun rankNews(items: List<NewsItem>, prefs: Prefs): List<NewsItem> {
             // v14 outside-launcher interests (opt-in): gentler than explicit.
             if (topic in prefs.outsideInterests &&
                 (prefs.explicitInterests[topic] ?: 0) == 0) score += 4.0
+            // v192: Intent Engine topic weight (0..1).
+            score += (intentTopics[topic] ?: 0.0) * 5.0
         }
         // Custom free-text interests match headline words.
         val titleLow = item.title.lowercase()
@@ -979,9 +990,15 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
             try { listState.animateScrollToItem(0) }
             catch (e: Exception) { }
     }
+    // v192 (Step 2c): Intent Engine topic weights for this
+    // ranking pass. Read from the IntentStore cache (refreshed
+    // by every rankApps pass); empty = pre-v192 ordering.
+    val intentTopics = remember(SuggestionRefresh.tick,
+        refreshKey) { IntentStore.intentTopicWeights(context) }
     val ranked = remember(items, prefs.sourceAffinity, prefs.topicAffinity,
         prefs.explicitInterests, prefs.hiddenNewsSources,
-        prefs.outsideInterests) { rankNews(items, prefs) }
+        prefs.outsideInterests, intentTopics) {
+        rankNews(items, prefs, intentTopics) }
 
     // v26 (Barney): pull down at the top of Discover refreshes
     // the feed — it does NOT open the shade (the home pull-down
@@ -1297,6 +1314,7 @@ fun EntertainmentFeed(prefs: Prefs, refreshKey: Int,
                       compact: Boolean = false,
                       combined: Boolean = false,
                       onPullRefresh: () -> Unit = {}) {
+    val context = LocalContext.current
     val entSources = remember(prefs.entertainmentRedditOn,
         prefs.entertainmentYoutubeOn, prefs.entertainmentRedditSubs,
         prefs.entertainmentYoutubeChannels, prefs.explicitInterests,
@@ -1401,14 +1419,20 @@ fun EntertainmentFeed(prefs: Prefs, refreshKey: Int,
         loading = false; refreshing = false
     }
 
+    // v192 (Step 2c): same Intent topic weights as the News
+    // feed — one learned profile ranks both.
+    val intentTopics = remember(SuggestionRefresh.tick,
+        refreshKey) { IntentStore.intentTopicWeights(context) }
     val rankedEnt = remember(entItems, prefs.sourceAffinity,
         prefs.topicAffinity, prefs.explicitInterests,
-        prefs.hiddenNewsSources, prefs.outsideInterests) {
-        interleaveEntertainment(rankNews(entItems, prefs)) }
+        prefs.hiddenNewsSources, prefs.outsideInterests,
+        intentTopics) {
+        interleaveEntertainment(rankNews(entItems, prefs, intentTopics)) }
     val rankedNews = remember(newsItems, prefs.sourceAffinity,
         prefs.topicAffinity, prefs.explicitInterests,
-        prefs.hiddenNewsSources, prefs.outsideInterests) {
-        rankNews(newsItems, prefs) }
+        prefs.hiddenNewsSources, prefs.outsideInterests,
+        intentTopics) {
+        rankNews(newsItems, prefs, intentTopics) }
     // Quantised share: small habit changes do not reshuffle the
     // feed under the user's finger; refresh re-randomises.
     val shareBucket = (prefs.entertainmentShare() * 20).toInt()

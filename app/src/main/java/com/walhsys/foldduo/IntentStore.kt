@@ -23,6 +23,12 @@ object IntentStore {
 
     private val lock = Any()
     private var cached: IntentProfile? = null
+    // v192 (Step 2c): Intent-derived Discover topic weights,
+    // refreshed on every rankApps pass (which already holds
+    // the profile + the app list). Discover reads this cache
+    // only — it never touches the profile itself.
+    @Volatile private var topicWeightsCache: Map<String, Double> =
+        emptyMap()
     @Volatile private var generation = 0L
     private var boostsCacheKey: String? = null
     private var boostsCache: Map<String, Int> = emptyMap()
@@ -178,6 +184,11 @@ object IntentStore {
             // against it would erase hidden apps' learning.
             // Bounded caps + decay handle stale entries.
             IntentEngineCore.prune(profile, now)
+            // v192: refresh the Discover topic cache from the
+            // same profile snapshot this ranking used.
+            topicWeightsCache = IntentEngineCore.topicWeights(
+                profile, candidates, now) {
+                topicsForApp(it.packageName, it.label, it.category) }
             IntentEngineCore.rank(candidates, profile,
                 intentContext, excludedPackages, limit,
                 sensitivity(context))
@@ -216,6 +227,17 @@ object IntentStore {
         synchronized(lock) {
             boostsCacheKey = key; boostsCache = boosts }
         return boosts
+    }
+
+    /** v192 (Step 2c): the Intent Engine's learned topics
+     *  for Discover ranking. Empty when the engine is off,
+     *  paused, unconsented or has no profile yet — and an
+     *  empty map leaves Discover's ordering exactly as it
+     *  was before this build. On-device only, like
+     *  everything in this store. */
+    fun intentTopicWeights(context: Context): Map<String, Double> {
+        if (!active(context)) return emptyMap()
+        return topicWeightsCache
     }
 
     /** Packages the user told us not to suggest (global or
@@ -269,6 +291,7 @@ object IntentStore {
                 seededAtMs = System.currentTimeMillis() }
             saveLocked(context, cached!!)
             boostsCacheKey = null
+            topicWeightsCache = emptyMap()
         }
         SuggestionRefresh.tick++
     }
@@ -300,18 +323,19 @@ object IntentStore {
             hasProfile = profileState.third)
     }
 
-    fun reasonText(ranking: IntentRanking?,
-                   apps: List<AppEntry>): String? {
-        if (ranking == null) return null
-        return when (ranking.reason) {
+    /** The plain-language line for one reason, no numbers. */
+    private fun reasonPhrase(reason: IntentReason,
+                             reasonArg: String?,
+                             apps: List<AppEntry>): String? =
+        when (reason) {
             IntentReason.TRANSITION -> {
                 val previous = apps.firstOrNull {
-                    it.packageName == ranking.reasonArg }?.label
+                    it.packageName == reasonArg }?.label
                 if (previous == null) tr("Often used next")
                 else tr("Usually after") + " " + previous
             }
             IntentReason.TIME -> tr(when (
-                IntentTimeBucket.fromKey(ranking.reasonArg)) {
+                IntentTimeBucket.fromKey(reasonArg)) {
                 IntentTimeBucket.MORNING ->
                     "Often used in the morning"
                 IntentTimeBucket.AFTERNOON ->
@@ -321,6 +345,9 @@ object IntentStore {
                 IntentTimeBucket.NIGHT ->
                     "Often used at night"
             })
+            IntentReason.DAY -> tr(if (reasonArg == "weekend")
+                "Often used on weekends"
+                else "Often used on weekdays")
             IntentReason.SURFACE -> tr("Often used on this screen")
             IntentReason.RECENT -> tr("Used recently")
             IntentReason.FREQUENT -> tr("One of your frequent apps")
@@ -329,5 +356,93 @@ object IntentStore {
             IntentReason.USAGE -> tr("Used a lot recently")
             IntentReason.NEW -> tr("Still learning your habits")
         }
+
+    /** v192 (audit W-S2): the magnitude behind a reason,
+     *  rendered from the REAL learned counts in
+     *  [IntentReasonFacts] — or null when the counts are too
+     *  thin to state honestly. Counts are learned totals
+     *  (since the profile began or was seeded), and the
+     *  phrasing says exactly that: shares of the app's
+     *  launches, never "of your last N". */
+    private fun factPhrase(reason: IntentReason,
+                           reasonArg: String?,
+                           facts: IntentReasonFacts,
+                           nowMs: Long): String? {
+        // Templates use {n}/{t} tokens, replaced AFTER tr()
+        // so translations can order the numbers naturally
+        // (and no format-specifier escapes leak into keys).
+        fun fill(template: String): String = template
+            .replace("{n}", facts.count.toString())
+            .replace("{t}", facts.total.toString())
+        return when (reason) {
+        IntentReason.FREQUENT ->
+            if (facts.count >= 3) fill(tr("Opened {n} times"))
+            else null
+        IntentReason.TIME ->
+            if (facts.total >= 4 && facts.count >= 2)
+                fill(tr("{n} of {t} launches at this time"))
+            else null
+        IntentReason.DAY ->
+            if (facts.total >= 4 && facts.count >= 2)
+                fill(tr(if (reasonArg == "weekend")
+                    "{n} of {t} launches on weekends"
+                    else "{n} of {t} launches on weekdays"))
+            else null
+        IntentReason.SURFACE ->
+            if (facts.total >= 4 && facts.count >= 2)
+                fill(tr("{n} of {t} launches on this screen"))
+            else null
+        IntentReason.TRANSITION ->
+            if (facts.count >= 2)
+                facts.count.toString() + " " + tr("times so far")
+            else null
+        IntentReason.RECENT -> {
+            val at = facts.lastLaunchAtMs
+            when {
+                at <= 0L -> null
+                nowMs - at < 3600_000L ->
+                    tr("Opened in the last hour")
+                nowMs - at < 24 * 3600_000L ->
+                    tr("Last opened {n} hours ago").replace(
+                        "{n}", ((nowMs - at) / 3600_000L).toInt()
+                            .coerceAtLeast(1).toString())
+                else -> tr("Last opened {n} days ago").replace(
+                    "{n}", ((nowMs - at) / (24 * 3600_000L)).toInt()
+                        .coerceAtLeast(1).toString())
+            }
+        }
+        else -> null
+        }
+    }
+
+    /** v192: Why this? = primary reason + its magnitude +
+     *  the next-strongest signal with its magnitude, e.g.
+     *  "Often used in the morning · 12 of 23 launches at
+     *  this time · also often used on weekdays · 9 of 23
+     *  launches on weekdays". Every number comes
+     *  from the learned counts; a signal with no honest
+     *  numbers stays a plain line. */
+    fun reasonText(ranking: IntentRanking?,
+                   apps: List<AppEntry>): String? {
+        if (ranking == null) return null
+        val now = System.currentTimeMillis()
+        val out = StringBuilder(
+            reasonPhrase(ranking.reason, ranking.reasonArg,
+                apps) ?: return null)
+        factPhrase(ranking.reason, ranking.reasonArg,
+            ranking.facts, now)?.let { out.append(" · ").append(it) }
+        val secondary = ranking.secondaryReason
+        if (secondary != null) {
+            reasonPhrase(secondary, ranking.secondaryArg, apps)
+                ?.let { phrase ->
+                    out.append(" · ").append(tr("Also")).append(": ")
+                        .append(phrase.replaceFirstChar {
+                            it.lowercase() })
+                    factPhrase(secondary, ranking.secondaryArg,
+                        ranking.secondaryFacts, now)
+                        ?.let { out.append(" · ").append(it) }
+                }
+        }
+        return out.toString()
     }
 }

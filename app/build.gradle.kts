@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 200; versionName = "0.194.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 201; versionName = "0.195.0" }
     // v54: debug signing key persisted in the project. The
     // environment-generated ~/.android/debug.keystore rotated
     // between build sessions (v49->v50 and v53->v54 certs differ),

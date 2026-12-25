@@ -40,10 +40,12 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 
 /**
- * v55 Buy the dev a coffee — Google Play Billing 9.2.1,
- * one-time consumable products:
- *   coffee_1 (£1), coffee_3 (£3), coffee_5 (£5),
- *   coffee_10 (£10)
+ * Support Boo(k) — Google Play Billing 9.2.1,
+ * one-time consumable tip products (£1/£3/£5/£10).
+ * The product IDs below are legacy Play Console
+ * identifiers (created in v55); they are never shown
+ * to users — every user-facing string says Support
+ * Boo(k) / tip, never "coffee" (blueprint 4.1).
  * Prices shown are Play's localised prices when the query
  * succeeds. Custom amounts: Play one-time products have
  * developer-set prices, so a custom whole-pound amount is
@@ -235,7 +237,7 @@ private class CoffeeBilling(private val activity: Activity) {
 }
 
 @Composable
-fun CoffeeSupport() {
+fun SupportBook() {
     val context = LocalContext.current
     val theme = LocalDuoTheme.current
     val activity = context as? Activity

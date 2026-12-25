@@ -614,6 +614,10 @@ class LogicTest {
         assertEquals("library" to "hidden",
             resolveSettingsPath("hidden"))
         assertEquals("about" to "support",
+            resolveSettingsPath("support"))
+        // v195 (blueprint L10): the "coffee" deep link
+        // is gone — no user-facing coffee anywhere.
+        assertEquals(null to null,
             resolveSettingsPath("coffee"))
         assertEquals(null to null, resolveSettingsPath("root"))
         // Every leaf id is unique within its top category.

@@ -1,3 +1,297 @@
+# Boo(k) Launcher handover - v195 (0.195.0 / 201)
+
+Launcher menu step: menu-IA blueprint (Launcher
+side) + slim first-run. Sources: audits/
+menu-ia-audit-2026-12-25.md Part 4 + Launcher
+delta list (L1, L2, L3, L6, L7-version note, L10,
+L11); audits/ux-sections/launcher.md §13 (wizard).
+Barney's 00:32 go-ahead covers menu + UX findings.
+
+## What changed
+
+1. Canonical Intent Engine menu (blueprint 4.2).
+The v156 welded leaf (IntentEngineSettings +
+whole SyncSettings + prose "Your data" +
+SafetyNetSettings on ONE scroll) is now a menu of
+the five canonical children, in exact order:
+1 For now & learning · 2 Intent Network ·
+3 Intent Profile · 4 Your data · 5 Privacy & wipe.
+Implemented as a third navigation level inside
+SettingsScreen (intentPage state, saveable;
+intentEngineChildren in SettingsTree.kt). Back
+steps one level at a time at EVERY level
+(child → Intent menu → Privacy submenu → top
+list), header back button and system Back agree,
+header shows the child title + full path.
+Deep links: privacy/sync and "sync" land on the
+Intent Network child, privacy/data and "data" on
+the Your data child (intentPageForRequest); all
+other legacy paths resolve exactly as in v194
+(V154/V156/LogicTest pins green).
+
+CONTROL-REHOMING MAP (old place → new place;
+rehoming ≠ removal — every control below is
+functional in its new home, same prefs/store
+flags, zero engine-semantics change):
+- IntentEngineSettings (engine switch, Pause/
+  Resume, For now in capsule, Describe-it, Show
+  suggestion reasons, strength chips, Learned
+  patterns + Forget, Not suggested + Allow again,
+  Reset Intent Engine) → Intent Engine › For now
+  & learning. Strength label renamed per glossary:
+  "Suggestion strength" → "Learning strength".
+  The stale line "Intent Network and your data
+  are below." is deleted (it pointed at the weld).
+- Learning-sources entry (InterestsScreen button,
+  ex Privacy › Learning & interests leaf) →
+  For now & learning, "Learn from outside the
+  launcher" section. The old leaf is now a
+  labelled JUMP page (button → the child), so the
+  deep link/search result still lands somewhere
+  real. Learning now has ONE home (L3). The
+  wizard's duplicate learning step is gone with
+  the slim wizard (below).
+- SyncSettings → Intent Engine › Intent Network,
+  restructured to blueprint order: intro →
+  "Status & devices": status card (NEW pure
+  intentNetworkHeadline — Connected · live /
+  Connecting… / Couldn't verify / Paused /
+  No devices yet — over the plain reason line,
+  which is now ALWAYS shown; v194 suppressed it
+  when it contained "could not be verified") →
+  "Last updated:" (was "Last sync:") → master
+  switch FIRST: "Intent Network on this device"
+  (was "Sync"; same store.syncEnabled) → second
+  switch "Connect Boo(k) apps automatically"
+  (was the other "Intent Network on this
+  device"; same store.autoEnabled) → "Update
+  now" button (was "Sync now"; same action) →
+  Boo(k) apps on this device (per-sibling
+  outcomes now computed ONCE into SiblingLinkRow
+  and read by both the headline and the list —
+  same pure siblingLinkStatus inputs/outputs) →
+  Your devices (+ revoke, unchanged) → Add a
+  device (QR/code/check-words, unchanged) →
+  "What the Network shares" (browsing + app
+  suggestion switches unchanged; profile switch
+  moved out, a one-line pointer left) →
+  "Backup & recovery" (was "Export / import";
+  same BackupSettings). Paired-device line:
+  "last sync" → "last updated".
+- Intent Profile block (receive switch, masked
+  fields, step-up View/Copy/Hide) → its OWN page,
+  Intent Engine › Intent Profile, new composable
+  IntentProfileSettings (extracted verbatim;
+  own BookSyncStore/state). Switch subtitle now
+  begins "On by default." (the store default is
+  true — B18 pattern). Explainer added: Vault
+  holds it, the launcher only receives an
+  encrypted copy, never edits/shares.
+- "Your data" prose + SafetyNetSettings
+  (Changed from default → Reset all changed →
+  Undo snapshots) → Intent Engine › Your data,
+  same order; export/import is signposted with a
+  labelled jump row to Intent Network › Backup
+  & recovery (ONE home for the settings file).
+- Privacy & wipe child: NEW jump page — plain
+  summary of the staged wipe + "Open Wipe my
+  data" (→ the unchanged privacy/wipe leaf) +
+  the one-Boo(k)-PIN sentence (L9 wording:
+  "the same PIN for Hidden and Locked apps") +
+  "Open Locked apps" (→ the unchanged locked
+  leaf). Wipe itself was NOT moved or altered.
+- NOT rehomed: nothing. No control failed to
+  rehome. (Intent Profile EDITING stays in
+  Intent Vault by design — the Launcher has
+  always been receive-only; unchanged.)
+
+2. Settings home pattern + control-level search
+(blueprint 4.3, L6). All 9 top categories and 26
+leaves now show icon + ONE plain sentence
+(subtitles rewritten; keyword lists remain the
+hidden keywords field). Settings search indexes
+CONTROLS: new settingsControlIndex (51 entries,
+label + keywords → owning leaf) merged into
+SettingsSearchResults after leaf results,
+rendered "Category › Leaf", tap lands on the
+leaf. The audit's unfindables are covered:
+Background tint, Taskbar handle, hinge, Undo
+(snapshots), RSS, Reset dock + all Intent
+controls (Learning strength, Update now,
+Check-words, Revoke, Changed from default…).
+No-match state offers "Browse all settings".
+HONEST LIMIT: results land on the owning LEAF;
+scroll-to/highlight of the exact control is not
+implemented (the detail pane has no per-control
+anchors) — blueprint asks for it, it is a
+follow-up, not silently claimed here.
+Support footer row (L11): a quiet Support
+Boo(k) row under the category list on the
+Settings root → About › Support; the About
+category sentence now names Support too.
+Version leaf (L7): left as-is — it already
+shows name + version only, matching the About
+pattern's "nothing else technical".
+
+3. Coffee cleanup (L10, blueprint 4.1). Deleted
+the two dead I18n strings ("Buy the dev a
+coffee", "Thank you — coffee received." — no
+call sites), removed "coffee" from the Support
+leaf's search keywords and the "coffee" deep
+link (resolveSettingsPath("coffee") → null;
+"support" still resolves; LogicTest
+settingsTreePathsV55 updated to the new
+expectation — the ONE deliberate deep-link
+break, mandated by the blueprint). CoffeeSupport
+renamed SupportBook. Play product IDs
+coffee_1/3/5/10 KEPT (legacy Console
+identifiers, never displayed; comment added).
+Remaining "coffee" in source: those IDs, an
+app-category brand keyword ("costa coffee") and
+a Discover topic keyword — none user-facing
+Support wording.
+
+4. Phantom pointers (L1). Page-delete dialog
+and grid panel now say "undo in Settings ›
+Intent Engine › Your data" — a place that now
+exists. (Wipe.kt/Backup.kt comments updated by
+virtue of pointing at real pages; their user
+strings already named Wipe my data, which
+exists.)
+
+5. Slim first-run (UX §13). Wizard 11 → 4 steps
+(WIZARD_TOTAL_STEPS): 0 Welcome (unchanged
+copy) · 1 The permissions that matter (home app
+block + notification-access card + overlay
+card, reusing the v57 cards/copy verbatim) ·
+2 Meet the Live Capsule (new intro copy + the
+auto-extend and over-other-apps toggles from
+old step 7's NOTIFICATIONS card) · 3 You're set
+up (SummaryCards for Home app + Pop-ups, both
+Change-jumping to step 1; Tutorial offered).
+Removed steps' controls ALL live in Settings
+already (language, dock, layout/Discover/clock,
+appearance, gestures/haptics, search provider,
+extras, learning) — verified leaf by leaf
+against the tree; extras permissions ask at
+first use as before. Skip shows on steps 1–2.
+Persisted setupWizardStep is coerced to 0..3,
+and the setup-complete flag is untouched, so
+EXISTING INSTALLS NEVER RE-TRIGGER the wizard.
+Dead machinery removed: runtime-permission
+launchers + pendingRuntimePermission,
+PermissionStep, the a11y/usage/location/
+calendar/mic probes (notificationAccessGranted
+kept — steps 1/3 use it).
+
+6. I18n: +76 keys, all with HU (new chrome,
+all new subtitles, wizard copy, headline
+"No devices yet", "last updated"); other
+languages fall back to English, the standing
+pattern. LogicTest noUntranslatedTrKeysV60
+still fails on ONE pre-existing key
+("Everything stays on this phone. No account,
+no analytics upload." — audit M22; v194 had 2
+keys listed, this diff adds ZERO new ones and
+one old key disappeared with the weld text).
+
+## Preserves (per item)
+- Capsule v190 transform + solid contract,
+  pancake: Island.kt / IslandOverlay.kt /
+  CapsuleShell.kt ZERO diff vs 0572610.
+- v191–v194 work: IntentEngine.kt /
+  IntentStore.kt / DiscoverFeed.kt ZERO diff;
+  SyncAutoCore.kt purely ADDITIVE (+20 lines,
+  the headline fn; intentSyncStatusLabel and
+  siblingLinkStatus byte-identical). Intent
+  ranking/learning semantics untouched — this
+  build moves UI only. SyncSettings still
+  drives the same BookSyncStore flags.
+- v187 categories, Connected · live (the
+  per-app labels + headline derive from the
+  same v160 outcomes), no-dock-while-searching,
+  taskbar window: Taskbar.kt ZERO diff; no
+  dock/search code touched.
+- Package/cert: com.walhsys.foldduo, cert
+  b0421d87…25abc identical to v194 — direct
+  install-over, data kept.
+- Deep links/bookmarks: every pre-v195 path
+  resolves as before EXCEPT "coffee" (blueprint-
+  mandated removal, above). Saved Settings state
+  (section/sub) still resolves — leaf ids are
+  unchanged; the intent leaf opens at its menu.
+- KNOWN MINOR: the detail pane's scroll state
+  is keyed per leaf, not per Intent child, so
+  switching children mid-scroll keeps the
+  offset. Not fixed here; noted, not hidden.
+
+## Tests (manual JUnitCore, fresh
+kotlin-classes first, Gradle test classpath)
+V195Test 9/9 (children order, legacy→child
+mapping, deep-link set incl. coffee removal,
+control-index integrity + audit unfindables,
+headline vocabulary — all five words,
+WIZARD_TOTAL_STEPS == 4, subtitle presence).
+Regression: V194Test 15/15, V193Test 9/9,
+V192Test 12/12, V191Test 10/10, V190Test 5/5,
+V189Test 3/3, V188Test 6/6, V156Test 12/12,
+V154Test 4/4, V153SyncTest 4/4,
+IntentEngineTest 10/10. LogicTest 100 run,
+1 failure = noUntranslatedTrKeysV60
+PRE-EXISTING (see §6). Build: assembleRelease
++ bundlePlayRelease + test compile, offline,
+lint excluded (not in offline cache), 18m10s.
+DEVICE-UNPROVEN.
+
+## Artifacts
+- out/book-launcher-v195.apk (6,718,041 B)
+  sha256 2aec408be3dae3bfa441c049003b95f8b971e414fb9a889b38493844d550eb2f
+- out/book-launcher-v195.aab (6,923,053 B)
+  sha256 835e906809686949e2975b0691fee1171f9e17957c1375f1941c35e0235d2d4f
+vc201/0.195.0 aapt2, cert b0421d87...25abc
+(identical to v194 — direct install-over).
+No Play push.
+
+## Morning test script (observable)
+1. Settings › Privacy & learning › Intent
+   Engine: a five-row menu in this order —
+   For now & learning, Intent Network, Intent
+   Profile, Your data, Privacy & wipe. Back from
+   any child returns to THIS menu (not out of
+   Settings); Back again returns to Privacy.
+2. For now & learning: pause/strength/learned
+   patterns all work as before; strength is
+   labelled "Learning strength"; the
+   outside-launcher learning button is at the
+   bottom. Privacy › Learning & interests now
+   shows one button into this same page.
+3. Intent Network: headline reads one of
+   Connected · live / Connecting… / Couldn't
+   verify / Paused / No devices yet with the
+   reason line under it; first switch is
+   "Intent Network on this device"; button says
+   "Update now" and works; Browser/Vault rows
+   show their live status as before.
+4. Intent Profile: switch on (default), masked
+   fields if a profile has arrived; View asks
+   you to confirm it is you, then reveals.
+5. Your data: Changed from default list +
+   snapshots as before. Delete a home page:
+   the dialog now points at "Settings › Intent
+   Engine › Your data".
+6. Settings search: "undo", "rss", "reset
+   dock", "taskbar", "background tint" each
+   return a control result naming its page;
+   a nonsense query offers "Browse all
+   settings". "coffee" finds nothing.
+7. Settings root: Support Boo(k) row sits
+   under the category list and opens Support.
+8. Wizard (fresh install or Settings › About
+   › Setup wizard): exactly 4 steps — Welcome,
+   permissions, capsule, done; "Step N of 4".
+   Your existing install must NOT have shown
+   it uninvited after updating.
+
 # Boo(k) Launcher handover - v194 (0.194.0 / 200)
 
 Step 2e (feature build, after 2d): Intent

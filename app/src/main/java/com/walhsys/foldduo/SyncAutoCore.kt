@@ -198,6 +198,26 @@ fun autoJoinDecision(syncEnabled: Boolean,
         else -> AutoJoinDecision.PROMPT_FIRST_USE
     }
 
+/** v195 (blueprint 4.1): the ONE status vocabulary
+ *  headline for the Intent Network page — Connected ·
+ *  live / Connecting… / Couldn't verify / Paused /
+ *  No devices yet. Pure: derived only from the master
+ *  switches and the per-sibling link outcomes; the
+ *  plain reason line (intentSyncStatusLabel or the
+ *  per-app refusal label) renders underneath it. */
+fun intentNetworkHeadline(syncOn: Boolean,
+                          autoOn: Boolean,
+                          installedSiblings: Int,
+                          anyCouldntVerify: Boolean,
+                          anyConnecting: Boolean): String =
+    when {
+        !syncOn || !autoOn -> "Paused"
+        installedSiblings == 0 -> "No devices yet"
+        anyCouldntVerify -> "Couldn't verify"
+        anyConnecting -> "Connecting…"
+        else -> "Connected · live"
+    }
+
 /** Plain status line for the Sync menu. */
 fun intentSyncStatusLabel(syncEnabled: Boolean,
                           autoEnabled: Boolean,

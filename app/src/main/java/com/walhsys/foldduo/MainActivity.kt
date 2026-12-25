@@ -8379,7 +8379,7 @@ fun HomeScreen(args: HomeScreenArgs) {
     if (confirmRemovePage) AlertDialog(
         onDismissRequest = { confirmRemovePage = false },
         title = { Text(tr("Remove this page?")) },
-        text = { Text(tr("This page is empty. Later pages move up. A snapshot is saved first, so you can undo this in Settings, Your data.")) },
+        text = { Text(tr("This page is empty. Later pages move up. A snapshot is saved first, so you can undo this in Settings › Intent Engine › Your data.")) },
         confirmButton = {
             Button(onClick = {
                 confirmRemovePage = false
@@ -14552,6 +14552,11 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         mutableStateOf(resolveSettingsPath(initialSection).first) }
     var sub by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(resolveSettingsPath(initialSection).second) }
+    // v195: third level inside the Intent Engine leaf
+    // — its five canonical children (SettingsTree
+    // intentEngineChildren). Null = the child menu.
+    var intentPage by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(intentPageForRequest(initialSection)) }
     var appliedRequestNonce by androidx.compose.runtime.saveable
         .rememberSaveable { mutableIntStateOf(-1) }
     // Refresh permission statuses (overlay, notification access) on return
@@ -14589,6 +14594,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             appliedRequestNonce = sectionRequestNonce
             val path = resolveSettingsPath(initialSection)
             section = path.first; sub = path.second
+            intentPage = intentPageForRequest(initialSection)
             explicitRoot = path.first == null
             settingsQuery = ""
             focusManager.clearFocus()
@@ -14598,8 +14604,18 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         if (twoPane && section == null && !explicitRoot)
             section = "appearance"
     }
-    // Back goes up one level: leaf -> submenu -> top list.
-    BackHandler(enabled = sub != null) { sub = null }
+    // Leaving the Intent Engine leaf forgets which
+    // child was open — re-entering starts at the menu.
+    LaunchedEffect(section, sub) {
+        if (!(section == "privacy" && sub == "intent"))
+            intentPage = null
+    }
+    // Back goes up one level: Intent child -> Intent
+    // menu -> leaf -> submenu -> top list.
+    BackHandler(enabled = sub == "intent" && intentPage != null) {
+        intentPage = null }
+    BackHandler(enabled = sub != null &&
+        !(sub == "intent" && intentPage != null)) { sub = null }
     BackHandler(enabled = sub == null && section != null && !twoPane) {
         section = null }
     // Top categories from the settings tree (SettingsTree.kt).
@@ -14627,10 +14643,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Spacer(Modifier.height(14.dp))
             val q = settingsQuery.trim().lowercase()
             if (q.isNotEmpty()) {
-                SettingsSearchResults(settingsQuery) { top, leaf ->
-                    section = top; sub = leaf; settingsQuery = ""
-                    explicitRoot = false; focusManager.clearFocus()
-                }
+                SettingsSearchResults(settingsQuery,
+                    onPick = { top, leaf ->
+                        section = top; sub = leaf; settingsQuery = ""
+                        explicitRoot = false; focusManager.clearFocus()
+                    },
+                    onBrowseAll = { settingsQuery = "" })
             } else {
                 val shown = categories
                 Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
@@ -14678,6 +14696,50 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                                     theme.onSheet.copy(alpha = .45f), 19.dp)
                             }
                         }
+                    }
+                }
+                // v195 (blueprint L11): Support Boo(k)
+                // gets a quiet footer row on the
+                // Settings root — it was buried as the
+                // last leaf of the last category.
+                Spacer(Modifier.height(12.dp))
+                Surface(shape = RoundedCornerShape(24.dp),
+                    color = theme.chipBg,
+                    modifier = Modifier.fillMaxWidth()
+                        .border(1.dp, theme.border,
+                            RoundedCornerShape(24.dp))
+                        .frostedGlass(theme, 24f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                section = "about"; sub = "support"
+                                explicitRoot = false }
+                            .padding(horizontal = 14.dp,
+                                vertical = 12.dp)
+                            .a11yMergedButton(a11yJoinDescription(
+                                listOf(tr("Support Boo(k)"),
+                                    tr("Voluntary tips — every feature stays free for everyone")))) {
+                                section = "about"; sub = "support"
+                                explicitRoot = false }) {
+                        Surface(shape = CircleShape,
+                            color = settingsCategoryColour("about"),
+                            modifier = Modifier.size(40.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                DuoGlyph("star", Color.White, 21.dp)
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Support Boo(k)"),
+                                color = theme.onSheet,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold)
+                            Text(tr("Voluntary tips — every feature stays free for everyone"),
+                                color = theme.onSheet.copy(alpha = .65f),
+                                fontSize = 13.sp)
+                        }
+                        DuoGlyph("chevron",
+                            theme.onSheet.copy(alpha = .45f), 19.dp)
                     }
                 }
             }
@@ -14736,18 +14798,29 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 // level, but a leaf always gets its own back.
                 if (!twoPane || sub != null) {
                     SmallRoundButton("\u2039") {
-                        if (sub != null) sub = null
+                        if (sub == "intent" && intentPage != null)
+                            intentPage = null
+                        else if (sub != null) sub = null
                         else if (section != null) section = null
                         else onBack() }
                     Spacer(Modifier.width(12.dp))
                 }
                 Column {
-                    Text(tr(leaf?.title ?: current?.get(2)
+                    Text(tr(if (sub == "intent" && intentPage != null)
+                            intentChild(intentPage)?.title
+                                ?: leaf?.title ?: current?.get(2)
+                                ?: "Settings"
+                        else leaf?.title ?: current?.get(2)
                             ?: "Settings"),
                         color = theme.onSheet, fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold)
                     Text(if (leaf != null && current != null)
-                            "${tr(current[2])} \u203a ${tr(leaf.title)}"
+                            "${tr(current[2])} \u203a ${tr(leaf.title)}" +
+                                if (sub == "intent" &&
+                                    intentPage != null)
+                                    " \u203a " + tr(intentChild(
+                                        intentPage)?.title ?: "")
+                                else ""
                         else tr(current?.get(3)
                             ?: "A home screen that fits any phone"),
                         color = theme.onSheet.copy(alpha = .65f),
@@ -15734,20 +15807,106 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             SettingsCard("lock", "Wipe my data") {
             WipeSettings(prefs)
         }
-        if (section == "privacy" && sub == "intent")
-            SettingsCard("ai", "Intent Engine") {
+        // v195 (menu-IA blueprint Part 4.2): the Intent
+        // Engine leaf is a MENU of five children in
+        // canonical order — For now & learning / Intent
+        // Network / Intent Profile / Your data / Privacy
+        // & wipe — replacing the v156 welded scroll
+        // (suggestions + whole Sync page + prose "Your
+        // data" + SafetyNet on one page). Every control
+        // from that scroll lives on in exactly one
+        // child; nothing was removed.
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == null) {
+            Surface(shape = RoundedCornerShape(24.dp),
+                color = theme.chipBg,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .border(1.dp, theme.border,
+                        RoundedCornerShape(24.dp))
+                    .frostedGlass(theme, 24f)) {
+                Column {
+                    intentEngineChildren.forEachIndexed {
+                            idx, child ->
+                        if (idx > 0) Box(Modifier.fillMaxWidth()
+                            .padding(start = 68.dp).height(1.dp)
+                            .background(theme.border))
+                        Row(verticalAlignment =
+                                Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    intentPage = child.id }
+                                .padding(horizontal = 14.dp,
+                                    vertical = 12.dp)
+                                .a11yMergedButton(
+                                    a11yJoinDescription(listOf(
+                                        tr(child.title),
+                                        tr(child.subtitle)))) {
+                                    intentPage = child.id }) {
+                            Surface(shape = CircleShape,
+                                color = settingsCategoryColour(
+                                    "privacy"),
+                                modifier = Modifier.size(40.dp)) {
+                                Box(contentAlignment =
+                                    Alignment.Center) {
+                                    DuoGlyph(child.glyph,
+                                        Color.White, 21.dp)
+                                }
+                            }
+                            Spacer(Modifier.size(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(tr(child.title),
+                                    color = theme.onSheet,
+                                    fontSize = 16.sp,
+                                    fontWeight =
+                                        FontWeight.SemiBold)
+                                Text(tr(child.subtitle),
+                                    color = theme.onSheet
+                                        .copy(alpha = .65f),
+                                    fontSize = 13.sp)
+                            }
+                            DuoGlyph("chevron",
+                                theme.onSheet.copy(alpha = .45f),
+                                19.dp)
+                        }
+                    }
+                }
+            }
+        }
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == "learning")
+            SettingsCard("ai", "For now & learning") {
             IntentEngineSettings(prefs)
+            // v195 (blueprint L3): learning's ONE home —
+            // the outside-launcher learning sources live
+            // here too, not on a separate leaf.
             Spacer(Modifier.height(20.dp))
-            Text(tr("Intent Network"), color = theme.onSheet,
+            Text(tr("Learn from outside the launcher"),
+                color = theme.onSheet,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp)
             Spacer(Modifier.height(6.dp))
+            Button(onClick = onInterests,
+                shape = RoundedCornerShape(50)) {
+                Text(tr("Interests & learning toggles")) }
+            Text(tr("On-device only. Turn sources off any time."),
+                color = theme.onSheet.copy(alpha = .68f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == "network")
+            SettingsCard("ai", "Intent Network") {
             SyncSettings(prefs)
-            Spacer(Modifier.height(20.dp))
-            Text(tr("Your data"), color = theme.onSheet,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 17.sp)
-            Spacer(Modifier.height(6.dp))
+        }
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == "profile")
+            SettingsCard("ai", "Intent Profile") {
+            IntentProfileSettings(prefs)
+        }
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == "data")
+            SettingsCard("ai", "Your data") {
             Text(tr("No account, ads or analytics. On-device only; network only for feeds, weather and searches you submit."),
                 color = theme.onSheet.copy(alpha = .72f), fontSize = 13.sp,
                 lineHeight = 19.sp)
@@ -15760,14 +15919,50 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             // changed, named undo snapshots.
             SafetyNetSettings { top, leaf ->
                 section = top; sub = leaf }
+            Spacer(Modifier.height(16.dp))
+            Text(tr("Export and import live under Intent Network › Backup & recovery — one home for the settings file, not two."),
+                color = theme.onSheet.copy(alpha = .68f),
+                fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { intentPage = "network" },
+                shape = RoundedCornerShape(50)) {
+                Text(tr("Go to Intent Network"),
+                    color = theme.onSheet) }
+        }
+        if (section == "privacy" && sub == "intent" &&
+            intentPage == "wipe")
+            SettingsCard("lock", "Privacy & wipe") {
+            Text(tr("Forget what Intent learned, wipe synced data, or wipe everything and start again. Wipe always asks you to confirm it is you first, and wiping everything also asks you to type WIPE."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { sub = "wipe" },
+                shape = RoundedCornerShape(50)) {
+                Text(tr("Open Wipe my data")) }
+            Spacer(Modifier.height(16.dp))
+            Text(tr("Your Boo(k) PIN — the same PIN for Hidden and Locked apps — lives with the apps it protects."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { sub = "locked" },
+                shape = RoundedCornerShape(50)) {
+                Text(tr("Open Locked apps"),
+                    color = theme.onSheet) }
         }
         if (section == "privacy" && sub == "learning")
             SettingsCard("news", "Learning & interests") {
-            Button(onClick = onInterests, shape = RoundedCornerShape(50)) {
-                Text(tr("Interests & learning toggles")) }
-            Text(tr("On-device only. Turn sources off any time."),
-                color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
-                modifier = Modifier.padding(top = 8.dp))
+            // v195 (blueprint L3): learning has ONE home
+            // — Intent Engine › For now & learning. This
+            // leaf is a labelled jump row, not a second
+            // copy of the controls.
+            Text(tr("Learning now lives in the Intent Engine menu, with everything else Intent knows."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = {
+                sub = "intent"; intentPage = "learning"
+            }, shape = RoundedCornerShape(50)) {
+                Text(tr("Open For now & learning")) }
         }
         if (section == "about" && sub in listOf("default", "access"))
             SettingsCard("about",
@@ -15817,7 +16012,7 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         }
 
         if (section == "about" && sub == "support")
-            SettingsCard("about", "Support Boo(k)") { CoffeeSupport() }
+            SettingsCard("about", "Support Boo(k)") { SupportBook() }
         if (section == "about" && sub == "wizard")
             SettingsCard("about", "Setup wizard") {
 

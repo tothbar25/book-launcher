@@ -14951,50 +14951,6 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         }
                     }
                 }
-                // v195 (blueprint L11): Support Boo(k)
-                // gets a quiet footer row on the
-                // Settings root — it was buried as the
-                // last leaf of the last category.
-                Spacer(Modifier.height(12.dp))
-                Surface(shape = RoundedCornerShape(24.dp),
-                    color = theme.chipBg,
-                    modifier = Modifier.fillMaxWidth()
-                        .border(1.dp, theme.border,
-                            RoundedCornerShape(24.dp))
-                        .frostedGlass(theme, 24f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable {
-                                section = "about"; sub = "support"
-                                explicitRoot = false }
-                            .padding(horizontal = 14.dp,
-                                vertical = 12.dp)
-                            .a11yMergedButton(a11yJoinDescription(
-                                listOf(tr("Support Boo(k)"),
-                                    tr("Voluntary tips — every feature stays free for everyone")))) {
-                                section = "about"; sub = "support"
-                                explicitRoot = false }) {
-                        Surface(shape = CircleShape,
-                            color = settingsCategoryColour("about"),
-                            modifier = Modifier.size(40.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                DuoGlyph("star", Color.White, 21.dp)
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(tr("Support Boo(k)"),
-                                color = theme.onSheet,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold)
-                            Text(tr("Voluntary tips — every feature stays free for everyone"),
-                                color = theme.onSheet.copy(alpha = .65f),
-                                fontSize = 13.sp)
-                        }
-                        DuoGlyph("chevron",
-                            theme.onSheet.copy(alpha = .45f), 19.dp)
-                    }
-                }
             }
             Spacer(Modifier.height(18.dp))
             }

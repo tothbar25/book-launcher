@@ -88,6 +88,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -444,6 +445,47 @@ fun capsulePhysicalSurfaceDp(physicalWidthDp: Int,
     if (physicalWidthDp > 0 && physicalHeightDp > 0)
         physicalWidthDp to physicalHeightDp
     else fallbackWidthDp to fallbackHeightDp
+
+/** v202 Item G (Barney 14:49 screenshots +
+ *  differential audit §3): the expanded
+ *  OVERLAY stack still ran off the bottom
+ *  edge — lowest For now card cut mid-body,
+ *  no internal scroll — because the cap's
+ *  inputs mixed coordinate systems: physical
+ *  display height from DisplayManager, stack
+ *  top from the RECORDED anchor (home's
+ *  composition, possibly another display /
+ *  posture / density). The sheet window IS
+ *  the visible surface, so the cap now binds
+ *  to geometry measured inside the sheet's
+ *  own composition: the root's real height
+ *  (the sheet's actual visible height) and
+ *  the stack's real top within that same
+ *  root — one coordinate space, one density,
+ *  always fresh. This chooser picks the
+ *  measured pair when it describes a
+ *  full-height root (the sheet, or the
+ *  expanded activity root); a stale
+ *  small-window measurement (root no taller
+ *  than a resting pill) or a missing one
+ *  keeps the host-supplied pair, so the
+ *  first expanded frame before layout lands
+ *  still uses the v200 inputs. The pair is
+ *  (screenHeightDp, topDp) for
+ *  capsuleExpandedMaxHeightDp. Pure. */
+const val CAPSULE_MEASURED_ROOT_MIN_DP = 200f
+
+fun capsuleMeasuredStackGeometry(
+        measuredHeightDp: Float,
+        measuredTopDp: Float,
+        hostHeightDp: Int?,
+        hostTopDp: Float?):
+        Pair<Int?, Float?> =
+    if (measuredHeightDp >=
+            CAPSULE_MEASURED_ROOT_MIN_DP &&
+        measuredTopDp >= 0f)
+        measuredHeightDp.toInt() to measuredTopDp
+    else hostHeightDp to hostTopDp
 
 /** Root offset inside the window, px: window
  *  x + this + display width = display width
@@ -1274,6 +1316,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 IslandState.replyEditing.value }
                 .distinctUntilChanged()
                 .collect { refresh() } }
+        // v202 Item B: feed the shared screen
+        // state the poll loops gate on.
+        ScreenState.ensureRegistered(this)
         // v199 E: the Vault-foreground watch.
         scope.launch { vaultWatchLoop() }
     }
@@ -1293,21 +1338,45 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  silent no-op — the capsule behaves
      *  exactly as before. Polling stops
      *  entirely while nothing is shown and the
-     *  Vault is not up. */
+     *  Vault is not up.
+     *  v202 Item B (battery audit S2): the loop
+     *  ran for the service's whole life with no
+     *  screen-state check — a 700ms wakeup
+     *  forever, and a usage-stats binder query
+     *  ~1.4x/sec whenever a capsule was shown,
+     *  screen off included. The tick decision
+     *  is now vaultWatchTick: while the screen
+     *  is off the loop suspends on the
+     *  screen-state flow itself (no timer, no
+     *  query, no wakeup) and resumes the moment
+     *  the SCREEN_ON broadcast flips it. While
+     *  the screen is on, every pre-v202 reading
+     *  stands — same cadence, same gate, same
+     *  query. */
     private suspend fun vaultWatchLoop() {
         while (true) {
             delay(700L)
-            if (overlayPhase == 0 &&
-                    !IslandState.vaultForeground.value)
-                continue
-            val suppressed =
-                capsuleForegroundSuppresses(
-                    latestForegroundPackage())
-            if (suppressed !=
-                    IslandState.vaultForeground.value) {
-                IslandState.vaultForeground.value =
-                    suppressed
-                refresh() }
+            when (vaultWatchTick(
+                    IslandState.screenInteractive.value,
+                    overlayPhase != 0,
+                    IslandState.vaultForeground.value)) {
+                VaultWatchTick.WaitScreenOff ->
+                    snapshotFlow {
+                        IslandState.screenInteractive
+                            .value }
+                        .first { it }
+                VaultWatchTick.Idle -> continue
+                VaultWatchTick.Query -> {
+                    val suppressed =
+                        capsuleForegroundSuppresses(
+                            latestForegroundPackage())
+                    if (suppressed !=
+                            IslandState
+                                .vaultForeground.value) {
+                        IslandState.vaultForeground
+                            .value = suppressed
+                        refresh() } }
+            }
         }
     }
 
@@ -3139,19 +3208,231 @@ fun capsuleOverlayTransformScale(fromPx: Int,
     return ratio + (1f - ratio) * p
 }
 
-/** v199 B: the HOME retract uses the transform
- *  only when the morph target is still expanded
+/** v199 B: the retract uses the transform only
+ *  when the morph target is still expanded
  *  (the flip has not been handed to the morph
  *  yet) and BOTH contents' settled sizes are
  *  known; otherwise the legacy morph runs that
  *  retract (a composition born expanded has no
- *  minimised measurement yet). Pure. */
-fun capsuleHomeRetractUsesTransform(
+ *  minimised measurement yet). Pure.
+ *  v202: renamed from the v199-B home-only
+ *  gate — it is no longer home-only; it is THE
+ *  retract gate of the one shared intercept
+ *  below, on both surfaces. */
+fun capsuleRetractUsesTransform(
         morphTargetExpanded: Boolean,
         miniSizeKnown: Boolean,
         expSizeKnown: Boolean): Boolean =
     morphTargetExpanded && miniSizeKnown &&
         expSizeKnown
+
+/** v202: what ONE expanded flip does to the
+ *  capsule, decided in exactly one place for
+ *  BOTH surfaces (the differential audit,
+ *  25 Dec: through v200 the overlay retract
+ *  fell through to the raw AnimatedContent
+ *  morph — frame-proven hold -> cut — while
+ *  home's retract was the v199-B transform
+ *  intercept; the surfaces diverged because
+ *  the intercept existed only inside
+ *  SideIsland's home branch). Pure. */
+enum class CapsuleRetractDecision {
+    Expand, RetractTransform, RetractMorph }
+
+fun capsuleRetractDecision(
+        expanded: Boolean,
+        morphTargetExpanded: Boolean,
+        miniSizeKnown: Boolean,
+        expSizeKnown: Boolean):
+        CapsuleRetractDecision = when {
+    expanded -> CapsuleRetractDecision.Expand
+    capsuleRetractUsesTransform(
+        morphTargetExpanded, miniSizeKnown,
+        expSizeKnown) ->
+        CapsuleRetractDecision.RetractTransform
+    else -> CapsuleRetractDecision.RetractMorph
+}
+
+/** v202: THE capsule retract intercept — ONE
+ *  implementation, driven identically by the
+ *  home and overlay compositions (SideIsland
+ *  calls rememberCapsuleRetractIntercept on
+ *  both surfaces; there is no surface branch
+ *  left to diverge). The mechanism is v199-B's
+ *  home retract, lifted out of SideIsland's
+ *  home-only gate: on an expanded -> minimised
+ *  flip the morph target is HELD at expanded
+ *  while [progress] scales the natural-size
+ *  expanded content down into the pill's
+ *  measured bounds (capsuleOverlayTransform
+ *  Scale; origin on the dock-edge top corner,
+ *  so the anchor corner never moves and no
+ *  translation exists); only when the
+ *  animation completes do [landed] set and
+ *  the morph target flip — with the landing
+ *  spec making that flip a 1ms no-op, so the
+ *  pill is composed once, at exactly the
+ *  bounds the scaled stack ended in. A
+ *  reversal cancels inside animateTo, so the
+ *  target can never flip early. Sizes are
+ *  recorded passively from the morph's own
+ *  content branches and read ONLY by the
+ *  layer — nothing sizes a layout or window
+ *  from them (the v189 loop cannot recur). A
+ *  composition born expanded (sizes unknown)
+ *  falls back to the legacy morph for that
+ *  one retract, on both surfaces alike. */
+class CapsuleRetractIntercept(
+        initialExpanded: Boolean) {
+    val progress = Animatable(1f)
+    var miniSize by mutableStateOf(IntSize.Zero)
+    var expSize by mutableStateOf(IntSize.Zero)
+    var active by mutableStateOf(false)
+    var landed by mutableStateOf(false)
+    var morphTarget by mutableStateOf(
+        initialExpanded)
+
+    /** Passive size recorder for the morph's
+     *  content branches (read only by the
+     *  layer; sizes nothing). */
+    fun recordSize(expandedBranch: Boolean,
+                   size: IntSize) {
+        if (expandedBranch) expSize = size
+        else miniSize = size }
+
+    fun decision(expanded: Boolean):
+            CapsuleRetractDecision =
+        capsuleRetractDecision(expanded,
+            morphTarget,
+            miniSize != IntSize.Zero,
+            expSize != IntSize.Zero)
+
+    /** The graphicsLayer applies the squash
+     *  only while a retract is live and the
+     *  morph target is still held at expanded. */
+    val layerEngaged: Boolean
+        get() = active && morphTarget
+
+    fun layerScaleX(): Float =
+        capsuleOverlayTransformScale(
+            miniSize.width, expSize.width,
+            progress.value)
+
+    fun layerScaleY(): Float =
+        capsuleOverlayTransformScale(
+            miniSize.height, expSize.height,
+            progress.value)
+
+    /** Settle cleanup, called when the morph
+     *  transition reports settled AFTER a
+     *  landing: the instant swap has run, so
+     *  the landed/active flags clear (the
+     *  layer already reads identity from
+     *  morphTarget == false — no progress snap
+     *  is needed; the next retract snaps to 1
+     *  at its own start). */
+    fun onMorphSettled() {
+        if (landed) {
+            landed = false
+            active = false } }
+
+    /** Drives one expanded flip. Suspends
+     *  through the retract animation; the
+     *  landing lines run ONLY on completion —
+     *  a reversal cancels this coroutine inside
+     *  animateTo, so the morph target can
+     *  never flip early. [durationMs] is the
+     *  a11y-scaled morph duration, computed by
+     *  the caller. */
+    suspend fun drive(expanded: Boolean,
+                      durationMs: Int) {
+        when (decision(expanded)) {
+            CapsuleRetractDecision.Expand -> {
+                // Expand — or a mid-retract
+                // reversal: the morph owns it
+                // exactly as before; a live
+                // retract is cancelled by the
+                // effect relaunch and the layer
+                // returns to identity.
+                active = false
+                landed = false
+                progress.snapTo(1f)
+                morphTarget = true
+            }
+            CapsuleRetractDecision
+                .RetractTransform -> {
+                active = true
+                progress.snapTo(1f)
+                progress.animateTo(0f,
+                    tween(durationMs,
+                        easing =
+                            FastOutSlowInEasing))
+                // Reached only when the retract
+                // ran to completion.
+                landed = true
+                morphTarget = false
+            }
+            CapsuleRetractDecision
+                .RetractMorph ->
+                morphTarget = false
+        }
+    }
+}
+
+/** v202: the one retract-intercept driver,
+ *  remembered + driven by SideIsland on BOTH
+ *  surfaces — this composable is the only
+ *  caller-facing half of the intercept, so a
+ *  surface cannot grow its own retract again
+ *  (V202Test pins exactly that). */
+@Composable
+fun rememberCapsuleRetractIntercept(
+        expanded: Boolean,
+        animatorScale: Float):
+        CapsuleRetractIntercept {
+    val intercept = remember {
+        CapsuleRetractIntercept(expanded) }
+    val durationMs = a11yAnimationDurationMs(
+        CAPSULE_MORPH_TWEEN_MS, animatorScale)
+    LaunchedEffect(expanded) {
+        intercept.drive(expanded, durationMs) }
+    return intercept
+}
+
+/** v202 (audit H6): the pancake transition's
+ *  showExpanded, extracted pure. The freeze
+ *  (pancaked -> wasExpanded) exists so a
+ *  direct expanded -> pancake squash carries
+ *  the expanded content to the edge. But once
+ *  the inner driver has been handed a
+ *  minimised target AND is running — a
+ *  retract squash in flight — the freeze must
+ *  not flip the target back to expanded
+ *  mid-flight (it would cancel the retract
+ *  and leave the stack to be squashed
+ *  expanded instead). So while the inner
+ *  driver runs with a minimised target, the
+ *  pancaked branch follows the live target,
+ *  not the frozen one. An expand in flight
+ *  (inner target expanded) keeps the freeze
+ *  exactly as before — expand is untouched.
+ *  [innerTargetExpanded] is the last target
+ *  this transition actually delivered.
+ *  Pure. */
+fun capsuleShowExpanded(
+        pancaked: Boolean,
+        expanded: Boolean,
+        wasExpanded: Boolean,
+        squashProgress: Float,
+        innerRunning: Boolean,
+        innerTargetExpanded: Boolean): Boolean =
+    when {
+        pancaked && innerRunning &&
+            !innerTargetExpanded -> expanded
+        pancaked -> wasExpanded
+        expanded -> squashProgress < 0.01f
+        else -> false
+    }
 
 /** v199 A (Barney's settled sheet design,
  *  25 Dec 11:35): the expanded overlay window
@@ -3201,7 +3482,19 @@ fun capsuleProxyParked(
  *  retract layer still uses its arithmetic,
  *  inside the home composition/window where
  *  it belongs. Do not reintroduce an
- *  overlay-only transition driver. */
+ *  overlay-only transition driver.
+ *  v202: the differential audit showed the
+ *  sentence above was only half the story —
+ *  the overlay EXPAND ran the morph, but the
+ *  overlay RETRACT also ran the morph, while
+ *  home's retract is the v199-B intercept
+ *  (CapsuleRetractIntercept above), never the
+ *  morph. The intercept is now shared: both
+ *  surfaces drive the SAME class through
+ *  rememberCapsuleRetractIntercept, and the
+ *  prohibition stands in its stronger form —
+ *  no surface-specific retract driver of any
+ *  kind; the intercept is the only one. */
 
 /** v38 edge pancake: the squashed capsule resting on the
  *  screen edge over other apps. Visual sliver is 10dp wide
@@ -3267,6 +3560,16 @@ fun CapsulePancakeTransition(pancaked: Boolean,
         mutableStateOf(false) }
     var wasExpanded by remember {
         mutableStateOf(expanded && !pancaked) }
+    // v202 (audit H6): the last expanded target
+    // actually delivered to the capsule — the
+    // freeze in capsuleShowExpanded reads it to
+    // tell a retract in flight (delivered
+    // minimised, inner driver running) from an
+    // expand in flight, so a pancake landing
+    // mid-retract can never flip the retract's
+    // target back to expanded and freeze it.
+    var deliveredExpanded by remember {
+        mutableStateOf(expanded) }
     val p = progress.value
     androidx.compose.runtime.SideEffect {
         if (!pancaked && p < 0.01f)
@@ -3276,10 +3579,11 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     // Expand is also sequenced after an unsquash:
     // content stays minimised until progress
     // settles, then the inner morph runs alone.
-    val showExpanded = when {
-        pancaked -> wasExpanded
-        expanded -> p < 0.01f
-        else -> false }
+    val showExpanded = capsuleShowExpanded(
+        pancaked, expanded, wasExpanded, p,
+        morphRunning, deliveredExpanded)
+    androidx.compose.runtime.SideEffect {
+        deliveredExpanded = showExpanded }
     // v141/v143: ONE progress, every path
     // retargets it from its current value. A
     // refresh/raise/calibration recomposition

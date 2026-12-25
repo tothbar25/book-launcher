@@ -4143,7 +4143,42 @@ fun CapsuleRoot(prefs: Prefs,
                 stackTopDp: Float? = null,
                 rootModifier: Modifier = Modifier,
                 capsuleWrapperModifier: Modifier = Modifier) {
-    Box(rootModifier.then(
+    // v202 Item G: the stack cap binds to the
+    // SHEET's own measured geometry on the
+    // overlay (see capsuleMeasuredStack
+    // Geometry): the root's real height — the
+    // sheet's actual visible height — and the
+    // stack's real top within this root, both
+    // read from THIS composition's layout, one
+    // coordinate space. Home keeps its
+    // host-supplied values exactly (its root
+    // measurement is recorded but never fed
+    // back — the home geometry is proven).
+    var sheetRootHeightPx by remember {
+        mutableStateOf(0) }
+    var sheetRootTopPx by remember {
+        mutableStateOf(0) }
+    var sheetStackTopPx by remember {
+        mutableStateOf(-1) }
+    val sheetDensity = LocalDensity.current.density
+    val (effectiveSurfaceHeightDp,
+        effectiveStackTopDp) =
+        if (!homeSurface)
+            capsuleMeasuredStackGeometry(
+                if (sheetRootHeightPx > 0)
+                    sheetRootHeightPx / sheetDensity
+                else 0f,
+                if (sheetStackTopPx >= 0)
+                    (sheetStackTopPx -
+                        sheetRootTopPx) / sheetDensity
+                else -1f,
+                surfaceHeightDp, stackTopDp)
+        else surfaceHeightDp to stackTopDp
+    Box(Modifier.onGloballyPositioned { coords ->
+            sheetRootHeightPx = coords.size.height
+            sheetRootTopPx =
+                coords.positionInRoot().y.toInt() }
+        .then(rootModifier).then(
             if (expanded) Modifier.fillMaxSize()
             else Modifier.fillMaxWidth())
             .padding(top = topPaddingDp.dp),
@@ -4161,7 +4196,10 @@ fun CapsuleRoot(prefs: Prefs,
                     detectTapGestures(onTap = {
                         IslandState.tapOutsideExpanded() })
                 })
-        Box(capsuleWrapperModifier) {
+        Box(Modifier.onGloballyPositioned { coords ->
+                sheetStackTopPx =
+                    coords.positionInRoot().y.toInt() }
+            .then(capsuleWrapperModifier)) {
             CapsulePancakeTransition(
                 pancaked = pancaked,
                 islandLeft = islandLeft,
@@ -4191,8 +4229,15 @@ fun CapsuleRoot(prefs: Prefs,
                         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP.dp),
                     animateAppear = animateAppear,
                     surfaceWidthDp = surfaceWidthDp,
-                    surfaceHeightDp = surfaceHeightDp,
-                    stackTopDp = stackTopDp)
+                    // v202 Item G: on the overlay
+                    // these are the sheet-measured
+                    // pair when layout has landed
+                    // (host values until then);
+                    // on home they are the host
+                    // values, unchanged.
+                    surfaceHeightDp =
+                        effectiveSurfaceHeightDp,
+                    stackTopDp = effectiveStackTopDp)
             }
         }
         // v135 undo pill below the bubble.
@@ -4301,8 +4346,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // spec and the layer snaps to identity in
     // the same frame: the pill is composed once,
     // at exactly the bounds the scaled stack
-    // ended in — no cut, no gap, no slide, by
-    // the same construction as the overlay.
+    // ended in — no cut, no gap, no slide.
     // Sizes are recorded passively from the
     // morph's own content branches and read
     // ONLY inside the layer lambda — nothing
@@ -4310,90 +4354,58 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // v189 loop cannot recur). A composition
     // born expanded (sizes unknown) falls back
     // to the legacy morph for that one retract.
-    var homeMiniSize by remember {
-        mutableStateOf(IntSize.Zero) }
-    var homeExpSize by remember {
-        mutableStateOf(IntSize.Zero) }
-    val homeRetractProgress = remember {
-        Animatable(1f) }
-    var homeRetractActive by remember {
-        mutableStateOf(false) }
-    var homeRetractLanded by remember {
-        mutableStateOf(false) }
-    var homeMorphTarget by remember {
-        mutableStateOf(expanded) }
-    LaunchedEffect(expanded) {
-        if (!homeSurface) {
-            homeMorphTarget = expanded
-            return@LaunchedEffect }
-        if (expanded) {
-            // Expand — or a mid-retract reversal:
-            // the morph owns it exactly as before;
-            // a live retract is cancelled and the
-            // layer returns to identity.
-            homeRetractActive = false
-            homeRetractLanded = false
-            homeRetractProgress.snapTo(1f)
-            homeMorphTarget = true
-        } else if (capsuleHomeRetractUsesTransform(
-            homeMorphTarget,
-            homeMiniSize != IntSize.Zero,
-            homeExpSize != IntSize.Zero)) {
-            homeRetractActive = true
-            homeRetractProgress.snapTo(1f)
-            homeRetractProgress.animateTo(0f,
-                tween(a11yAnimationDurationMs(
-                    CAPSULE_MORPH_TWEEN_MS,
-                    animatorScale),
-                    easing = FastOutSlowInEasing))
-            // Reached only when the retract ran
-            // to completion — a reversal cancels
-            // inside animateTo, so the target can
-            // never flip early.
-            homeRetractLanded = true
-            homeMorphTarget = false
-        } else homeMorphTarget = false
-    }
+    // v202 (differential audit, 25 Dec): the
+    // intercept above was HOME-ONLY — every one
+    // of its gates was inert on the overlay, so
+    // the overlay retract ran the raw morph
+    // (frame-proven hold -> cut) while home ran
+    // the transform; v200's "same code path"
+    // held only for expand, and the verdict
+    // survived three architectures. The
+    // intercept now lives in ONE shared driver
+    // (CapsuleRetractIntercept, IslandOverlay
+    // .kt) driven identically here on both
+    // surfaces — no homeSurface branch remains
+    // in the retract path, so the surfaces
+    // cannot silently diverge again (V202Test
+    // pins the absence of the home-only state).
+    val retract = rememberCapsuleRetractIntercept(
+        expanded, animatorScale)
     val morphTransition = androidx.compose.animation.core
-        .updateTransition(
-            if (homeSurface) homeMorphTarget
-            else expanded,
+        .updateTransition(retract.morphTarget,
             label = "capsuleMorph")
     LaunchedEffect(Unit) {
         // v199: the running report is the morph
-        // OR the home retract transform — the
-        // pancake sequencing must wait out both.
-        // (v190: the overlay reports from its own
-        // transform driver instead; home's report
-        // is this flow.)
-        // v200: the overlay runs THIS morph too
-        // (the v190/v199 overlay transform is
-        // deleted — Barney's video proved it a
-        // hold->slide->cut across two windows,
-        // never the home motion), so the report
-        // is no longer home-gated: the overlay
-        // machine's Morph settle, the pancake
-        // sequencing and the sheet->small window
-        // swap all key off these edges on both
-        // surfaces, from the one driver.
+        // OR the retract transform — the pancake
+        // sequencing must wait out both.
+        // v200: the report is not home-gated: the
+        // overlay machine's Morph settle, the
+        // pancake sequencing and the sheet->small
+        // window swap all key off these edges on
+        // both surfaces.
+        // v202: the second disjunct is now the
+        // SHARED intercept's progress — on the
+        // overlay it is live for the first time,
+        // so the sheet shrink waits out the
+        // retract squash and lands after it,
+        // exactly as the window model requires.
         snapshotFlow { morphTransition.isRunning ||
-                homeRetractProgress.isRunning }
+                retract.progress.isRunning }
             .distinctUntilChanged()
             .collect { running ->
                 onMorphRunningChange(running) }
     }
-    // v199: retract cleanup keys off the morph
-    // transition's settle AFTER a landing: the
-    // instant swap has run, so the landed/active
-    // flags can clear (the layer already reads
-    // identity from homeMorphTarget == false —
-    // no progress snap is needed here, and the
-    // next retract snaps to 1 at its own start).
+    // v199/v202: retract cleanup keys off the
+    // morph transition's settle AFTER a landing:
+    // the instant swap has run, so the
+    // landed/active flags can clear (the layer
+    // already reads identity from morphTarget
+    // == false — no progress snap is needed
+    // here, and the next retract snaps to 1 at
+    // its own start).
     LaunchedEffect(morphTransition.isRunning) {
-        if (!morphTransition.isRunning &&
-            homeRetractLanded) {
-            homeRetractLanded = false
-            homeRetractActive = false } }
+        if (!morphTransition.isRunning)
+            retract.onMorphSettled() }
     // v38 (Barney): returning to the launcher brings the
     // capsule OUT with an animation (it was squashed to its
     // edge pancake over the other app) — spring from the
@@ -4789,38 +4801,45 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // the morph's settled frame, whose
             // pill rect is identical in both
             // geometries (see HANDOVER v200).
-            // v199 B: the home morph, wrapped in
-            // the retract transform layer. The
-            // layer is identity unless a home
-            // retract is live (active + target
-            // still expanded), so the expand path
-            // renders exactly as before; during a
-            // retract it scales the natural-size
-            // expanded content into the pill's
-            // bounds, anchored at the dock-edge
-            // top corner. The layer's gates
-            // (homeRetractActive) can only be set
-            // on the homeSurface path, so on the
-            // overlay the layer is always identity
-            // and the morph below is the plain
-            // morph — no scale anywhere in the
-            // overlay transition.
+            // v202 (differential audit): the v200
+            // paragraph above is true of EXPAND
+            // only. For RETRACT the overlay ran
+            // this morph while home ran the v199-B
+            // intercept — different drivers in the
+            // same build. The retract is now the
+            // shared CapsuleRetractIntercept on
+            // both surfaces (see the driver above
+            // and IslandOverlay.kt); this morph
+            // still runs the expand on both, and a
+            // retract only as the born-expanded
+            // fallback the intercept itself
+            // decides.
+            // v199 B: the morph, wrapped in the
+            // retract transform layer. The layer
+            // is identity unless a retract is live
+            // (intercept active + target still
+            // expanded), so the expand path renders
+            // exactly as before; during a retract
+            // it scales the natural-size expanded
+            // content into the pill's bounds,
+            // anchored at the dock-edge top corner.
+            // v202: the layer reads the SHARED
+            // intercept (CapsuleRetractIntercept)
+            // on both surfaces — pre-v202 its gates
+            // could only be set on the homeSurface
+            // path, so on the overlay the layer was
+            // always identity and the overlay
+            // retract was the plain morph. That
+            // divergence is the fault the
+            // differential audit named; it is gone
+            // by construction now.
             Box(Modifier.align(
                     if (islandLeft) Alignment.TopStart
                     else Alignment.TopEnd)
                 .graphicsLayer {
-                    if (homeRetractActive &&
-                        homeMorphTarget) {
-                        scaleX =
-                            capsuleOverlayTransformScale(
-                                homeMiniSize.width,
-                                homeExpSize.width,
-                                homeRetractProgress.value)
-                        scaleY =
-                            capsuleOverlayTransformScale(
-                                homeMiniSize.height,
-                                homeExpSize.height,
-                                homeRetractProgress.value)
+                    if (retract.layerEngaged) {
+                        scaleX = retract.layerScaleX()
+                        scaleY = retract.layerScaleY()
                         transformOrigin =
                             TransformOrigin(
                                 if (islandLeft) 0f
@@ -4859,16 +4878,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                 // pill appears only at final bounds).
                 transitionSpec = {
                     // v199 B: the landing swap after
-                    // a home retract transform is
-                    // INSTANT (1ms, no delay) — the
-                    // transform already carried the
-                    // stack to the pill's bounds, so
-                    // the morph must not run a
-                    // second motion underneath it.
-                    // Every other transition (expand
-                    // above all) uses the spec
-                    // exactly as before.
-                    val landingSwap = homeRetractLanded &&
+                    // a retract transform is INSTANT
+                    // (1ms, no delay) — the transform
+                    // already carried the stack to
+                    // the pill's bounds, so the morph
+                    // must not run a second motion
+                    // underneath it. Every other
+                    // transition (expand above all)
+                    // uses the spec exactly as
+                    // before.
+                    // v202: the landing swap is the
+                    // shared intercept's, so it now
+                    // fires on the overlay too —
+                    // pre-v202 the landed flag could
+                    // never be true there.
+                    val landingSwap = retract.landed &&
                         initialState && !targetState
                     val swapDelayMs = if (landingSwap)
                         0 else
@@ -4923,13 +4947,14 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         sizeTransform = sizeTransform)
                 }) { isExpanded ->
                     // v199 B: passive size recorders
-                    // for the home retract transform
+                    // for the retract transform
                     // (read only inside its layer
                     // lambda; they size nothing).
+                    // v202: they feed the shared
+                    // intercept on both surfaces.
                     Box(Modifier.onSizeChanged {
-                        if (isExpanded)
-                            homeExpSize = it
-                        else homeMiniSize = it }) {
+                        retract.recordSize(
+                            isExpanded, it) }) {
                         capsuleContent(isExpanded) }
                 }
             }
@@ -5066,12 +5091,28 @@ private fun CapsuleIntentMiniPill(islandLeft: Boolean) {
                 .padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
                 if (app != null)
+                    // v202 Item T (Barney 14:51):
+                    // the icon must NOT launch —
+                    // AppIcon's own tap detector
+                    // sits inside the pill surface's
+                    // clickable and consumed the tap
+                    // first, so with no notifications
+                    // (this pill is the whole
+                    // capsule) a tap opened the
+                    // suggested app instead of
+                    // expanding to the For now
+                    // cards. The override routes the
+                    // icon's tap to the same expand
+                    // as the pill body.
                     AppIcon(app, showLabel = false,
                         onLongPress = {},
                         iconSize = 22f,
                         dragManaged = true,
                         suggested = true,
-                        a11yEnabled = false)
+                        a11yEnabled = false,
+                        onTapOverride = {
+                            IslandState
+                                .expandIntentCapsule() })
                 else
                     DuoGlyph("sparkle", BookAiPurple,
                         22.dp)
@@ -5981,6 +6022,13 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
             labelSp: Float? = null, labelWidthDp: Float? = null,
             editMode: Boolean = false, onRemove: (() -> Unit)? = null, jiggleSeed: Int = 0,
             dragManaged: Boolean = false, suggested: Boolean = false,
+            // v202 Item T: a host that owns the
+            // icon's tap (the minimised capsule's
+            // For now pill — tapping it EXPANDS
+            // the capsule, never launches) can
+            // override the activation. Null (every
+            // existing caller) = tap launches.
+            onTapOverride: (() -> Unit)? = null,
             onIconDragStart: () -> Unit = {}, onIconDrag: (Offset) -> Unit = {},
             onIconDragEnd: () -> Unit = {}, onIconDragCancel: () -> Unit = {},
             // v136: TalkBack custom actions (edit/move) from
@@ -6027,6 +6075,21 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
     val pressScale by animateFloatAsState(if (iconPressed) 0.86f else 1f,
         tween(90), label = "iconPress")
     fun launchFromIcon() = launchApp(context, app, hostView, iconBounds)
+    // v202 Item T: the ONE activation decision —
+    // edit mode opens the menu, a host override
+    // runs, otherwise the tap launches. Every
+    // tap path (drag-managed detector, plain
+    // combinedClickable, TalkBack button) routes
+    // through here so an override can never be
+    // honoured by one path and ignored by
+    // another.
+    val tapOverrideState =
+        rememberUpdatedState(onTapOverride)
+    fun activateIcon() {
+        val override = tapOverrideState.value
+        if (editMode) onLongPress(app)
+        else if (override != null) override()
+        else launchFromIcon() }
     val dragStartState = rememberUpdatedState(onIconDragStart)
     val dragState = rememberUpdatedState(onIconDrag)
     val dragEndState = rememberUpdatedState(onIconDragEnd)
@@ -6042,7 +6105,7 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                 onPress = { iconPressed = true; tryAwaitRelease(); iconPressed = false },
                 onTap = {
                     if (System.currentTimeMillis() - IconDragGhost.menuFiredAt < 1500L) Unit
-                    else if (editMode) onLongPress(app) else launchFromIcon() })
+                    else activateIcon() })
         }
         .pointerInput(app.packageName, app.className, "drag") {
             detectDragGesturesAfterLongPress(
@@ -6061,7 +6124,7 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                     dragState.value(amount) })
         }
     else Modifier.combinedClickable(
-        onClick = { if (editMode) onLongPress(app) else launchFromIcon() },
+        onClick = { activateIcon() },
         onClickLabel = if (editMode) tr("App options")
             else tr("Open") + " " + app.label,
         onLongClickLabel = tr("App options"),
@@ -6105,8 +6168,7 @@ fun AppIcon(app: AppEntry, showLabel: Boolean, onLongPress: (AppEntry) -> Unit, 
                     onLongClickLabel = tr("App options"),
                     customActions = a11yActions,
                     onLongClick = { onLongPress(app) }) {
-                    if (editMode) onLongPress(app)
-                    else launchFromIcon() })
+                    activateIcon() })
             .then(tapModifier)) {
         Box {
             Box(Modifier.size(iconSize.dp).clip(currentIconShape()).background(theme.iconBg)

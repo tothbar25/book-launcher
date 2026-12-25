@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
@@ -533,6 +535,32 @@ fun taskbarPhaseTransition(current: TaskbarPhase,
         "hideAll" -> TaskbarPhase.Hidden
         else -> current }
 
+/** v202 Item B (battery audit S1): the
+ *  taskbar poll loop's gate, pure. The loop
+ *  reposted forever — 400ms while the bar is
+ *  shown / the IME is up, 1200ms otherwise,
+ *  with a usage-stats query at most once per
+ *  2s — and had NO screen-state check at all:
+ *  it polled all night with the screen off.
+ *  Stop — the bar is not live (pre-v202
+ *  behaviour, unchanged). PauseScreenOff —
+ *  live but the screen is off: no repost, no
+ *  query; the service's SCREEN_ON receiver
+ *  restarts the loop via ensureImePolling.
+ *  Run — live and awake: the tick proceeds
+ *  exactly as before. */
+enum class TaskbarPollGate {
+    Run, Stop, PauseScreenOff }
+
+fun taskbarPollGate(live: Boolean,
+        screenInteractive: Boolean):
+        TaskbarPollGate = when {
+    !live -> TaskbarPollGate.Stop
+    !screenInteractive ->
+        TaskbarPollGate.PauseScreenOff
+    else -> TaskbarPollGate.Run
+}
+
 class TaskbarOverlayService : Service(), LifecycleOwner,
     ViewModelStoreOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -662,6 +690,16 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
+        // v202 Item B: the shared screen-state
+        // feed + this service's own poll
+        // stop/start receiver.
+        ScreenState.ensureRegistered(this)
+        try { registerReceiver(screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(
+                    Intent.ACTION_SCREEN_OFF) })
+        } catch (e: Exception) { }
         FoldPostureTracker.start(this)
         gestureNav = gestureNavigation(this)
         // v90: react live when the user switches
@@ -747,6 +785,10 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
     override fun onDestroy() {
         navObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (e: Exception) { } }
         navObserver = null
+        // v202 Item B: the screen receiver goes
+        // with the service.
+        try { unregisterReceiver(screenReceiver) }
+        catch (e: Exception) { }
         handler.removeCallbacks(autoHide)
         handler.removeCallbacks(imePoll)
         imePolling = false
@@ -942,7 +984,17 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             val live = !IslandState.launcherForeground.value &&
                 !IslandState.settingsForeground.value &&
                 allowedOnThisScreen()
-            if (!live) { imePolling = false; return }
+            // v202 Item B: the screen-off gate
+            // (taskbarPollGate). Stop is the
+            // pre-v202 not-live exit;
+            // PauseScreenOff parks the loop
+            // without a repost until the
+            // SCREEN_ON receiver restarts it.
+            if (taskbarPollGate(live,
+                    IslandState.screenInteractive
+                        .value) !=
+                    TaskbarPollGate.Run) {
+                imePolling = false; return }
             onImeVisibleChanged(sampleImeOpen())
             // v123: foreground package fallback for
             // handle lightness, at most every 2s and
@@ -969,12 +1021,41 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
 
     private fun ensureImePolling() {
         if (imePolling) return
+        // v202 Item B: never (re)start the poll
+        // while the screen is off — the
+        // SCREEN_ON receiver calls back in.
         if (IslandState.launcherForeground.value ||
             IslandState.settingsForeground.value ||
+            !IslandState.screenInteractive.value ||
             !allowedOnThisScreen()) return
         imePolling = true
         handler.post(imePoll)
     }
+
+    /** v202 Item B: the taskbar poll's screen
+     *  lifecycle. SCREEN_OFF parks the loop
+     *  immediately (it does not wait for the
+     *  next tick to notice); SCREEN_ON restarts
+     *  it through the normal ensure path, so a
+     *  bar that was live when the screen went
+     *  off polls again the moment the user is
+     *  back. The shared ScreenState receiver
+     *  (Island.kt) feeds IslandState; this one
+     *  owns only the loop's stop/start. */
+    private val screenReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                    c: Context?, i: Intent?) {
+                when (i?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        handler.removeCallbacks(
+                            imePoll)
+                        imePolling = false }
+                    Intent.ACTION_SCREEN_ON ->
+                        ensureImePolling()
+                }
+            }
+        }
 
     // v98 (Barney video: closing animation looks
     // silly): frame-extracted, the bar did not

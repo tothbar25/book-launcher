@@ -907,6 +907,32 @@ fun capsuleCardCandidates(
     return out
 }
 
+/** v202 Item T (Barney 14:51): what a tap on
+ *  the MINIMISED capsule must do, by content.
+ *  The expanded stack is the tap's home
+ *  whenever there is anything to show in it:
+ *  notifications (the tap selects the tapped
+ *  event's card) or ANY For now candidate
+ *  (the stack's footer cards — the candidates
+ *  capsuleCardCandidates builds). Pre-v202
+ *  the intent-only pill broke the second
+ *  case: it renders AppIcon for the pick, and
+ *  AppIcon's own tap detector (drag-managed)
+ *  consumed the tap and LAUNCHED the app
+ *  before the pill surface's expand clickable
+ *  could run — so with no notifications a tap
+ *  opened the suggested app instead of the
+ *  cards (with notifications present the
+ *  SharedMiniBubble path expanded correctly,
+ *  which is why the fault hid). The pill now
+ *  passes AppIcon an onTapOverride that
+ *  expands; this predicate is the rule the
+ *  expansion paths share. Pure. */
+fun capsuleMiniTapExpands(hasEvents: Boolean,
+                          intentCandidateCount: Int):
+        Boolean =
+    hasEvents || intentCandidateCount > 0
+
 /** v194 (Step 2e, audit U7): the MORNING_BRIEFING
  *  producer. The briefing is eligible only inside
  *  the user's morning window — the first

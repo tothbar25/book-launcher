@@ -97,33 +97,36 @@ class V199Test {
             CapsuleWindowKind.Expanded
     }
 
-    // ---- B: home retract transform gate ----
+    // ---- B: retract transform gate ----
+    // v202: the gate was renamed when the
+    // intercept became shared (it is no longer
+    // home-only); the cases are unchanged.
 
-    @Test fun homeRetractTransformGate() {
-        assertTrue(capsuleHomeRetractUsesTransform(
+    @Test fun retractTransformGate() {
+        assertTrue(capsuleRetractUsesTransform(
             morphTargetExpanded = true,
             miniSizeKnown = true,
             expSizeKnown = true))
         // Target already handed to the morph:
         // the morph owns the retract.
-        assertFalse(capsuleHomeRetractUsesTransform(
+        assertFalse(capsuleRetractUsesTransform(
             morphTargetExpanded = false,
             miniSizeKnown = true,
             expSizeKnown = true))
         // A composition born expanded has no
         // minimised measurement: legacy morph.
-        assertFalse(capsuleHomeRetractUsesTransform(
+        assertFalse(capsuleRetractUsesTransform(
             morphTargetExpanded = true,
             miniSizeKnown = false,
             expSizeKnown = true))
-        assertFalse(capsuleHomeRetractUsesTransform(
+        assertFalse(capsuleRetractUsesTransform(
             morphTargetExpanded = true,
             miniSizeKnown = true,
             expSizeKnown = false))
     }
 
     @Test fun homeRetractScaleMatchesOverlayArithmetic() {
-        // The home retract reads its scale from
+        // The retract reads its scale from
         // the v190 overlay function verbatim:
         // at progress 0 the expanded content sits
         // at exactly the pill's bounds, at 1 it

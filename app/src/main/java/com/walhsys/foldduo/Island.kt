@@ -3,8 +3,10 @@ package com.walhsys.foldduo
 import android.app.Notification
 import android.app.ActivityOptions
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -1937,6 +1939,31 @@ fun capsuleForegroundSuppresses(
         foregroundPkg: String?): Boolean =
     foregroundPkg == CAPSULE_VAULT_PACKAGE
 
+/** v202 Item B (battery audit S2): one
+ *  vault-watch tick's decision, pure.
+ *  WaitScreenOff — the screen is off: no
+ *  usage-stats query, no refresh; the loop
+ *  suspends on the screen state itself and
+ *  resumes on screen-on. Idle — screen on,
+ *  nothing shown and the Vault not up: the
+ *  pre-v202 cheap tick (two state reads).
+ *  Query — screen on and the capsule is
+ *  shown or suppression is active: the
+ *  v199-E query, unchanged. */
+enum class VaultWatchTick {
+    WaitScreenOff, Idle, Query }
+
+fun vaultWatchTick(screenInteractive: Boolean,
+                   capsuleShown: Boolean,
+                   suppressionActive: Boolean):
+        VaultWatchTick = when {
+    !screenInteractive ->
+        VaultWatchTick.WaitScreenOff
+    !capsuleShown && !suppressionActive ->
+        VaultWatchTick.Idle
+    else -> VaultWatchTick.Query
+}
+
 /** v165: touch proxy covers the WHOLE visual
  *  expanded card: grows to measured visual
  *  height (+slack), never smaller. Pure. */
@@ -2497,6 +2524,17 @@ fun CapsuleExpandedBubbles(
 }
 
 object IslandState {
+    /** v202 Item B (battery audit S1/S2):
+     *  screen interactivity, fed by the
+     *  ACTION_SCREEN_ON/OFF receiver ScreenState
+     *  registers (seeded from PowerManager).
+     *  The overlay poll loops gate on this:
+     *  while the screen is off they neither
+     *  repost nor query. Defaults true (awake)
+     *  — if no service ever registers the
+     *  receiver, every loop behaves exactly as
+     *  before. */
+    val screenInteractive = mutableStateOf(true)
     val events = mutableStateOf<List<IslandEvent>>(emptyList())
     val current = mutableStateOf<IslandEvent?>(null)
     val mode = mutableStateOf(CapsuleMode.Minimised)
@@ -3652,6 +3690,84 @@ object NotificationDots {
     }
 }
 
+/** v202 Item B: the screen-state feed for
+ *  IslandState.screenInteractive. Registered
+ *  once (application context) by whichever
+ *  overlay service starts first; the
+ *  ACTION_SCREEN_ON/OFF broadcasts are the
+ *  only wakeups the gated poll loops take
+ *  while the screen is off. Seeded from
+ *  PowerManager so a service started while
+ *  the screen is off begins gated. */
+object ScreenState {
+    private var registered = false
+    fun ensureRegistered(context: Context) {
+        if (registered) return
+        registered = true
+        IslandState.screenInteractive.value =
+            interactiveNow(context)
+        try {
+            context.applicationContext
+                .registerReceiver(
+                    object : BroadcastReceiver() {
+                        override fun onReceive(
+                                c: Context?,
+                                i: Intent?) {
+                            when (i?.action) {
+                                Intent.ACTION_SCREEN_ON ->
+                                    IslandState
+                                        .screenInteractive
+                                        .value = true
+                                Intent.ACTION_SCREEN_OFF ->
+                                    IslandState
+                                        .screenInteractive
+                                        .value = false
+                            }
+                        }
+                    }, IntentFilter().apply {
+                        addAction(
+                            Intent.ACTION_SCREEN_ON)
+                        addAction(
+                            Intent.ACTION_SCREEN_OFF) })
+        } catch (e: Exception) { }
+    }
+
+    fun interactiveNow(context: Context): Boolean =
+        try {
+            context.getSystemService(
+                android.os.PowerManager::class.java)
+                ?.isInteractive ?: true
+        } catch (e: Exception) { true }
+}
+
+/** v202 Item B (battery audit S4): which
+ *  shade rows a RANKING update must re-parse.
+ *  A ranking update used to schedule a full
+ *  shade re-parse (v103's reconcile), but the
+ *  only ranking-supplied inputs to a row's
+ *  capsule visibility are its effective
+ *  importance (ranking importance, lowered
+ *  by its channel's) and its suspension —
+ *  the fingerprint below. Reordering, people
+ *  and rank churn touch neither. Returns the
+ *  keys whose fingerprint changed (or that
+ *  are new); a key that vanished is the
+ *  removal path's business, never this one's.
+ *  An empty [previous] (no baseline yet)
+ *  returns every current key — the old full
+ *  reconcile, so the first ranking update
+ *  after connect loses nothing. Pure. */
+fun capsuleRankingChangedKeys(
+        previous: Map<String, Pair<Int, Boolean>>,
+        current: Map<String, Pair<Int, Boolean>>):
+        Set<String> {
+    if (previous.isEmpty()) return current.keys
+    val out = mutableSetOf<String>()
+    for ((key, fp) in current)
+        if (previous[key] != fp) out += key
+    return out
+}
+
 class IslandNotificationService : NotificationListenerService() {
     companion object {
         @Volatile var instance: IslandNotificationService? = null
@@ -3696,18 +3812,82 @@ class IslandNotificationService : NotificationListenerService() {
     // itself stays immediate in removeByKey).
     private val seedHandler =
         Handler(Looper.getMainLooper())
-    private val seedRunnable = Runnable { seedFromShade() }
+    // v202 Item B: a pending seed is either
+    // FULL (post/remove/connect — the v124
+    // coalesce, unchanged) or a ROW SET
+    // (ranking updates — only the rows whose
+    // ranking fingerprint changed). A full
+    // seed subsumes any pending rows.
+    private var seedFullPending = false
+    private val seedRowsPending =
+        mutableSetOf<String>()
+    private val seedRunnable = Runnable {
+        val full = seedFullPending
+        val rows = seedRowsPending.toSet()
+        seedFullPending = false
+        seedRowsPending.clear()
+        seedFromShade(if (full) null else rows)
+    }
     private fun scheduleSeedFromShade() {
+        seedFullPending = true
         seedHandler.removeCallbacks(seedRunnable)
         seedHandler.postDelayed(seedRunnable, 250L)
     }
-    private fun seedFromShade() {
+    private fun scheduleSeedRows(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        seedRowsPending += keys
+        seedHandler.removeCallbacks(seedRunnable)
+        seedHandler.postDelayed(seedRunnable, 250L)
+    }
+    private fun seedFromShade(
+            onlyKeys: Set<String>? = null) {
         try {
             (activeNotifications ?: emptyArray()).forEach {
+                if (onlyKeys != null &&
+                    it.key !in onlyKeys)
+                    return@forEach
                 try { onNotificationPostedInner(it, seed = true) }
                 catch (e: Throwable) { }
             }
         } catch (e: Throwable) { }
+        // The fingerprint baseline tracks every
+        // seed, so a later ranking update diffs
+        // against the state the capsule was
+        // actually built from.
+        rankingFingerprints = rankingFingerprintMap()
+    }
+    // v202 Item B: the last ranking fingerprint
+    // per shade key — (effective importance,
+    // suspended), computed exactly as the
+    // parse computes them in
+    // onNotificationPostedInner.
+    private var rankingFingerprints:
+        Map<String, Pair<Int, Boolean>> = emptyMap()
+    private fun rankingFingerprintMap(
+            map: RankingMap? = null):
+            Map<String, Pair<Int, Boolean>> {
+        val out = mutableMapOf<
+            String, Pair<Int, Boolean>>()
+        try {
+            val ranking = Ranking()
+            val rm = map ?: currentRanking
+            for (sbn in activeNotifications
+                ?: emptyArray()) {
+                var importance = Int.MAX_VALUE
+                var suspended = false
+                if (rm?.getRanking(sbn.key,
+                        ranking) == true) {
+                    importance = minOf(importance,
+                        ranking.importance)
+                    ranking.channel?.let {
+                        importance = minOf(
+                            importance, it.importance) }
+                    suspended = ranking.isSuspended
+                }
+                out[sbn.key] = importance to suspended
+            }
+        } catch (e: Exception) { }
+        return out
     }
     override fun onListenerDisconnected() {
         instance = null
@@ -3720,7 +3900,28 @@ class IslandNotificationService : NotificationListenerService() {
         // v103: importance/group changes can make a
         // shade entry capsule-visible (or not) without
         // a repost — reconcile from the shade.
-        scheduleSeedFromShade()
+        // v202 Item B (battery audit S4): the
+        // reconcile is now scoped to the rows
+        // whose ranking fingerprint actually
+        // changed. A ranking update used to
+        // re-parse the WHOLE shade (coalesced,
+        // but complete) on every ordering /
+        // people / rank churn — yet the only
+        // ranking-supplied inputs to a row's
+        // visibility are its effective
+        // importance and suspension
+        // (capsuleIncludesNotification), so
+        // churn that touches neither re-parses
+        // nothing. No baseline yet -> every key
+        // (capsuleRankingChangedKeys), i.e. the
+        // old full reconcile, so nothing the
+        // v103 fix protected is lost.
+        val current = rankingFingerprintMap(rankingMap)
+        val changed = capsuleRankingChangedKeys(
+            rankingFingerprints, current)
+        rankingFingerprints = current
+        if (changed.isNotEmpty())
+            scheduleSeedRows(changed)
     }
 
     /** Recompute dot counts from ACTIVE notifications only — i.e.

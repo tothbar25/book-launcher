@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 207
+const val CURRENT_VERSION_CODE = 208
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.202.0", 208,
+        "Capsule over apps: the home retract, a stack that fits, a pill tap that expands",
+        "• Closing the capsule over other apps now uses the home capsule's own closing motion: the cards squash smoothly into the pill instead of vanishing in one jump. Both surfaces run ONE shared retract driver — the home one — so the two can never drift apart again. Opening is unchanged. • The expanded stack over apps now fits the screen it is actually on: a tall stack stops at the bottom edge and scrolls inside, instead of running off the bottom with the lowest card cut in half. • When the minimised capsule shows a For now suggestion and there are no notifications, tapping it now opens the suggestion cards — it no longer launches the suggested app by mistake. Installs straight over v201.",
+        "Kapszula más appok felett: az otthoni visszahúzódás, képernyőre férő kártyasor, érintésre nyíló mini kapszula",
+        "• A más appok felett lebegő kapszula most az otthoni kapszula saját záró mozgásával csukódik: a kártyák simán összenyomódnak a mini kapszulába, ahelyett hogy egy ugrással eltűnnének. Mindkét felület egyetlen közös visszahúzó mechanizmust használ — az otthonit —, így többé nem tudnak külön utakra térni. A kinyitás változatlan. • A kinyitott kártyasor más appok felett most ahhoz a képernyőhöz igazodik, amelyen ténylegesen van: a magas sor megáll a képernyő aljánál és belül görgethető, ahelyett hogy lefolyna alul és a legalsó kártya félbe lenne vágva. • Ha a lekicsinyített kapszula Most neked javaslatot mutat és nincs értesítés, az érintése most a javaslatkártyákat nyitja ki — nem indítja el véletlenül a javasolt appot. Egyenesen a v201-re települ."),
     ChangelogEntry("0.201.0", 207,
         "Settings tidy-up: Support Boo(k) lives in one place",
         "• Support Boo(k) no longer appears twice in Settings: the standalone card on the Settings home is removed, and Support Boo(k) now lives only in About & access, where it always belonged — it opens exactly as before, and settings search still finds it there. Nothing else changes: capsule, motion, overlay, sync and everything else are untouched. Installs straight over v200.",

@@ -1,3 +1,395 @@
+# Boo(k) Launcher handover - v202 (0.202.0 / 208)
+
+Four separately-reported sections: the
+RETRACT DRIVER (the build's core), ITEM G
+(stack geometry), ITEM T (tap routing) and
+ITEM B (battery) — the last three folded in
+per the build-consolidation rule (Barney,
+25 Dec), each with its own tests so verdicts
+stay attributable. DEVICE-UNPROVEN. Barney's
+A/B recording (morning test plan §44) is the
+acceptance test for the driver; this build
+does NOT claim the animation is fixed.
+
+## RETRACT DRIVER — the overlay retract IS
+## the home retract now, as shared code
+
+Diagnosis (capsule-motion differential
+audit, 25 Dec): v200's "same code path"
+held only for EXPAND. Home retract since
+v199-B was an intercept — a LaunchedEffect
+held homeMorphTarget at expanded and
+animated homeRetractProgress, a
+graphicsLayer squash of the fully-composed
+stack into the pill, flipping the morph
+target only at landing. Every one of those
+gates was home-only: on the overlay the
+morph target flipped immediately and the
+raw AnimatedContent morph ran — the morph
+the v190 investigation frame-proved renders
+hold -> cut. The overlay's retract had
+never once been the motion Barney compares
+it against. That is the strongest
+explanation for "exactly the same" across
+three architectures (audit H1).
+
+The fix is structural, not a port: the
+intercept is extracted into ONE shared
+implementation and the home-only state is
+DELETED.
+
+- IslandOverlay.kt: CapsuleRetractIntercept
+  — the driver. It owns the progress
+  Animatable, the passively recorded
+  mini/expanded sizes, the held morph
+  target, the landed flag, and the layer
+  arithmetic (the surviving
+  capsuleOverlayTransformScale). Its pure
+  decision, capsuleRetractDecision:
+  expand -> reset; retract with both sizes
+  known -> RetractTransform (target held at
+  expanded until progress COMPLETES, then
+  landed + target flips — a mid-flight
+  reversal cancels inside animateTo, so the
+  target can never flip early); retract
+  without sizes -> RetractMorph (the
+  pre-v199 born-expanded fallback, now
+  shared too). rememberCapsuleRetract
+  Intercept(expanded, animatorScale) is the
+  single composable entry point; its
+  duration goes through the same
+  a11yAnimationDurationMs policy home used.
+- MainActivity.kt SideIsland: the entire
+  home-only block (homeMiniSize, homeExpSize,
+  homeRetractProgress, homeRetractActive,
+  homeRetractLanded, homeMorphTarget and the
+  homeSurface-branched effect) is gone. Both
+  surfaces now run updateTransition on
+  retract.morphTarget, one graphicsLayer
+  reading retract.layerEngaged /
+  layerScaleX / layerScaleY, one landingSwap
+  rule, one pair of size recorders calling
+  retract.recordSize. The morph's reported
+  "running" is now morphTransition.isRunning
+  || retract.progress.isRunning on BOTH
+  surfaces — the overlay machine's sheet
+  shrink therefore provably waits out the
+  retract squash (v199/v200 only ever saw
+  the morph's own running flag there).
+  The old surface gate capsuleHomeRetract
+  UsesTransform is renamed
+  capsuleRetractUsesTransform — there is no
+  home-only gate left to name.
+- Expand is UNTOUCHED on both surfaces:
+  the intercept's expand branch only resets
+  state and snaps progress to identity; the
+  morph's expand spec, swap timing and
+  content are byte-identical to v200.
+- The v200 deletion note is extended in
+  code: no surface-specific retract driver
+  of ANY kind may be rebuilt — the v198
+  overlay transform driver stayed deleted,
+  and the prohibition now covers
+  re-implementing the intercept per surface.
+
+H6 (audit §1 route 2) — the pancake freeze:
+CapsulePancakeTransition's showExpanded
+could freeze at its pre-squash value while
+the pancake squash was in flight. If a
+RETRACT was the transition underneath, the
+freeze delivered "expanded" against the
+retract's own target and could flip it back
+and cancel it. New pure rule
+capsuleShowExpanded (IslandOverlay.kt),
+driven by a deliveredExpanded state in the
+transition: while pancaked, an inner
+transition still RUNNING toward retracted
+delivers the live target (expanded=false),
+so the retract completes and the existing
+squash gate then squashes the pill; with
+nothing inner running, the designed
+direct-squash freeze (delivered value) is
+unchanged; an expand in flight keeps the
+freeze byte-identical — expand untouched.
+
+Edge routes deliberately LEFT (named per
+the brief):
+1. A retract first REQUESTED while a
+   pancake squash is already in flight
+   still waits for that squash to settle
+   (the v143 one-driver-at-a-time gate).
+   Delayed, never frozen — no retract is
+   in flight for the freeze to cancel.
+2. Fresh-composition cuts (audit §1.1:
+   raiseAboveTaskbar / rebuildWindows are
+   born at target with no transition) —
+   untouched.
+3. The reply-typing exact-rect exception
+   (audit §1.4) — untouched; the intercept
+   lives inside SideIsland, so the sheet
+   model and its IME exception stand.
+4. Notification-arrival mid-morph reflow
+   (audit §1.3) — untouched.
+
+REGRESSION PIN (the "never again"
+requirement): V202Test.homeOnlyRetractState
+IsGone scans EVERY main source file and
+fails the build if any of the six home-only
+state names — or the old gate name —
+reappears; sharedInterceptExistsAndIs
+DrivenOnce pins the intercept's existence,
+its freedom from any "homeSurface" branch,
+and its single call site in SideIsland.
+State tests drive the REAL intercept under
+a BroadcastFrameClock: retract holds the
+morph target at expanded with the layer
+engaged until progress completes, then
+flips + lands; a cancelled (reversed)
+retract never flips the target; a
+born-expanded retract without sizes falls
+back to the morph. V202Test: 7 tests.
+
+Preserved (byte-level where claimed):
+v199 sheet model (full-screen window only
+while expanded, grow-once/shrink-after,
+tap-outside consumed as collapse, scroll
+wins over tap-outside, reply-typing
+exact-rect exception), the anchor/padding
+identity from v200, WhatsApp transient
+filter + 1000ms dwell (v199 D), Vault
+foreground hide (v199 E), v198 displacement
+swipes, v197 stack composition, home expand
+byte-identical, capsule solid black, the
+taskbar window untouched, no version
+labels.
+
+## ITEM G — the expanded stack binds to
+## the sheet's measured height
+
+Barney's screenshots (25 Dec 14:49): on the
+overlay the lowest For now card is cut
+mid-body with no internal scroll; home is
+fine. Code audit of the cap: the card
+column IS capped and scrollable
+(CapsuleExpandedBubbles) by
+capsuleExpandedMaxHeightDp(dockPosition,
+surfaceHeightDp, stackTopDp) — but the
+overlay host fed it the PHYSICAL display
+height and the RECORDED anchor as the top:
+two numbers from different coordinate
+spaces (the anchor is recorded by the home
+composition, possibly another display,
+posture or density — audit §3/H4), so the
+cap could overshoot the sheet's real
+visible height while looking plausible.
+
+Fix: CapsuleRoot now measures its own
+geometry (root box + capsule wrapper
+onGloballyPositioned). On the overlay
+(!homeSurface) the height/top pair fed to
+SideIsland is chosen by the pure
+capsuleMeasuredStackGeometry: the measured
+pair (sheet height; stack top WITHIN the
+root, same coordinate space, always fresh)
+wins whenever the root measured at least
+200dp tall; otherwise the host pair stands
+(first expanded frame before layout lands,
+stale small-window readings). Home is
+untouched — the measurement is recorded
+there but never fed back; home geometry is
+device-proven and stays exactly as it was.
+
+Named limit: the anchor still POSITIONS
+the stack (window y / sheet padding). Item
+G fixes the CAP, so a stale anchor can
+misplace the stack's top but can no longer
+push its bottom off screen; anchor
+freshness itself (audit H4) is unchanged.
+
+Proof (V202ItemGTest, 4 tests): the
+measured pair wins on the sheet; the host
+pair is only the fallback (missing
+measurement, stale 118dp small-window
+reading); an over-tall stack (900dp of
+cards) binds and scrolls at anchor
+extremes (tops 16/140/300dp, bottom and
+side docks, 800dp sheet) with its bottom
+never past the sheet's bottom; and the
+stale host pair (915dp height, 72dp top)
+is shown to overshoot the same stack by
+225dp where the measured pair binds.
+
+## ITEM T — minimised tap always expands
+## when For now cards exist
+
+Barney (25 Dec 14:51): with ONLY For now
+content and no notifications, tapping the
+minimised capsule opened the app instead
+of expanding to the For now cards. Root
+cause, proven from code: the For-now-only
+minimised pill (CapsuleIntentMiniPill)
+renders the pick as a drag-managed
+AppIcon, whose own detectTapGestures onTap
+launches the app — and the child consumes
+the tap before the pill surface's
+expand-on-click ever sees it. With a
+notification present the minimised branch
+renders SharedMiniBubble (tap expands),
+which is why v198 Item 3 looked fixed; the
+browsing-only pill (no AppIcon) already
+expanded.
+
+Fix: AppIcon gains onTapOverride (default
+null — every existing caller launches
+exactly as before) and ONE activateIcon()
+decision used by all three tap paths
+(drag-managed detector, plain
+combinedClickable, TalkBack action):
+edit mode -> long-press behaviour; override
+-> the override; otherwise launch.
+CapsuleIntentMiniPill passes the expand as
+its override. The routing rule is the pure
+capsuleMiniTapExpands(hasEvents,
+intentCandidateCount) = hasEvents ||
+candidates > 0, beside capsuleCard
+Candidates in IntentUi.kt.
+
+Proof (V202ItemTTest, 6 tests): the rule
+over the REAL capsuleCardCandidates —
+For-now-only expands in all three forms
+(app pick, browsing, briefing) with
+hasEvents = false; notification-only
+expands; mixed expands; a dismissed pick
+(candidates empty, no events) never
+expands. Source pins: the override exists,
+launchFromIcon survives only as the single
+activateIcon fallback, and the pill passes
+the expand override.
+
+## ITEM B — battery: screen-off gates and
+## the ranking trim (audit + addendum)
+
+(1) Taskbar poll (audit S1 — Dávid's live
+suspect; the taskbar overlay is enabled on
+his phone): the imePoll loop reposted
+forever (400ms shown/IME, 1200ms
+otherwise, usage query <=1x/2s) with NO
+screen-state check. Now: shared screen
+state IslandState.screenInteractive, fed
+by object ScreenState (Island.kt —
+registered once on the application
+context by either overlay service, seeded
+from PowerManager.isInteractive). The pure
+taskbarPollGate(live, screenInteractive):
+not live -> Stop (the pre-v202 exit);
+screen off -> PauseScreenOff (no repost,
+no query); live + awake -> Run (the tick
+proceeds byte-identically). ensureIme
+Polling never restarts while off, and the
+taskbar service owns a screen receiver:
+SCREEN_OFF parks the loop immediately
+(callbacks removed), SCREEN_ON restarts it
+through ensureImePolling. Zero behaviour
+change while awake.
+(2) Vault watch (audit S2): the v199-E
+loop ran the overlay service's whole life
+at 700ms with the same missing gate. The
+pure vaultWatchTick(screenInteractive,
+capsuleShown, suppressionActive):
+WaitScreenOff — the loop suspends on the
+screen-state flow itself (snapshotFlow
+.first { it }): no timer, no query, no
+wakeup while off, resuming the moment
+SCREEN_ON flips the state; Idle — the
+pre-v202 cheap tick; Query — the v199-E
+usage-stats query, unchanged. While the
+screen is on, every pre-v202 reading
+stands.
+(3) Notification listener (audit S4):
+VERIFIED — ranking-only events DID trigger
+a full shade re-parse: onNotification
+RankingUpdate called scheduleSeedFrom
+Shade (the v103 reconcile), and
+seedFromShade re-ran the parse over EVERY
+active notification (coalesced to 250ms,
+but complete). The trim: the only
+ranking-supplied inputs to a row's capsule
+visibility are its effective importance
+(min of ranking and channel) and its
+suspension — the fingerprint
+rankingFingerprintMap computes in exactly
+the parse's own arithmetic.
+capsuleRankingChangedKeys(previous,
+current) returns the rows whose
+fingerprint changed (or are new); an empty
+previous returns every key — the old full
+reconcile, so the first update after
+connect loses nothing the v103 fix
+protected. Vanished keys are excluded
+(removals are onNotificationRemoved's
+job). The listener seeds only the changed
+rows (scheduleSeedRows, same 250ms
+debounce; a pending full seed subsumes
+rows), and every seed refreshes the
+fingerprint baseline. Badge counts still
+refresh on every ranking update, as
+before.
+Proof (V202ItemBTest, 7 tests): both gate
+matrices; the changed-keys scoping (pure
+churn -> empty, one importance change ->
+that row only, suspension flip -> that row
+only, new key in, vanished key out, no
+baseline -> all keys); source pins that
+the poll consults the gate, ensureIme
+Polling refuses a dark screen, the
+receiver is registered/unregistered and
+restarts the loop on SCREEN_ON, the vault
+loop waits on the state flow, and the
+ranking update no longer calls the full
+seed.
+NOT gated, per the audit's own ranking:
+S3 (two foreground services) is inherent
+to the overlay design; S4's per-seed
+re-parse of POSTED/REMOVED rows is the
+unchanged v124 coalesced path.
+
+## Gates
+
+- Build: assembleRelease + bundlePlay
+  Release + compileReleaseUnitTestKotlin,
+  offline with the local-repo init script,
+  lintVital excluded (not in the offline
+  cache — pre-existing, same as v197-v201).
+- Suite (manual JUnitCore — the Gradle test
+  executor NPEs in this environment,
+  pre-existing): 697 run / 12 failures =
+  EXACTLY v200's baseline 12 (LogicTest
+  noUntranslatedTrKeysV60 M22; V136Export
+  sourceScan; V160 pairedDeviceLast
+  VerifiedRoundTrip; V163 visualWindow
+  NeverTouchable; V164 x2; V166 capsule
+  FullyOpaque; V168; V170; V177/V178/V179
+  stale version pins). ZERO new failures.
+  New tests: 697 - 673 = 24 (V202Test 7,
+  V202ItemGTest 4, V202ItemTTest 6,
+  V202ItemBTest 7), all passing. V199Test's
+  gate pin updated for the rename
+  (capsuleRetractUsesTransform).
+- Cert b0421d87...25abc (apksigner on the
+  shipped APK), direct install-over v201.
+- Changelog EN + HU in-app; CHANGELOG.md
+  entry above the v201 one (this build was
+  rebased onto v201/c0e564c before shipping,
+  so v201's Settings dedupe is included and
+  the duplicate Support card stays gone).
+- Morning test plan §44: the A/B protocol
+  (audit) + Item G/T/B device checks.
+
+DEVICE-UNPROVEN — Barney's A/B recording
+(§44) is the acceptance test.
+
+---
+
 # Boo(k) Launcher handover - v201 (0.201.0 / 207)
 
 Micro-build, ONE change only: the duplicate

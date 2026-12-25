@@ -4632,6 +4632,21 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         normalGroup,
                         IslandState.selectedKey.value,
                         IslandState.lastNormalKey.value)
+                    // v204 (Section 1): the footer slot
+                    // exists only when the For now plan
+                    // is non-empty — the bubbles' own
+                    // null pattern above (a group with
+                    // no displayed event passes null
+                    // content), so an empty plan leaves
+                    // no footer shell and no invisible
+                    // swipe target in the column.
+                    val footerPlan =
+                        if (prefs.intentEngineEnabled &&
+                            prefs.intentCapsuleEnabled &&
+                            prefs.intentPausedUntil <=
+                                System.currentTimeMillis())
+                            capsuleFooterPlan()
+                        else emptyList()
                     // v68: tap-to-open/long-press live
                     // only on each card's header (in
                     // CapsuleCardBody, opening that
@@ -4709,20 +4724,34 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         // v164: scrolling on the For
                         // now footer must not fall
                         // through to tap-outside.
+                        // v204 (Section 1): onVertical
+                        // cycles the footer's OWN types
+                        // (CapsuleIntentState.swipeType)
+                        // — pre-v204 it called
+                        // swipeCardInGroup on the NORMAL
+                        // notification group, so a drag
+                        // at the scroll limit rearranged
+                        // the cards above the footer
+                        // (diagnosis Part A). Edge/Away
+                        // stay swipeOutToPancake,
+                        // identical to the bubbles.
                         footerModifier = Modifier.capsuleSwipe(
                             islandLeft,
                             onEdge = { IslandState
                                 .swipeOutToPancake() },
                             onVertical = { dir ->
-                                IslandState.swipeCardInGroup(
-                                    dir, liveGroup = false) },
+                                CapsuleIntentState
+                                    .swipeType(dir) },
                             onAway = { IslandState
                                 .swipeOutToPancake() },
                             thresholdDp =
                                 CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP,
                             eventKey = "intent-footer"),
-                        footerContent = {
-                            CapsuleIntentCard(prefs, events) })
+                        footerContent =
+                            if (footerPlan.isEmpty()) null
+                            else ({ CapsuleIntentCard(
+                                prefs, events,
+                                islandLeft) }))
                 }
         }
     // v35 (Barney): bubble APPEARING animation — scales up
@@ -5015,9 +5044,12 @@ private fun CapsuleBubbleCard(group: List<IslandEvent>,
 }
 
 /** v35 vertical scroll indicator dots for the extended
- *  capsule, placed opposite the screen edge. */
+ *  capsule, placed opposite the screen edge.
+ *  v204: shared with the For now footer (IntentUi.kt),
+ *  which renders its dots by this same composable —
+ *  one indicator for every cycling card in the stack. */
 @Composable
-private fun CapsuleDots(count: Int, selectedIndex: Int) {
+fun CapsuleDots(count: Int, selectedIndex: Int) {
     val theme = LocalDuoTheme.current
     Column(horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 4.dp)

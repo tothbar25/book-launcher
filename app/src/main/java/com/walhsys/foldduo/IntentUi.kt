@@ -907,6 +907,59 @@ fun capsuleCardCandidates(
     return out
 }
 
+/** v204 (Section 1; capsule-fornow-scroll
+ *  diagnosis Part A): the plan becomes the
+ *  footer's GROUP. The displayed type resolves
+ *  exactly like a notification bubble's
+ *  displayed card (capsuleGroupDisplayed):
+ *  the selection when it is still in the
+ *  plan, else the plan's first type, else
+ *  null (empty plan = no footer at all).
+ *  Pure, tested. */
+fun capsulePlanDisplayed(
+        plan: List<CapsuleCardType>,
+        selected: CapsuleCardType?):
+        CapsuleCardType? =
+    plan.firstOrNull { it == selected }
+        ?: plan.firstOrNull()
+
+/** v204: one footer cycle step over the plan —
+ *  the same looping capsuleSwipeTarget the
+ *  notification bubbles advance with
+ *  (swipeCardInGroup). Returns the type to
+ *  select, or null for a no-op (empty plan,
+ *  one-type plan, dir 0). Pure, tested. */
+fun capsulePlanSwipeTarget(
+        plan: List<CapsuleCardType>,
+        selected: CapsuleCardType?,
+        dir: Int): CapsuleCardType? {
+    val displayed = capsulePlanDisplayed(
+        plan, selected) ?: return null
+    val next = capsuleSwipeTarget(
+        plan.indexOf(displayed), plan.size, dir)
+        ?: return null
+    return plan[next]
+}
+
+/** v204: the footer's plan from live state —
+ *  the ONE builder the composable renders
+ *  from and CapsuleIntentState.swipeType
+ *  cycles over, so the card on screen and
+ *  the swipe's group can never disagree. */
+fun capsuleFooterPlan(): List<CapsuleCardType> {
+    val appPick = CapsuleIntentState.pick
+    return capsuleCardPlan(capsuleCardCandidates(
+        appPickConfidence =
+            appPick?.second?.confidence,
+        appPickDismissed = appPick != null &&
+            appPick.first.packageName ==
+                CapsuleIntentState.dismissedPkg,
+        browsingVisits =
+            BrowsingForNowState.pick?.visits,
+        briefingEligible =
+            MorningBriefingState.hasContent))
+}
+
 /** v202 Item T (Barney 14:51): what a tap on
  *  the MINIMISED capsule must do, by content.
  *  The expanded stack is the tap's home
@@ -1055,6 +1108,48 @@ object CapsuleIntentState {
     var pickApps by mutableStateOf<List<AppEntry>>(
         emptyList())
     var dismissedPkg: String? = null
+    /** v204 (Section 1): the one-card footer's
+     *  selected TYPE — its group selection,
+     *  kept beside the pick exactly as
+     *  IslandState keeps each notification
+     *  bubble's. Null = nothing chosen yet;
+     *  capsulePlanDisplayed falls back to the
+     *  plan's first type, and to the new
+     *  first when the selected type leaves
+     *  the plan. */
+    var selectedType by mutableStateOf<
+        CapsuleCardType?>(null)
+
+    /** v204 (Section 1): vertical swipe on the
+     *  expanded footer cycles the For now
+     *  card's OWN types — swipeCardInGroup's
+     *  bookkeeping (hold the expansion, clear
+     *  the auto-minimise, note the live
+     *  interaction, haptic) over the plan
+     *  instead of a notification group. dir:
+     *  +1 = next, -1 = previous, looping via
+     *  capsuleSwipeTarget; a one-type plan
+     *  no-ops, exactly like a lone
+     *  notification bubble. Pre-v204 the
+     *  footer's onVertical called
+     *  swipeCardInGroup(dir, liveGroup =
+     *  false) — a scroll at the stack's
+     *  limit cycled the NOTIFICATION group
+     *  above the card the user was dragging,
+     *  and a horizontal-dominant residual
+     *  pancaked: the 18:41 fault. */
+    fun swipeType(dir: Int) {
+        if (IslandState.mode.value !=
+                CapsuleMode.Expanded) return
+        val next = capsulePlanSwipeTarget(
+            capsuleFooterPlan(), selectedType,
+            dir) ?: return
+        selectedType = next
+        IslandState.expandedByUser.value = true
+        IslandState.autoMinimiseAtMs.value = 0L
+        IslandState.noteLiveInteraction()
+        Haptics.hover()
+    }
     val shown: Boolean get() =
         // v194: the browsing side goes through
         // capsulePillShown — the same relevance
@@ -1165,7 +1260,8 @@ fun CapsuleIntentProbe(prefs: Prefs,
 
 @Composable
 fun CapsuleIntentCard(prefs: Prefs,
-                      events: List<IslandEvent>) {
+                      events: List<IslandEvent>,
+                      islandLeft: Boolean = false) {
     if (!prefs.intentEngineEnabled ||
             !prefs.intentCapsuleEnabled ||
             prefs.intentPausedUntil >
@@ -1174,50 +1270,45 @@ fun CapsuleIntentCard(prefs: Prefs,
     // card types (registry above), not a fixed
     // pair of cards. Candidates are built only
     // from real state; weak or absent types are
-    // omitted entirely; surviving cards render
-    // strongest-first inside the same scrollable
-    // capsule column (M15), under the same v190
-    // overlay transform — the plan only decides
-    // WHICH cards compose, never layout, window
-    // sizing or the morph.
-    val appPick = CapsuleIntentState.pick
-    // v198: candidates come from the one pure
-    // builder. A dismissed app pick suppresses
-    // only its own FOR_NOW card (pre-v198 it
-    // returned the whole footer, taking the
-    // Continue browsing / briefing cards down
-    // with it). The morning briefing joins only
-    // while MorningBriefingState holds an
-    // eligible, unshown briefing (the probe gates
-    // window + once-per-day + content; the card
-    // marks it shown as it composes).
-    val candidates = capsuleCardCandidates(
-        appPickConfidence = appPick?.second?.confidence,
-        appPickDismissed = appPick != null &&
-            appPick.first.packageName ==
-                CapsuleIntentState.dismissedPkg,
-        browsingVisits =
-            BrowsingForNowState.pick?.visits,
-        briefingEligible =
-            MorningBriefingState.hasContent)
-    // v197: the plan cards stack in a real Column.
-    // Pre-v197 they were emitted as bare siblings
-    // into the footer's Box in
-    // CapsuleExpandedBubbles, where siblings share
-    // one TopStart origin — with two live types
-    // (For now + Continue browsing) the cards
-    // OVERLAPPED: the taller card's border peeked
-    // below the front card as a doubled outline
-    // that travelled with the overlay transform
-    // (Barney's device video on v196: "double
-    // animation" + overlapped For now cards).
-    // Same 10dp rhythm as the bubble stack.
-    Column(Modifier.fillMaxWidth(),
-            verticalArrangement =
-                Arrangement.spacedBy(
-                    CAPSULE_BUBBLE_GAP_DP.dp)) {
-        for (type in capsuleCardPlan(candidates)) {
-            when (type) {
+    // omitted entirely (capsuleFooterPlan is
+    // the one builder — v198: a dismissed app
+    // pick suppresses only its own FOR_NOW
+    // card; the briefing joins only while the
+    // probe holds an eligible, unshown one).
+    // v204 (Section 1; diagnosis Part A): the
+    // plan is now the footer's GROUP, rendered
+    // exactly like a notification bubble —
+    // ONE surface showing only the SELECTED
+    // type's existing card body, CapsuleDots
+    // beside it when the plan has 2+ types
+    // (CapsuleBubbleCard's placement rule),
+    // and the footer's vertical swipe cycles
+    // types (CapsuleIntentState.swipeType).
+    // Pre-v204 every planned type rendered as
+    // its own stacked card (the v197 Column),
+    // so the footer — the stack's last card,
+    // the one most often dragged at the
+    // column's scroll limit — had nothing of
+    // its own for its swipe tracker to fire:
+    // at the limit a vertical residual cycled
+    // the notification group above and a
+    // horizontal one pancaked (Barney 18:41).
+    // An empty plan composes nothing; the
+    // caller also passes a null footer then,
+    // so no empty shell or stray swipe target
+    // remains in the column.
+    val plan = capsuleFooterPlan()
+    val displayed = capsulePlanDisplayed(
+        plan, CapsuleIntentState.selectedType)
+        ?: return
+    Row(Modifier.fillMaxWidth(),
+        verticalAlignment =
+            Alignment.CenterVertically) {
+        if (plan.size > 1 && !islandLeft)
+            CapsuleDots(plan.size,
+                plan.indexOf(displayed))
+        Box(Modifier.weight(1f)) {
+            when (displayed) {
                 CapsuleCardType.FOR_NOW ->
                     CapsuleForNowAppCard(prefs)
                 CapsuleCardType.CONTINUE_BROWSING ->
@@ -1229,6 +1320,9 @@ fun CapsuleIntentCard(prefs: Prefs,
                 else -> Unit
             }
         }
+        if (plan.size > 1 && islandLeft)
+            CapsuleDots(plan.size,
+                plan.indexOf(displayed))
     }
 }
 

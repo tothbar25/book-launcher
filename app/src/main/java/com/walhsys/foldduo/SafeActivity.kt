@@ -86,7 +86,17 @@ class SafeActivity : Activity() {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, tr("Boo(k) Launcher crash log"))
-                putExtra(Intent.EXTRA_TEXT, CrashGuard.lastCrashReport(this@SafeActivity))
+                // v204 (Section 2): the share now
+                // also carries the diagnostics
+                // log's tail (overlay geometry
+                // entries), so the instrumentation
+                // Barney's §49 pass produces can
+                // actually be read off the device.
+                putExtra(Intent.EXTRA_TEXT,
+                    CrashGuard.lastCrashReport(this@SafeActivity) +
+                        "\n\n--- Diagnostics (v204) ---\n" +
+                        DiagLog.recent(this@SafeActivity)
+                            .ifBlank { "(no entries)" })
             }
             startActivity(Intent.createChooser(send, tr("Share crash log"))) })
         root.addView(button(tr("Disable Discover + overlay, then launch")) {

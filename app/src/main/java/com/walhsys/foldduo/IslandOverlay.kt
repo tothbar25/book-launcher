@@ -2739,7 +2739,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             syncWindowParams(view,
                 visualWindowParams(
                     kindOf(machine.applied),
-                    overlayPhase, prefs))
+                    overlayPhase, prefs),
+                diagVia = "settle")
             touchRoot?.let { proxy ->
                 syncWindowParams(proxy,
                     touchProxyParams(
@@ -2802,10 +2803,24 @@ class IslandOverlayService : Service(), LifecycleOwner,
     /** v163: apply params only when something
      *  actually differs — an identical
      *  updateViewLayout is still a window
-     *  traversal step home never has. */
+     *  traversal step home never has.
+     *  v204 (Section 2, INSTRUMENTATION ONLY —
+     *  no behaviour change): when the VISUAL
+     *  window's params actually change (the
+     *  diff below passed) while the capsule
+     *  mode is Expanded, one DiagLog entry
+     *  records old -> new geometry + the
+     *  trigger context (via / machine states /
+     *  phase). This is the discriminating
+     *  evidence for the geometry-flap suspect
+     *  (diagnosis Part B): a sheet that
+     *  resizes mid-drag kills every in-card
+     *  drag on the overlay. The proxy window
+     *  passes no via and is never logged. */
     private fun syncWindowParams(
             view: View,
-            want: WindowManager.LayoutParams) {
+            want: WindowManager.LayoutParams,
+            diagVia: String? = null) {
         val params = view.layoutParams
             as? WindowManager.LayoutParams ?: return
         if (params.flags == want.flags &&
@@ -2822,6 +2837,25 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 want.blurBehindRadius &&
             params.dimAmount == want.dimAmount &&
             params.format == want.format) return
+        if (diagVia != null &&
+                IslandState.mode.value ==
+                    CapsuleMode.Expanded)
+            DiagLog.log(this,
+                overlayGeometryDiagLine(
+                    via = diagVia,
+                    oldWidth = params.width,
+                    oldHeight = params.height,
+                    oldX = params.x,
+                    oldY = params.y,
+                    newWidth = want.width,
+                    newHeight = want.height,
+                    newX = want.x,
+                    newY = want.y,
+                    machineState =
+                        machine.state.toString(),
+                    machineApplied =
+                        machine.applied.toString(),
+                    phase = overlayPhase))
         params.flags = want.flags
         params.alpha = want.alpha
         params.softInputMode = want.softInputMode
@@ -2897,7 +2931,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         syncWindowParams(view,
             visualWindowParams(
                 kindOf(machine.applied), phase,
-                prefs))
+                prefs),
+            diagVia = "setPhase")
         touchRoot?.let { proxy ->
             syncWindowParams(proxy, touchProxyParams(
                 kindOf(machine.applied), phase, prefs))

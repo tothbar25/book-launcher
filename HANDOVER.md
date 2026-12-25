@@ -1,3 +1,315 @@
+# Boo(k) Launcher handover - v204 (0.204.0 / 210)
+
+Two separately-reported sections, per
+Barney's authorisation (25 Dec 18:51):
+SECTION 1 is the convicted Part A fix (the
+For now footer becomes ONE card on the
+notification bubbles' own group mechanism);
+SECTION 2 is overlay INSTRUMENTATION ONLY
+— a DiagLog entry that convicts or clears
+the Part B geometry-flap suspect. No
+overlay behaviour changes in Section 2,
+and no Part B "fix" is folded in: the
+diagnosis (capsule-fornow-scroll-2026-12-25)
+is explicit that the suspect is unproven,
+and folding an unconvicted change in
+would repeat the pattern the diagnosis
+exists to stop. Base: v203 tip (8f64ed9)
+on the v202 branch. DEVICE-UNPROVEN.
+Barney's device checks (morning test plan
+§49) are the acceptance tests, one per
+section; this build does NOT claim either
+section's device behaviour is proven.
+
+## SECTION 1 — the For now footer is ONE
+## card: the plan is its group
+
+Diagnosis (Part A, convicted): the expanded
+stack's scroll protection is
+local-displacement cancellation — while
+the column scrolls, a card's surface moves
+with the finger, so its swipe tracker sees
+≈0 local displacement and never fires; at
+the column's scroll limit the surface
+stops, displacement accumulates 1:1, and
+the tracker fires mid-drag. Whatever a
+card's tracker does at the limit is what
+the user gets instead of scroll. A
+notification bubble's fire is its own
+group's cycle (intended). The For now
+footer was the only card whose tracker
+had nothing of its own: its callbacks were
+a v164 copy of a normal bubble's (added
+only to stop fall-through to tap-outside)
+— onVertical cycled the NORMAL
+notification group, onEdge/onAway were
+swipeOutToPancake — and the footer itself
+rendered the v193 plan as a static Column
+of separate cards. The footer is the
+column's LAST element, so it is the card
+most often dragged at the limit: Barney's
+18:41 drag scrolled the remaining range,
+hit maxValue, and the residual crossed
+14dp into a wrong-group cycle or the
+literal retract.
+
+Fix (the diagnosis's smallest restructure;
+reuse, not copy):
+- The plan is the group. capsuleFooterPlan
+  (new, IntentUi.kt) is the ONE builder of
+  capsuleCardPlan(capsuleCardCandidates(...))
+  from live state — the composable renders
+  from it and the swipe cycles over it, so
+  the two can never disagree. The registry
+  rules are untouched: producer-backed
+  types only, per-type floors (below-floor
+  types omitted entirely), at most one per
+  type, strongest-first.
+- Selection. CapsuleIntentState gains
+  selectedType (beside the other capsule
+  selection state) and swipeType(dir),
+  which advances it via the new pure
+  capsulePlanSwipeTarget — capsuleSwipeTarget
+  (HomeData.kt, the bubbles' own looping
+  target) over the plan — with
+  swipeCardInGroup's bookkeeping (hold the
+  expansion, clear the auto-minimise, note
+  the live interaction, haptic; expanded
+  mode only). The displayed type resolves
+  via the new pure capsulePlanDisplayed —
+  capsuleGroupDisplayed's fallback pattern:
+  the selection when still planned, else
+  the plan's first type.
+- One surface. CapsuleIntentCard renders
+  ONE footer surface showing only the
+  selected type's existing card body
+  (CapsuleForNowAppCard / BrowsingForNowCard
+  / MorningBriefingCard, bodies unchanged),
+  in a Row mirroring CapsuleBubbleCard:
+  CapsuleDots(plan.size, indexOf(displayed))
+  composed beside it ONLY when plan.size > 1,
+  on the dock-opposite side (CapsuleDots is
+  now shared — no longer MainActivity-private).
+- Wiring. The footerModifier's onVertical
+  now calls CapsuleIntentState.swipeType;
+  onEdge/onAway stay swipeOutToPancake —
+  identical to the notification bubbles,
+  the settled gesture language. The column,
+  the cap, the tracker, the thresholds and
+  every notification path are untouched.
+- Plan sizes. ≥2: one card, dots, vertical
+  swipe cycles types (loops). 1: lone card,
+  no dots, vertical swipe no-ops
+  (capsuleSwipeTarget returns null at
+  count 1) — a lone notification bubble's
+  exact behaviour. 0: SideIsland passes a
+  NULL footer (the bubbles' own pattern —
+  liveContent/normalContent are null when
+  their group has no displayed event), so
+  no empty purple shell renders and no
+  invisible swipe target remains in the
+  column; pre-v204 an empty plan still
+  composed a footer Box carrying the
+  tracker. CapsuleIntentCard also returns
+  early on an empty plan, as before.
+- Named side effect (intended): the
+  morning briefing's shown-marking happens
+  in its card's composition (composing IS
+  the showing); under the one-card shape
+  the briefing composes only when it is
+  the DISPLAYED type — i.e. when it is
+  actually on screen — where pre-v204 it
+  composed (and marked shown) whenever it
+  was anywhere in the stack.
+
+Guarantee (structural, per the diagnosis):
+while the column has scroll range, nothing
+can fire on the footer exactly as for the
+bubbles; at the limit, Vertical can only
+cycle the For now card's own types, and no
+vertical scroll can reach a retract path
+through the footer again. The only retract
+left on the card is Edge/Away — the
+deliberate horizontal swipe-out the
+notification cards also carry.
+
+Executing tests (V204Test, Section 1
+group, 7 tests): the REAL
+CapsuleSwipeTracker (threshold
+CAPSULE_EXPANDED_SWIPE_THRESHOLD_DP) wired
+through the modifier's own action mapping
+(Edge/Away → pancake counter; Vertical →
+the REAL CapsuleIntentState.swipeType over
+live state, the V104 state-driving
+pattern), the REAL plan builders and the
+REAL target: (a) plan sizes 0/1/2 resolve
+from live state (incl. the v198 rule — a
+dismissed pick suppresses only FOR_NOW);
+(b) the displayed fallback (selection
+present / selection left the plan / none /
+empty plan); (c) swipeTarget loops both
+ways and no-ops at size 1 / empty / dir 0;
+(d) THE FAULT STREAM: a limit-residual
+pure-vertical drag fires VerticalUp,
+cycles the footer's own type
+(browsing -> app pick, then loops), and
+the pancake counter stays 0 across
+repeated cycles both directions — a
+vertical stream cannot reach
+swipeOutToPancake through the new wiring;
+(e) a horizontal-dominant stream still
+fires Edge and pancakes (bubble parity),
+selection untouched; (f) a one-type
+footer's vertical fire changes nothing;
+(g) source pins: the footer block calls
+swipeType and no longer names
+swipeCardInGroup; the dots gate on
+plan.size > 1. What does NOT execute in
+the harness: the Compose layout itself
+(which card body draws) — the
+plan/selection state the composition
+reads is what the assertions read.
+
+## SECTION 2 — overlay geometry DiagLog
+## (instrumentation, NOT a fix)
+
+Diagnosis (Part B): the overlay composes
+the identical CapsuleRoot, takes a native
+touch stream while expanded (proxy parked
+in every kind since v203), and its window
+syncs are diff-gated — all proven. The one
+extra moving part home lacks is the
+machine/setPhase geometry driver standing
+between IslandState.mode and the sheet
+window, re-derived by refresh() on EVERY
+IslandState change — including the
+notification reposts that arrive during an
+expanded episode over a live app (Barney
+18:45: on the overlay even the notification
+cards' internal scroll-through fails).
+Leading suspect, honestly labelled
+UNPROVEN: an applied-geometry flap
+mid-drag — one refresh re-deriving a
+non-Expanded applied state would make
+syncWindowParams actually differ, the
+sheet would shrink under the finger, and
+the drag would die for notification and
+For now cards alike.
+
+What shipped (evidence-gathering only):
+- syncWindowParams gains an optional
+  diagVia tag, passed ONLY by the two
+  visual-window call sites ("settle" from
+  onDriverSettled, "setPhase" from
+  setPhase). The proxy window's syncs pass
+  none and are never logged. When a tagged
+  call gets PAST the v163 diff gate — i.e.
+  it will actually apply a change — while
+  IslandState.mode == Expanded, one entry
+  is written BEFORE the params mutate:
+  overlayGeometryDiagLine (pure, DiagLog.kt)
+  records old -> new width/height/x/y plus
+  the trigger context available at the
+  site (via, machine state/applied,
+  overlayPhase). No condition, threshold,
+  geometry or timing anywhere in the
+  overlay changes; the log call itself is
+  wrapped so it can never throw into the
+  sync path.
+- The launcher had no diagnostics log to
+  land this in: v125 removed the old one
+  (a SharedPreferences ring, purged at
+  startup) leaving only the crash log.
+  v204 adds a minimal DiagLog (new file):
+  append-only lines in
+  files/diag/diag-log.txt, capped at the
+  newest 200 lines, never throws, mirrored
+  to logcat under the tag BookDiag. The
+  safe screen's "Share crash log" now
+  appends the diag tail, so the §49 pass
+  can be read off the device. This is
+  instrumentation plumbing, named as such
+  — it is not a diagnostics feature and
+  it surfaces nothing in Settings.
+- Reading the §49 result: NO entry after
+  an expanded pass over a live app clears
+  the geometry-flap suspect (the sheet
+  never resized while Expanded — the hunt
+  moves to the diagnosis's suspect 2, the
+  pointerInput(eventKey) detector restart).
+  An entry CONVICTS it, and the fix shape
+  is already named by the diagnosis: the
+  landing-gate pattern applied to the
+  expanded episode — hold applied-geometry
+  changes while a touch stream is active
+  in the sheet — in a later,
+  separately-reported build. It is
+  deliberately NOT in this one.
+
+Executing tests (V204Test, Section 2
+group, 2 tests): the pure line carries the
+whole record (prefix, via, old -> new
+geometry, machine states, phase); source
+pins hold the gating (tag defaults null,
+exactly two tagged call sites, the
+Expanded check and the DiagLog write
+inside syncWindowParams). What does NOT
+execute: the Android window application
+itself — by design; the entry exists so
+the DEVICE records it.
+
+## Gates
+
+- Build: BUILD SUCCESSFUL (offline,
+  local-repo init script, lintVital
+  excluded — pre-existing, not in the
+  offline cache). Tasks: assembleRelease,
+  bundlePlayRelease,
+  compileReleaseUnitTestKotlin.
+- Suite (manual JUnitCore; the Gradle
+  test executor NPEs in this environment,
+  pre-existing): 731 run / 12 failures —
+  the failure set is IDENTICAL to the
+  v203 baseline's 12 (LogicTest
+  noUntranslatedTrKeysV60; V136Export
+  sourceScan; V160
+  pairedDeviceLastVerifiedRoundTrip;
+  V163 visualWindowNeverTouchable;
+  V164 x2; V166 capsuleFullyOpaque;
+  V168; V170; V177/V178/V179 stale version
+  pins), zero new. Run-count delta vs
+  v203's 722 is exactly +9 (V204Test),
+  nothing deleted. V204Test standalone:
+  OK (9 tests).
+- Artefact proof: aapt badging reads
+  versionCode 210 / versionName 0.204.0
+  on the shipped APK; its dex carries the
+  Section 2 literals ("overlay-geometry
+  applied while Expanded", the BookDiag
+  tag, the diag-log filename) and the
+  capsulePlanDisplayed symbol (method
+  names such as swipeType are R8-renamed
+  in the release dex, as in prior builds).
+- Signing cert b0421d87...25abc verified
+  via apksigner on the shipped APK —
+  identical to v203; direct install-over.
+- APK book-launcher-v204.apk 6,767,193 B
+  SHA-256 37df3716...1d31; AAB
+  book-launcher-v204.aab 6,960,271 B
+  SHA-256 22312d7d...9f40. Artefacts in
+  the main repo's out/ (fold-duo-launcher).
+- Changelog: in-app entry EN + HU at the
+  top of changelogEntries; CHANGELOG.md
+  entry above v203's; CURRENT_VERSION_CODE
+  209 -> 210 and app/build.gradle.kts
+  versionCode/versionName bumped to match
+  (both, per the v203 catch).
+- Branch: v204 is committed on the v202
+  branch in the fold-duo-v202 worktree, on
+  top of 8f64ed9; nothing else merged in.
+  DEVICE-UNPROVEN — §49 is the acceptance
+  test, one check per section.
+
 # Boo(k) Launcher handover - v203 (0.203.0 / 209)
 
 Three separately-reported sections — the

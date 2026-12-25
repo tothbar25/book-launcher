@@ -1,3 +1,64 @@
+# Boo(k) Launcher handover - v190 (0.190.0 / 196)
+
+Structural overlay motion rebuild, authorised
+by the v190 investigation (workspace/ecosystem/
+audits/v190-investigation-2026-12-25.md) and
+Barney's overnight go-ahead. OVERLAY ONLY:
+home capsule + taskbar byte-untouched (git
+diff names MainActivity.kt only for the
+homeSurface branch + report guard; the home
+morph block is verbatim).
+
+The morph (swapDelay + 1ms scale + SizeTransform)
+is frame-proven to render hold->cut everywhere.
+The overlay expand/retract now runs on the
+pancake's technique: CapsuleOverlayTransform-
+Content (IslandOverlay.kt) — natural-size
+content, ONE Animatable (260ms FastOutSlowIn)
+driving a graphicsLayer scale anchored at the
+dock-edge top corner; window follows the
+machine's applied geometry only (grow in the
+flip beat, one shrink at the accepted settle,
+never mid-flight). The two overlay-only
+defects are impossible by construction: the
+pill composes at the exact bounds/corner the
+scaled stack lands in (no ~320ms gap), at its
+resting position in both window sizes (no
+~40px settle slide). v189's fixed-height win
+preserved: sizes feed ONLY the layer lambda,
+never layout/window (no measured-height loop
+can recur). Squash (minimised<->pancake)
+untouched — gold baseline.
+
+SWIPE: gestures deliberately untouched (no
+proven mechanism; see CHANGELOG.md 0.190.0).
+Morning discriminating test stands: fresh
+summon -> immediate swipe vs swipe after an
+expand/retract cycle. Code-path note: the
+rebuild removes the post-retract unsettled
+state (the investigation's only suspect in
+the regression window), so post-retract
+swipes may work now; fresh-summon swipes
+cannot be affected by this build either way.
+
+DEVICE-UNPROVEN. Morning test script:
+1. Over an app, tap the pill: stack grows
+   continuously out of the pill (no dead
+   beat, no cut), complete content throughout.
+2. Tap outside: stack shrinks continuously
+   back into the pill; pill present the whole
+   time, lands exactly at rest (no gap, no
+   sideways settle slide).
+3. Swipe fresh: summon (tap pancake), then
+   IMMEDIATELY swipe the pill to pancake.
+4. Swipe post-retract: expand, retract, THEN
+   swipe. Report 3 vs 4 separately.
+5. Spot-check preserves: solid black card,
+   expanded scroll, Library category drag,
+   Connected · live.
+
+Previous handover (v189) follows.
+
 # Boo(k) Launcher handover - v189 (0.189.0 / 195)
 
 Barney video (v188 over Amazon): expanded

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 195
+const val CURRENT_VERSION_CODE = 196
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.190.0", 196,
+        "Overlay capsule: real motion, rebuilt like the pancake",
+        "• Barney — the frame-by-frame investigation proved the old expand/retract animation never actually animated: over other apps the cards sat full-size, then cut in a single frame, and after retracting there was a visible gap before the pill appeared, slightly off position. The overlay's expand/retract is now rebuilt on the pancake's own technique — the motion you called the smoothest in the project: the content stays at its natural size and one transform grows it out of the pill and shrinks it back, anchored at the dock edge, so the pill lands exactly where it rests with no gap and no slide. Home's capsule animation is untouched in this build — whether it should adopt the same motion is your call. • The swipe-to-pancake question is deliberately NOT guessed at in this build: please try the morning test in the handover (fresh summon → immediate swipe, versus swipe after an expand/retract) — that result decides where its fix belongs. • Solid overlay, scrolling, category drag and Connected · live untouched. Installs straight over v189.",
+        "Átfedő kapszula: valódi mozgás, palacsinta-technikával újraépítve",
+        "• Barney — a képkockánkénti vizsgálat bizonyította, hogy a régi nyitó/visszahúzó animáció valójában sosem animált: más alkalmazások felett a kártyák teljes méretben álltak, aztán egyetlen képkockában váltottak, visszahúzódás után pedig látható rés volt, mielőtt a pirula kissé eltolt helyzetben megjelent. Az átfedő nyitása/visszahúzódása most a palacsinta saját technikájával épült újra — azzal a mozgással, amelyet a projekt legsimábbjának neveztél: a tartalom természetes méretében marad, és egyetlen transzformáció növeszti ki a pirulából és zsugorítja vissza, a dokk széléhez rögzítve, így a pirula pontosan ott landol, ahol nyugszik, rés és csúszás nélkül. Az otthoni kapszula animációja ebben a buildben változatlan — hogy átvegye-e ugyanezt a mozgást, a te döntésed. • A palacsintává lapozó húzás kérdését ez a build szándékosan NEM találgatja: kérlek, próbáld ki a handover reggeli tesztjét (friss előhívás → azonnali húzás, illetve húzás egy nyitás/visszahúzódás után) — az eredmény dönti el, hová tartozik a javítása. • Tömör átfedés, görgetés, kategória-húzás és Csatlakozva · élő állapot változatlan. Egyenesen a v189-re települ."),
     ChangelogEntry("0.189.0", 195,
         "Overlay capsule: no more staged reveal",
         "\u2022 Barney \u2014 your video proved it frame by frame: over other apps the expanded card appeared in stages (header, then title, then the reason, then Why this?) because the overlay window sized itself from the content it was clipping \u2014 each refresh grew it a small step, taking seconds to reach full height. That measuring loop is deleted. The expanded window now opens at the same full height the home capsule uses, the content is complete from the first frame of the morph \u2014 exactly like home \u2014 and the window never resizes while the capsule is open.\n\u2022 Solid overlay, scrolling, pancake, category drag and Connected \u00b7 live untouched. Installs straight over v188.",

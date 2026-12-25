@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 194
+const val CURRENT_VERSION_CODE = 195
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.189.0", 195,
+        "Overlay capsule: no more staged reveal",
+        "\u2022 Barney \u2014 your video proved it frame by frame: over other apps the expanded card appeared in stages (header, then title, then the reason, then Why this?) because the overlay window sized itself from the content it was clipping \u2014 each refresh grew it a small step, taking seconds to reach full height. That measuring loop is deleted. The expanded window now opens at the same full height the home capsule uses, the content is complete from the first frame of the morph \u2014 exactly like home \u2014 and the window never resizes while the capsule is open.\n\u2022 Solid overlay, scrolling, pancake, category drag and Connected \u00b7 live untouched. Installs straight over v188.",
+        "Átfedő kapszula: nincs több lépcsős megjelenés",
+        "\u2022 Barney \u2014 a videód képkockáról képkockára bizonyította: más alkalmazások felett a kinyitott kártya lépcsőkben jelent meg (fejléc, aztán cím, aztán az indok, aztán a Miért ez?), mert az átfedő ablak abból a tartalomból méretezte magát, amelyet éppen levágott \u2014 minden frissítés egy kis lépéssel növelte, másodpercekig tartott a teljes magasság. Ez a mérő hurok törölve. A kinyitott ablak most ugyanabban a teljes magasságban nyílik, mint az otthoni kapszula, a tartalom a morph első képkockájától teljes \u2014 pontosan mint otthon \u2014, és az ablak nem méreteződik át, amíg a kapszula nyitva van.\n\u2022 Tömör átfedés, görgetés, palacsinta, kategória-húzás és Csatlakozva \u00b7 élő állapot változatlan. Egyenesen a v188-ra települ."),
     ChangelogEntry("0.188.0", 194,
         "Overlay capsule: one motion, like home",
         "\u2022 Barney \u2014 the overlay capsule's extra machinery is gone, audited not guessed. Opening was three separate beats (window grows, visual state waits on a timer or a layout signal, then the morph), and retracting was two (morph, then a second window shrink a frame later). Now the visual state flips in the same beat as the window \u2014 exactly how the home capsule runs \u2014 the window opens at the card's real height instead of a guessed maximum, and a retract settles exactly once, in the same beat as the morph.\n\u2022 Expanded capsule content scrolls again when it overflows (it was clipped and unreachable); when everything fits, the card swipe works exactly as before.\n\u2022 Solid overlay, category drag, pancake and Connected \u00b7 live untouched. Installs straight over v187.",

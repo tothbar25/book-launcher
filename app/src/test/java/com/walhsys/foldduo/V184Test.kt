@@ -22,12 +22,9 @@ class V184Test {
         assertEquals(0f,
             capsuleMorphOutgoingTargetScale(delay), 0f)
     }
-    @Test fun measuredHeightSettledOnly() {
-        assertFalse(capsuleMeasuredHeightApplies(true, false, false))
-        assertFalse(capsuleMeasuredHeightApplies(false, true, false))
-        assertFalse(capsuleMeasuredHeightApplies(false, false, true))
-        assertTrue(capsuleMeasuredHeightApplies(false, false, false))
-    }
+    // v189: measuredHeightSettledOnly removed
+    // with capsuleMeasuredHeightApplies — the
+    // measured-height loop it gated is deleted.
     @Test fun versionAtLeast190() {
         org.junit.Assert.assertTrue(
             CURRENT_VERSION_CODE >= 190)

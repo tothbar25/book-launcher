@@ -85,11 +85,11 @@ in Android Settings:
   device; biometric data never reaches Boo(k).
 - **Wallpaper, vibration** (`SET_WALLPAPER`, `VIBRATE`): setting
   your chosen wallpaper and haptic feedback.
-- **Purchases** (optional): "Buy the dev a coffee" in
+- **Purchases** (optional): "Support Boo(k)" in
   Settings → About & access is charged through Google Play
   Billing. Google processes the payment; Boo(k) receives only
   the purchase state/token needed to acknowledge and consume the
-  coffee, stores no card details, and sends no purchase data to
+  tip, stores no card details, and sends no purchase data to
   us.
 - **Learning**: device-learning toggles are **on by default** and
   can be turned off in the setup wizard (before any

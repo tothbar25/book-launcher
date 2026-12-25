@@ -12,7 +12,7 @@
   feeds, Open-Meteo weather (coarse coordinates), the user's
   chosen web search provider (queries/suggestions), voice
   search via the device speech service, Google Play Billing
-  for optional coffee tips. Answer the "shared" questions
+  for optional Support Boo(k) tips. Answer the "shared" questions
   consistently: these are transfers the user directs to third
   parties for the feature they invoked; if the form's wording
   at submission time requires listing them, list: approximate

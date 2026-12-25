@@ -12,8 +12,10 @@ of every remaining occurrence and the verdict.
   No user ever sees the old name.
 - Gradle root project: `BookLauncher`.
 - Theme: `Theme.Book`. Log tag: `Boo(k)`.
-- No class, file or identifier contains FoldDuo,
-  Foldio or Duo (feature names like FoldPosture are
+- No class, file or identifier contains FoldDuo or
+  Foldio. "Duo" survives only in internal design-system
+  identifiers (~450 references) — internal code only,
+  never user-facing (feature names like FoldPosture are
   about foldables, not the old product name).
 
 ## Must stay forever — externally bound identifiers

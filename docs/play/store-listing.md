@@ -50,7 +50,8 @@ wizard, and skippable. Your layout and learning stay on your
 phone and are excluded from backup.
 
 Boo(k) is free. If it makes your phone feel like yours, you can
-buy the dev a coffee in Settings.
+support Boo(k) with a voluntary tip in Settings — every feature
+stays free.
 
 ## Full description HU
 A Boo(k) Launcher nyitott könyvvé változtatja a kezdőképernyődet.
@@ -87,8 +88,8 @@ elmagyarázza, és kihagyható. Az elrendezésed és a tanult adatok
 a telefonodon maradnak, biztonsági mentésből kizárva.
 
 A Boo(k) ingyenes. Ha tőle igazán a magadénak érzed a
-telefonodat, meghívhatod a fejlesztőt egy kávéra a
-Beállításokban.
+telefonodat, önkéntes támogatással segítheted a Boo(k)-ot a
+Beállításokban — minden funkció ingyen marad.
 
 ## Graphics
 - Icon 512×512: `assets/icon-512.png` ✔ in repo

@@ -22,8 +22,8 @@ is available immediately; sensitive access is optional.
    shade/quick-settings and double-tap lock. It cannot read
    screen content. Declining it changes nothing else.
 6. Usage access: only improves dock recents/suggestions and Intent Engine ranking. Intent Engine controls: Settings → Privacy & learning → Intent Engine (pause/reset/reasons). Long-press a suggested app → Why this suggestion? for feedback.
-7. Coffee tip: Settings → About & access → Buy the dev a
-   coffee. Charges through Google Play Billing once the
+7. Support Boo(k) tip: Settings → About & access → Support
+   Boo(k). Charges through Google Play Billing once the
    products exist in Console; before that it states plainly
    that it cannot charge yet.
 8. Privacy summary: Settings → Privacy & learning → Your data.

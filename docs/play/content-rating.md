@@ -8,7 +8,7 @@ IARC questionnaire answers:
   (RSS); the app contains no user-generated content and no
   in-app browser beyond opening links externally. Answer the
   "user-generated content / shares location / digital purchases"
-  items: digital purchases **yes** (optional coffee tips via
+  items: digital purchases **yes** (optional Support Boo(k) tips via
   Play Billing); shares location with other users **no**;
   user-generated content **no**; unrestricted internet access
   **yes** if asked (feeds/search open web content).

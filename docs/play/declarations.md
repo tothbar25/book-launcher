@@ -79,4 +79,4 @@ core launcher (home, dock, App Library) works with none granted.
   precise/background location.
 - RECORD_AUDIO: voice search only while speaking.
 - USE_BIOMETRIC, VIBRATE, SET_WALLPAPER, INTERNET, BILLING
-  (coffee tips via Play Billing): normal/install-time.
+  (Support Boo(k) tips via Play Billing): normal/install-time.

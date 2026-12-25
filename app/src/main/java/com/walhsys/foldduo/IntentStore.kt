@@ -196,9 +196,15 @@ object IntentStore {
             context, "launchCounts")
         // Cached per refresh tick + hour bucket + app set so
         // composition never re-ranks on the main thread.
+        // v191 (audit H6): the app-set term is a hash of the
+        // SORTED PACKAGE NAMES, not apps.size — an
+        // install+uninstall swap at the same size used to
+        // reuse stale boosts (new app got none, the removed
+        // app's boost lingered).
         val key = SuggestionRefresh.tick.toString() + "|" +
             (System.currentTimeMillis() / 3600_000L) + "|" +
-            apps.size + "|" + sensitivity(context).key
+            apps.map { it.packageName }.sorted().hashCode() +
+            "|" + sensitivity(context).key
         synchronized(lock) {
             if (boostsCacheKey == key) return boostsCache }
         val boosts = rankApps(context, apps, limit = apps.size)

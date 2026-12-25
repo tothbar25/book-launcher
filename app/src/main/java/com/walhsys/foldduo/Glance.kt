@@ -469,7 +469,18 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
             // exists keep a scheduled retry (30s,
             // then 60s) instead of loading forever.
             // Stale persisted weather shows meanwhile.
+            // v191 (audit H9): the retry is BOUNDED —
+            // at most 3 retries after the first attempt,
+            // then the loop STOPS. The old while(true)
+            // polled network + location forever when
+            // weather could never become fresh (offline /
+            // no fix), against the event-driven rule and
+            // the battery. After the bound, the glance
+            // shows the Retry state; a tap (weatherRetryTick),
+            // a permission change (permissionTick) or
+            // recomposition restarts the effect.
             var waitMs = 30_000L
+            var retries = 0
             while (true) {
                 weatherFetching = true
                 weather = fetchWeather(context,
@@ -480,6 +491,8 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
                     System.currentTimeMillis() -
                         WeatherCache.fetchedAt < 30 * 60_000
                 if (fresh) break
+                if (retries >= 3) break
+                retries++
                 delay(waitMs)
                 waitMs = 60_000L
             }

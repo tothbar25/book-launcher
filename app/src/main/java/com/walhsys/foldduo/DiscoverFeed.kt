@@ -903,7 +903,17 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
 
     DwellObserver(prefs)
 
-    LaunchedEffect(cacheKey, refreshKey) {
+    LaunchedEffect(cacheKey, refreshKey,
+            DiscoverVisibility.visible) {
+        // v191 (audit H10): never fetch merely because
+        // the pager composed this feed beside Home.
+        // Wait until Discover is the settled page (or
+        // an explicit pull-to-refresh, refreshKey > 0);
+        // the effect restarts when visibility flips.
+        if (refreshKey == 0 && !DiscoverVisibility.visible) {
+            loading = items.isEmpty()
+            return@LaunchedEffect
+        }
         if (refreshKey > 0) refreshing = true
         val fresh = FeedCache.key == cacheKey &&
             System.currentTimeMillis() - FeedCache.fetchedAt < 30 * 60_000 // v61 battery: was 10 min; pull-to-refresh still forces
@@ -1314,12 +1324,20 @@ fun EntertainmentFeed(prefs: Prefs, refreshKey: Int,
     var menuItem by remember { mutableStateOf<NewsItem?>(null) }
     DwellObserver(prefs)
 
-    LaunchedEffect(cacheKey, refreshKey) {
+    LaunchedEffect(cacheKey, refreshKey,
+            DiscoverVisibility.visible) {
+        // v191 (audit H10): never fetch merely because
+        // the pager composed this feed beside Home.
+        // Wait until Discover is the settled page (or
+        // an explicit pull-to-refresh); the effect
+        // restarts when visibility flips. (Supersedes
+        // the v31 700ms delay, which only guessed at
+        // settledness.)
+        if (refreshKey == 0 && !DiscoverVisibility.visible) {
+            loading = newsItems.isEmpty() && entItems.isEmpty()
+            return@LaunchedEffect
+        }
         if (refreshKey > 0) refreshing = true
-        // v31 lazy: never fetch on the launch path. Discover
-        // can compose beside the home page (pager/book), so
-        // wait briefly; leaving cancels this effect.
-        if (refreshKey == 0) kotlinx.coroutines.delay(700)
         val fresh = EntertainmentCache.key == cacheKey &&
             System.currentTimeMillis() - EntertainmentCache.fetchedAt <
                 30 * 60_000 // v61 battery

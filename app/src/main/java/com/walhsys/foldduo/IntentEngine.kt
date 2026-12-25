@@ -435,18 +435,17 @@ object IntentEngineCore {
                 if (out.length > MAX_PROFILE_CHARS) return
             }
         }
-        weights("g", profile.globalApps)
-        weights("s", profile.surfaceApps)
-        weights("t", profile.timeApps)
-        weights("d", profile.dayApps)
-        weights("x", profile.transitions)
-        weights("c", profile.globalCategories)
-        weights("k", profile.surfaceCategories)
-        weights("n", profile.negativeApps)
-        for ((pkg, at) in profile.lastLaunchAt.entries
-            .sortedBy { it.key }) {
-            out.append("l\t").append(esc(pkg)).append('\t')
-                .append(at).append('\n')
+        // v191 (audit H8): suppression + feedback sections
+        // are written FIRST. The old order wrote weights,
+        // then lastLaunchAt / notNowUntil, then dontSuggest
+        // LAST, and returned take(MAX_PROFILE_CHARS) — a
+        // large profile truncated mid-stream, losing the
+        // user's "Don't suggest" entries first and possibly
+        // cutting a line in half. Now the sections that
+        // carry explicit user feedback survive any
+        // truncation; weights (relearnable) truncate first.
+        for (pkg in profile.dontSuggest.sorted()) {
+            out.append("z\t").append(esc(pkg)).append('\n')
             if (out.length > MAX_PROFILE_CHARS) break
         }
         for ((k, until) in profile.notNowUntil.entries
@@ -455,11 +454,27 @@ object IntentEngineCore {
                 .append(until).append('\n')
             if (out.length > MAX_PROFILE_CHARS) break
         }
-        for (pkg in profile.dontSuggest.sorted()) {
-            out.append("z\t").append(esc(pkg)).append('\n')
+        weights("n", profile.negativeApps)
+        weights("g", profile.globalApps)
+        weights("s", profile.surfaceApps)
+        weights("t", profile.timeApps)
+        weights("d", profile.dayApps)
+        weights("x", profile.transitions)
+        weights("c", profile.globalCategories)
+        weights("k", profile.surfaceCategories)
+        for ((pkg, at) in profile.lastLaunchAt.entries
+            .sortedBy { it.key }) {
+            out.append("l\t").append(esc(pkg)).append('\t')
+                .append(at).append('\n')
             if (out.length > MAX_PROFILE_CHARS) break
         }
-        return out.toString().take(MAX_PROFILE_CHARS)
+        // Whole-line truncation only: never cut a line in
+        // half (a half line can decode as corrupt data).
+        val s = out.toString()
+        if (s.length <= MAX_PROFILE_CHARS) return s
+        val cut = s.lastIndexOf('\n', MAX_PROFILE_CHARS - 1)
+        return if (cut > 0) s.substring(0, cut + 1)
+        else s.take(MAX_PROFILE_CHARS)
     }
 
     fun decode(raw: String?): IntentProfile {

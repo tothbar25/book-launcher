@@ -1,3 +1,118 @@
+# Boo(k) Launcher handover - v191 (0.191.0 / 197)
+
+Step 2b: the full-launcher audit's HIGH batch
+(H2–H13; H1 was closed by the v187 commit).
+Fixes only, no features. Every mechanism was
+verified in code before fixing; all twelve
+findings checked out as specified. Capsule
+solid contract + v190 overlay transform,
+pancake squash, v165/M15 scroll, v187
+categories, Connected · live, no-dock-while-
+searching, home capsule path and the taskbar
+window are untouched (zero diff in Island.kt /
+IslandOverlay.kt / Taskbar.kt).
+
+What changed, per finding (detail in
+CHANGELOG.md 0.191.0):
+- H13 sync chain: one locked append transaction
+  (appendSyncUpdates + commitChainState with
+  commit()); publish/revoke/wipe all route
+  through it. No more unlocked seq/head
+  read-modify-write.
+- H12 sync filter default-deny: per-category
+  field allowlists; structural checks for
+  extensions (id->name) and intent concepts
+  (hash->integer count); unknown categories
+  forward as shells with NO fields.
+- H11 hidden-apps PIN: PBKDF2-HMAC-SHA256 600k,
+  stored as pbkdf2$600000$…; a legacy SHA-256
+  verifier still unlocks and migrates itself
+  on that successful unlock. NOTE: PBKDF2 at
+  600k makes the unlock tap take a few hundred
+  ms longer than the old instant hash — that
+  is the audit's prescribed cost of the KDF.
+- H2 edit tap-outside bands = real edit
+  reserves (86 top; 92/186 bottom).
+- H3 widget/clock exact moves keep page -2.
+- H4 layout activation moved into
+  LaunchedEffect and waits out any drag, so a
+  fold mid-drag can't flip the store under a
+  drop's save.
+- H5 search ranking deterministic: exact
+  score, bounded usage tie-break among
+  identical scores only, then label/package.
+- H6 searchBoosts key hashes sorted package
+  names (was apps.size).
+- H7 uninstall override cleanup routes
+  through the shared Prefs instance.
+- H8 Intent encode: suppression/feedback
+  first; whole-line truncation only.
+- H9 weather retries bounded to 3, then the
+  glance waits for a tap.
+- H10 Discover fetches/loads only when it is
+  the settled page (DiscoverVisibility);
+  pull-to-refresh exempt.
+
+Tests: V191Test (10) added; LogicTest's v62
+usage-order assert updated to the H5 contract.
+Manual JUnitCore (fresh classes first):
+V191Test 10/10, IntentEngineTest 10/10,
+V153SyncTest 4/4, V188Test 6/6, V189Test 3/3,
+V190Test 5/5; LogicTest 100 run, 1 failure =
+noUntranslatedTrKeysV60, the PRE-EXISTING
+audit-M22 failure (this diff adds zero tr()
+calls). Build: assembleRelease +
+bundlePlayRelease + test compile, offline,
+lint excluded (not in offline cache).
+DEVICE-UNPROVEN.
+
+Artifacts:
+- out/book-launcher-v191.apk (6,668,889 B)
+  sha256 7cf5789fbe127db740ae9334d6f3144d52efc7da4f0b8dc196e07299a0cbc4e9
+- out/book-launcher-v191.aab (6,883,926 B)
+  sha256 f85fd9fd2b3490de70918392c82586e53735c389717b2d796826cfb5756680eb
+vc197/0.191.0 aapt2, cert b0421d87...25abc
+(identical to v190 — direct install-over).
+
+Morning test script (per fix, observable):
+1. Hidden apps: unlock with your existing PIN
+   — must still work (and is silently migrated
+   to PBKDF2). Wrong PIN x5 still locks out.
+2. Search "mes": order is the same on every
+   keystroke and does not change with use —
+   score order now (short exact prefixes win).
+3. Page edit (bottom dock): tap Add page /
+   Remove / Grid / Dock / Taskbar — edit mode
+   must STAY open (previously these taps also
+   closed it and pruned empty pages).
+4. Widgets page (left, widgets mode): drag a
+   widget to a new cell — it must stay on that
+   page, not jump to the first home page.
+5. Fold/rotate DURING an icon/widget drag:
+   the drop must land in the layout you
+   started the drag in.
+6. Discover: cold-start the launcher and sit
+   on Home — no Discover loading should
+   happen until you swipe to it; once there,
+   the feed/WebView loads normally;
+   pull-to-refresh still forces a reload.
+7. Weather: with no network, the glance
+   gives up after a few tries and shows the
+   tap-to-retry state instead of spinning
+   forever.
+8. Sync spot-check (Connected · live): open
+   sync in the Browser/Vault — suggestions
+   still arrive (the chain transaction and
+   the default-deny filter must not break
+   the live path). Uninstall any app that has
+   a custom Library category: its override
+   must NOT come back afterwards.
+9. Spot-check preserves: capsule solid +
+   v190 motion, expanded scroll, category
+   drag, pancake.
+
+Previous handover (v190) follows.
+
 # Boo(k) Launcher handover - v190 (0.190.0 / 196)
 
 Structural overlay motion rebuild, authorised

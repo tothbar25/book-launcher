@@ -277,16 +277,10 @@ fun publishWipeEpoch(ctx: Context,
     val own = ensureSyncIdentity(store)
     val records = listOf(wipeEpochRecord(epoch)) +
         wipeTombstones(epoch)
-    var seq = store.logSeq + 1
-    var prev = store.logHead
-    val updates = records.map { record ->
-        createSyncUpdate(own, { keystoreSign(it) },
-            seq++, prev, record.updatedAt, record)
-            .also { prev = it.hash }
-    }
+    // v191 (audit H13): chain append via the one
+    // locked transaction.
+    val updates = appendSyncUpdates(store, own, records)
     val log = SyncLog(updates)
-    store.logSeq = seq - 1
-    store.logHead = prev
     val text = encryptSyncPayload(
         serialiseSyncPayload(updates, log.haveVector()),
         listOf(SyncCategory.WIPE.id),

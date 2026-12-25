@@ -193,13 +193,14 @@ fun editTapInsideGrid(localX: Float, localY: Float,
 
 @Composable
 fun Modifier.homeEditTapOutside(pageEdit: Boolean, currentUserPage: Int,
+                                sideDock: Boolean,
                                 onExitEdit: () -> Unit): Modifier {
     val rootOffset = remember { mutableStateOf(Offset.Zero) }
     return this
 // v17 tap-outside-grid closes page editing (ancestor observer,
 // Initial pass, never consumes — cannot block the page).
         .onGloballyPositioned { rootOffset.value = it.positionInRoot() }
-        .then(Modifier.pointerInput(pageEdit, currentUserPage) {
+        .then(Modifier.pointerInput(pageEdit, currentUserPage, sideDock) {
     if (!pageEdit) return@pointerInput
     awaitPointerEventScope {
         while (true) {
@@ -231,8 +232,19 @@ fun Modifier.homeEditTapOutside(pageEdit: Boolean, currentUserPage: Int,
                     geom.left, geom.top,
                     geom.cellW * geom.columns,
                     geom.cellH * geom.rows) }
-            val inToolbar = pos.y < 72.dp.toPx() ||
-                pos.y > size.height - 110.dp.toPx()
+            // v191 (audit H2): the toolbar bands are the
+            // REAL edit reserves HomePages applies
+            // (editTop 86dp; editBottom 92dp side dock /
+            // 186dp bottom dock). The old hard-coded
+            // 110dp bottom band was SHORTER than the
+            // bottom-dock edit bar (spans 108–172dp), so
+            // taps on Add page / Remove / Grid / Dock /
+            // Taskbar ALSO fired closePageEdit() (which
+            // prunes empty pages) through this
+            // never-consuming observer.
+            val inToolbar = pos.y < 86.dp.toPx() ||
+                pos.y > size.height -
+                    (if (sideDock) 92.dp else 186.dp).toPx()
             if (!inGrid && !inToolbar && !InteractionGuard.iconDragging &&
                 !InteractionGuard.widgetEditing) {
                 onExitEdit()

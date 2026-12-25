@@ -197,6 +197,14 @@ class BookSyncStore(context: Context) {
         get() = sp.getLong("syncLogSeq", 0L)
         set(v) = sp.edit().putLong("syncLogSeq", v)
             .apply()
+    /** v191 (audit H13): persist seq + head together
+     *  with commit() — the chain transaction's write.
+     *  apply()'s async flush could lose the pair on a
+     *  crash and let a later append reuse a seq. */
+    fun commitChainState(seq: Long, head: String) {
+        sp.edit().putLong("syncLogSeq", seq)
+            .putString("syncLogHead", head).commit()
+    }
     var shareLauncherSuggestions: Boolean
         get() = sp.getBoolean("syncShareLauncher", true)
         set(v) = sp.edit()
@@ -272,6 +280,40 @@ class BookSyncStore(context: Context) {
         set(v) = sp.edit()
             .putString("syncRevokedRecords", v).apply()
 }
+
+/** v191 (audit H13): the signed log's chain state
+ *  (logSeq + logHead) is process-global — several
+ *  BookSyncStore instances wrap the same prefs — so
+ *  appends serialise on ONE process-wide lock, never
+ *  a per-instance one. */
+private val syncChainLock = Any()
+
+/** v191 (audit H13): ONE transaction for a chain
+ *  append: read seq/head, sign the updates chained
+ *  to that head, persist seq/head with commit() —
+ *  all inside the lock. Before this, publish /
+ *  revoke / wipe-epoch each did an unlocked
+ *  read-modify-write with apply() setters, so two
+ *  concurrent appends could reuse a seq and fork
+ *  the signed chain. Timestamps come from each
+ *  record's updatedAt, exactly as the old call
+ *  sites passed them (revocation records carry
+ *  their `at` there). */
+fun appendSyncUpdates(store: BookSyncStore,
+                      own: SyncIdentity,
+                      records: List<SyncRecord>):
+        List<SyncUpdate> =
+    synchronized(syncChainLock) {
+        var seq = store.logSeq + 1
+        var prev = store.logHead
+        val updates = records.map { record ->
+            createSyncUpdate(own, { keystoreSign(it) },
+                seq++, prev, record.updatedAt, record)
+                .also { prev = it.hash }
+        }
+        store.commitChainState(seq - 1, prev)
+        updates
+    }
 
 fun recordSiblingLink(store: BookSyncStore,
                       pkg: String, outcome: String,
@@ -1716,17 +1758,10 @@ fun publishSyncToBrowser(ctx: Context,
     if (hash == store.lastPublishHash) return null
     val own = ensureSyncIdentity(store)
     // Signed log: one update per record, chained
-    // to our persisted head (seq + prevHash).
-    var seq = store.logSeq + 1
-    var prev = store.logHead
-    val updates = records.map { record ->
-        createSyncUpdate(own, { keystoreSign(it) },
-            seq++, prev, record.updatedAt, record)
-            .also { prev = it.hash }
-    }
+    // to our persisted head (seq + prevHash) in ONE
+    // locked transaction (v191, audit H13).
+    val updates = appendSyncUpdates(store, own, records)
     val log = SyncLog(updates)
-    store.logSeq = seq - 1
-    store.logHead = prev
     val text = encryptSyncPayload(
         serialiseSyncPayload(updates, log.haveVector()),
         listOf(SyncCategory.LAUNCHER_SUGGESTIONS.id),
@@ -1772,13 +1807,10 @@ fun revokePairedDevice(ctx: Context,
     val peers = autoAppPeers(store)
     if (peers.isEmpty()) return false
     val own = ensureSyncIdentity(store)
-    var seq = store.logSeq + 1
-    var prev = store.logHead
-    val update = createSyncUpdate(own,
-        { keystoreSign(it) }, seq++, prev, at, record)
-        .also { prev = it.hash }
-    store.logSeq = seq - 1
-    store.logHead = prev
+    // v191 (audit H13): chain append via the one
+    // locked transaction (record.updatedAt == at).
+    val update = appendSyncUpdates(store, own,
+        listOf(record)).single()
     val text = encryptSyncPayload(
         serialiseSyncPayload(listOf(update),
             SyncLog(listOf(update)).haveVector()),

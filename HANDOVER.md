@@ -1,3 +1,86 @@
+# Boo(k) Launcher handover - v201 (0.201.0 / 207)
+
+Micro-build, ONE change only: the duplicate
+Support Boo(k) card is gone from the Settings
+home. Barney flagged it twice (25 Dec 12:50
+and again 14:18, screenshots both times):
+"Support Boo(k)" appeared as a standalone
+card on the Settings home AND as a leaf
+inside About & access. The dedupe was queued
+for the post-v199 build but v200 was
+motion-only, so it never landed until now.
+
+THE CHANGE: the v195 blueprint-L11 footer
+block in MainActivity's SettingsScreen (the
+standalone Surface card under the categories
+list, 44 lines) is deleted. NOTHING else in
+MainActivity changes. Support Boo(k) remains
+exactly where it canonically lives: the
+"support" leaf of About & access in
+SettingsTree (subtitle "Voluntary tips via
+Google Play - every feature stays free."),
+rendering the same SupportBook page via
+SettingsCard("about", "Support Boo(k)"), and
+settings search still resolves "support" to
+about/support (SettingsControl index entry
+kept; V195Test pins both, unchanged and
+green). The About & access category subtitle
+still names Support Boo(k) - it is still
+true, it lives there. Version bump only
+otherwise: CURRENT_VERSION_CODE 207,
+versionName 0.201.0, changelog entry EN+HU
+(Changelog.kt + CHANGELOG.md).
+
+EXPLICITLY UNTOUCHED: every capsule, motion
+and overlay file and code path - no Island*,
+no Capsule*, no Taskbar, no sync code. A
+differential capsule-motion audit is running
+separately (v200 was device-rejected on
+overlay motion); this build deliberately
+cannot contaminate it - the MainActivity
+deletion is inside SettingsScreen's
+categories branch and shares no state with
+the capsule.
+
+GATES: Build assembleRelease +
+bundlePlayRelease + compileReleaseUnitTest
+Kotlin, offline with the local-repo init
+script, lintVital excluded (pre-existing
+offline-cache gap, same as v197-v200). BUILD
+SUCCESSFUL. Full suite (manual JUnitCore,
+clean stdlib 2.2.20 first, local-maven +
+modules-2 + transforms classpath,
+android.jar last): 673 run / 13 failures -
+12 are EXACTLY v200's documented baseline
+(LogicTest.noUntranslatedTrKeysV60;
+V136Export sourceScan; V160
+pairedDeviceLastVerifiedRoundTrip; V163
+visualWindowNeverTouchable; V164 x2; V166
+capsuleFullyOpaque; V168; V170; V177/V178/
+V179 versionIs183/184/185). The 13th,
+V157Test.pairingCodeRoundTripUnchanged,
+passes 8/8 standalone on the identical
+classpath and the diff cannot reach it (no
+sync/crypto code touched): a full-JVM
+kitchen-sink classpath artefact of the same
+class as v198's documented V137 note, NOT a
+regression from this change. Gate spot-check
+(V195 + V198 + V199 + V200 + IntentEngine):
+51 tests OK. Cert b0421d87...25abc verified
+identical to v200 (apksigner) - direct
+install-over. DEVICE-UNPROVEN (test plan
+section 41).
+
+Artefacts: out/book-launcher-v201.apk
+(6,750,809 bytes, SHA-256 4c9dfb1091fa7fe2
+b6a6815ec420f181b7b1629efcafbdb8bcb5ff537
+a2da368) + out/book-launcher-v201.aab
+(6,942,106 bytes, SHA-256 13d6b01d07a030cd
+9ba9f9210b92b152086ae7a1fe87e124e41085829
+e738e94).
+
+---
+
 # Boo(k) Launcher handover - v200 (0.200.0 / 206)
 
 Overlay transition becomes the home morph

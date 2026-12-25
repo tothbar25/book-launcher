@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 206
+const val CURRENT_VERSION_CODE = 207
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.201.0", 207,
+        "Settings tidy-up: Support Boo(k) lives in one place",
+        "• Support Boo(k) no longer appears twice in Settings: the standalone card on the Settings home is removed, and Support Boo(k) now lives only in About & access, where it always belonged — it opens exactly as before, and settings search still finds it there. Nothing else changes: capsule, motion, overlay, sync and everything else are untouched. Installs straight over v200.",
+        "Beállítások rendrakása: a Boo(k) támogatása egy helyen él",
+        "• A Boo(k) támogatása többé nem jelenik meg kétszer a Beállításokban: a Beállítások kezdőoldalán lévő külön kártya eltűnt, és a Boo(k) támogatása most csak az Információ és hozzáférés alatt él, ahová mindig is tartozott — ugyanúgy nyílik, mint eddig, és a beállításkereső továbbra is megtalálja ott. Semmi más nem változik: a kapszula, a mozgás, az átfedés, a szinkron és minden más érintetlen. Egyenesen a v200-ra települ."),
     ChangelogEntry("0.200.0", 206,
         "Capsule over apps: the home motion itself, and a stack that scrolls",
         "• The capsule over other apps now animates with the home capsule's own morph: while any opening or closing motion runs, the pill itself is part of the full-screen sheet, and the whole transition is the same in-place layout animation as on the home screen — same driver, same timing, same easing. The separate overlay scale driver that slid the full-size stack in from the side and cut the retract short is deleted; there is no second animation left to disagree with the first. The small window is used only at rest, and the swap between the sheet and the small window happens on the settled frame with the pill in exactly the same place in both, so the handoff itself is invisible. • The expanded stack's height cap now measures the physical screen you are actually looking at: a tall stack stops at the screen's bottom edge and scrolls inside, instead of being clipped mid-card (on the cover screen the cap previously read the larger inner display, so it never bound). Everything else from v199 stands: the sheet window model, tap-outside closing without touching the app beneath, the WhatsApp check filter and one-second rule, the capsule stepping aside for Intent Vault, the v198 swipes, the solid black capsule and the untouched taskbar window. Installs straight over v199.",

@@ -4055,7 +4055,14 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
     // width so this root's internal geometry is
     // identical there (Island.kt geometry proof).
     val capsuleContext = LocalContext.current
-    CapsuleRoot(prefs,
+    // v205 Step 0: home composes the named surface
+    // (CapsuleSurface) — the same wrapper the
+    // overlay host composes. Home's contract
+    // outputs are the no-ops they always were:
+    // its window never shrinks, so no settle is
+    // consumed, no landing frame is awaited and
+    // no geometry applier listens for touches.
+    CapsuleSurface(prefs,
         islandLeft = islandLeft,
         expanded = expanded,
         pancaked = pancaked,
@@ -4067,6 +4074,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             overlayAppear = false,
             suppressAppear = false),
         homeSurface = true,
+        onDriverSettled = { },
+        onLandingFrame = { },
+        onTouchStreamActive = { },
         // v199 C: the stack's screen top = the
         // status-bar inset the root modifier adds
         // + capsuleTopDp (which is measured below

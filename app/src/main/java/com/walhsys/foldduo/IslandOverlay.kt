@@ -1173,10 +1173,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // decides. Home capsule untouched (reference).
     private val machine = CapsuleMotionMachine()
     private var pendingRaise = false
-    // v145: inner morph running edge tracking —
-    // falling edge reports Morph settle to the
-    // machine, which alone may shrink the window.
-    private var morphWasRunning = false
+    // v205 Step 0: the morph running-edge
+    // bookkeeping moved INTO the surface
+    // (CapsuleSurface derives the Morph settle
+    // from the falling edge); the service only
+    // consumes onDriverSettled.
     // v203 (divergence audit Q1): the landing
     // gate on that Morph settle — the sheet
     // shrink waits for a PRESENTED frame of
@@ -2293,7 +2294,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // (v180/v183 visible+solid);
                             // v184 swap-delay/settled
                             // measure keep animation.
-                            CapsuleRoot(prefs,
+                            // v205 Step 0: the overlay
+                            // composes the named
+                            // surface (CapsuleSurface)
+                            // — the same wrapper home
+                            // composes. The settle
+                            // conversion (Squash
+                            // pass-through, Morph
+                            // falling edge) now lives
+                            // inside the surface; this
+                            // host only consumes the
+                            // two outputs.
+                            CapsuleSurface(prefs,
                                 islandLeft = islandLeft,
                                 expanded = visualExpanded,
                                 pancaked =
@@ -2357,19 +2369,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     IslandState
                                         .summonOverlay() },
                                 onSquashStart = { },
-                                onSettled = {
-                                    onDriverSettled(
-                                        CapsuleSettleSource
-                                            .Squash) },
-                                onMorphRunningChange =
-                                    { running ->
-                                    if (morphWasRunning &&
-                                            !running)
-                                        onDriverSettled(
-                                            CapsuleSettleSource
-                                                .Morph)
-                                    morphWasRunning =
-                                        running },
+                                // v205 Step 0: the
+                                // surface reports both
+                                // settle sources through
+                                // the one output.
+                                onDriverSettled = { source ->
+                                    onDriverSettled(source) },
                                 // v203 (Q1): the
                                 // minimised branch
                                 // laid out in the
@@ -2387,14 +2392,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // held Morph settle
                                 // shrink the sheet
                                 // (CapsuleLandingGate).
-                                onMinimisedBranchLaidOut =
-                                    {
+                                onLandingFrame = {
                                     root?.postOnAnimation {
                                         if (landingGate
                                                 .onLandingFramePresented())
                                             onDriverSettled(
                                                 CapsuleSettleSource
                                                     .Morph) } },
+                                // Step 0: the touch-
+                                // stream output exists
+                                // but is not consumed
+                                // yet — Step 2's window
+                                // applier wires it.
+                                onTouchStreamActive = { },
                                 // Window geometry is
                                 // owned solely by the
                                 // setPhase driver.

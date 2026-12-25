@@ -1,0 +1,158 @@
+package com.walhsys.foldduo
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+
+/**
+ * v205 Step 0 (capsule-overlay rewrite design,
+ * 2026-12-25, §2): THE one capsule surface.
+ *
+ * Design §1.1: the composition was already shared
+ * since v148 — one CapsuleRoot, composed by the
+ * home activity and by the overlay service. What
+ * was NOT shared was the host contract around it:
+ * each host re-implemented the settle bookkeeping
+ * (the morph-running falling edge -> the Morph
+ * settle source) in its own call-site lambdas, and
+ * the overlay host grew a parallel driver stack
+ * (phase shadow, motion machine, geometry stack)
+ * around its copy. This wrapper names the surface
+ * and fixes the contract both hosts consume:
+ *
+ * INPUTS (host -> surface): the presentation state
+ * the host derives from IslandState (expanded,
+ * pancaked, geometry inputs, modifiers) — plain
+ * values, recomputed by the host's derivation.
+ *
+ * OUTPUTS (surface -> host):
+ * - onDriverSettled(source): a motion driver
+ *   finished. The Squash settle is CapsuleRoot's
+ *   own onSettled, passed straight through. The
+ *   Morph settle is derived HERE, once, from the
+ *   morph-running falling edge — the conversion
+ *   both hosts used to hand-roll at their call
+ *   sites (home passed no-ops; the overlay wired
+ *   its machine). One conversion, one place.
+ * - onLandingFrame: the morph's minimised branch
+ *   reported a layout inside the root (CapsuleRoot
+ *   .onMinimisedBranchLaidOut, passed through).
+ *   The overlay host turns it into the presented-
+ *   frame signal its sheet shrink waits for
+ *   (v203 landing rule); home leaves it a no-op.
+ * - onTouchStreamActive(active): a touch stream
+ *   is live on the surface. Fed by a NON-CONSUMING
+ *   Initial-pass pointer observer on the wrapper:
+ *   it sees every down/up before the children do
+ *   and never consumes, so the stream the surface
+ *   itself receives is bit-identical to the one
+ *   CapsuleRoot received unwrapped. The overlay
+ *   host's window applier (Step 2) consumes this:
+ *   no window geometry may be applied while a
+ *   touch stream is active. Home passes a no-op.
+ *
+ * CapsuleRoot itself is untouched by this step:
+ * same parameters, same composition, same motion.
+ * Home behaviour is frozen — home's outputs are
+ * the no-ops it effectively had, and the wrapper
+ * adds no layout (a wrap-content Box around a
+ * root that sizes itself exactly as before).
+ */
+@Composable
+fun CapsuleSurface(
+        prefs: Prefs,
+        islandLeft: Boolean,
+        expanded: Boolean,
+        pancaked: Boolean,
+        miniWidthDp: Float,
+        topPaddingDp: Float,
+        animateAppear: Boolean,
+        homeSurface: Boolean,
+        onSummon: () -> Unit,
+        onExpandedChange: (Boolean) -> Unit = {},
+        onSquashStart: () -> Unit = {},
+        onDriverSettled: (CapsuleSettleSource) -> Unit,
+        onLandingFrame: () -> Unit,
+        onTouchStreamActive: (Boolean) -> Unit,
+        surfaceWidthDp: Int? = null,
+        surfaceHeightDp: Int? = null,
+        stackTopDp: Float? = null,
+        rootModifier: Modifier = Modifier,
+        capsuleWrapperModifier: Modifier = Modifier) {
+    // The morph-running falling edge -> the Morph
+    // settle, derived once here (see the header).
+    // Composition-local: a rebuilt window starts a
+    // fresh composition and a fresh edge reading;
+    // the host re-drives its settle state from its
+    // derivation after any rebuild, as it did when
+    // the bookkeeping lived in its own lambdas.
+    var morphWasRunning by remember {
+        mutableStateOf(false) }
+    var touchStreamActive by remember {
+        mutableStateOf(false) }
+    fun reportTouchStream(active: Boolean) {
+        if (touchStreamActive != active) {
+            touchStreamActive = active
+            onTouchStreamActive(active)
+        }
+    }
+    Box(Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            // Initial pass, requireUnconsumed =
+            // false, never consumes: observes the
+            // stream, changes nothing in it.
+            awaitFirstDown(requireUnconsumed = false,
+                pass = PointerEventPass.Initial)
+            reportTouchStream(true)
+            try {
+                // Hold until every pointer is up;
+                // a cancelled gesture exits through
+                // the finally with the same report.
+                var allUp = false
+                while (!allUp) {
+                    val event = awaitPointerEvent(
+                        PointerEventPass.Initial)
+                    allUp = event.changes.all {
+                        !it.pressed }
+                }
+            } finally {
+                reportTouchStream(false)
+            }
+        }
+    }) {
+        CapsuleRoot(prefs,
+            islandLeft = islandLeft,
+            expanded = expanded,
+            pancaked = pancaked,
+            miniWidthDp = miniWidthDp,
+            topPaddingDp = topPaddingDp,
+            animateAppear = animateAppear,
+            homeSurface = homeSurface,
+            onSummon = onSummon,
+            onExpandedChange = onExpandedChange,
+            onSquashStart = onSquashStart,
+            onSettled = {
+                onDriverSettled(
+                    CapsuleSettleSource.Squash) },
+            onMorphRunningChange = { running ->
+                if (morphWasRunning && !running)
+                    onDriverSettled(
+                        CapsuleSettleSource.Morph)
+                morphWasRunning = running },
+            onMinimisedBranchLaidOut = onLandingFrame,
+            surfaceWidthDp = surfaceWidthDp,
+            surfaceHeightDp = surfaceHeightDp,
+            stackTopDp = stackTopDp,
+            rootModifier = rootModifier,
+            capsuleWrapperModifier =
+                capsuleWrapperModifier)
+    }
+}

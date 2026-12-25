@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 210
+const val CURRENT_VERSION_CODE = 211
 
 data class ChangelogEntry(val version: String,
                           val code: Int,

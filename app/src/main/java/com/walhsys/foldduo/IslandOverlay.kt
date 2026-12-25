@@ -2727,14 +2727,41 @@ class IslandOverlayService : Service(), LifecycleOwner,
             !Settings.canDrawOverlays(this)) {
             stopSelf(); return
         }
+        // v205 Step 6: the render-time stale
+        // tooth. refresh() runs on every
+        // IslandState change — the beat that
+        // drives everything the windows render.
+        // If these windows were built by a
+        // DIFFERENT installed build (an
+        // install-over update landed while this
+        // service lived on), rebuild them from
+        // the current build NOW, before anything
+        // else renders. Pre-v205 the stale check
+        // ran only inside onStartCommand (and
+        // refreshNow's intent choice): a
+        // surviving service that receives no
+        // start command rendered the OLD build
+        // indefinitely — the stale window that
+        // poisoned the v204 overlay verdict (a
+        // pre-v204 footer rendered through a
+        // whole test pass). rebuildWindows ends
+        // with its own refresh, which re-checks
+        // and finds the stamp fresh (buildWindow
+        // persists it), so this fires once.
+        if (windowsStale(this)) {
+            rebuildWindows()
+            return
+        }
         // v205 Step 4: the touch proxy's
         // existence follows the reply-typing
         // span (every reply flip routes through
         // here via the onCreate collector).
         syncProxyPresence()
-        // v142: no pre-anchor here — setPhase is the
-        // one geometry driver (fold/rotate/dock-side
-        // changes re-sync through it below).
+        // v142: no pre-anchor here — the driver
+        // funnel (v205: applyTarget -> the window
+        // applier) is the one geometry path
+        // (fold/rotate/dock-side changes re-sync
+        // through it below).
         // v38 (Barney): over other apps the capsule pops up
         // full for its window (3s new / after minimise,
         // expanded and ringing calls stay), then squashes to

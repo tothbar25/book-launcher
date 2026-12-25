@@ -579,6 +579,38 @@ class V205Test {
             "fun capsuleVisualWindowSizePx("))
     }
 
+    // ---- Step 6: the stale-window tooth ----
+
+    @Test fun staleWindowsRebuildAtRenderTime() {
+        // The pure predicate (pinned since
+        // v176/v179): stale iff running AND the
+        // persisted built stamp differs from
+        // the installed version.
+        assertTrue(IslandOverlayService
+            .capsuleWindowsStale(true, 210, 211))
+        assertFalse(IslandOverlayService
+            .capsuleWindowsStale(true, 211, 211))
+        assertFalse(IslandOverlayService
+            .capsuleWindowsStale(false, 210, 211))
+        // The tooth itself: refresh() — the
+        // render-driving beat — checks BEFORE
+        // any target/geometry work and rebuilds
+        // in place. (The rebuild is Android-
+        // bound and does not execute here; the
+        // check's placement is the pin.)
+        val overlay = source("IslandOverlay.kt")
+        val refresh = overlay.substringAfter(
+            "private fun refresh()")
+            .substringBefore("val foreground =")
+        assertTrue(refresh.contains(
+            "if (windowsStale(this))"))
+        assertTrue(refresh.contains(
+            "rebuildWindows()"))
+        assertTrue(refresh.indexOf(
+            "windowsStale") < refresh.indexOf(
+            "syncProxyPresence()"))
+    }
+
     @Test fun machineIsDeletedEverywhere() {
         // Structural pin (design harness proof
         // (i), completed): no main source may

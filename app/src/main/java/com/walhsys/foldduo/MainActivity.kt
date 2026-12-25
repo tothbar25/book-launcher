@@ -4176,7 +4176,12 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
         .updateTransition(expanded,
             label = "capsuleMorph")
     LaunchedEffect(morphTransition.isRunning) {
-        onMorphRunningChange(morphTransition.isRunning) }
+        // v190: overlay reports running from its
+        // own transform driver instead (see
+        // CapsuleOverlayTransformContent); home's
+        // report is unchanged.
+        if (homeSurface)
+            onMorphRunningChange(morphTransition.isRunning) }
     // v38 (Barney): returning to the launcher brings the
     // capsule OUT with an animation (it was squashed to its
     // edge pancake over the other app) — spring from the
@@ -4535,6 +4540,25 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
             // shrink key off the real morph, and a
             // refresh/raise recomposition with an
             // unchanged target replays nothing.
+            // v190: OVERLAY ONLY — the morph is
+            // replaced by the transform rebuild
+            // (CapsuleOverlayTransformContent in
+            // IslandOverlay.kt; frame-proven
+            // hold->cut, see the investigation).
+            // Home runs the morph below exactly
+            // as before, byte for byte.
+            if (!homeSurface) {
+                CapsuleOverlayTransformContent(
+                    expanded = expanded,
+                    islandLeft = islandLeft,
+                    animatorScale = animatorScale,
+                    onRunningChange =
+                        onMorphRunningChange,
+                    modifier = Modifier.align(
+                        if (islandLeft) Alignment.TopStart
+                        else Alignment.TopEnd),
+                    content = capsuleContent)
+            } else
             morphTransition.AnimatedContent(
                 // v148: explicit dock-edge placement
                 // in the outer box too — no alignment

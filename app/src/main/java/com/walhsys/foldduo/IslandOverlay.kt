@@ -62,6 +62,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -81,6 +84,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -2741,6 +2745,145 @@ class IslandOverlayService : Service(), LifecycleOwner,
         fun stop(context: Context) {
             try { context.stopService(Intent(context, IslandOverlayService::class.java)) }
             catch (e: Exception) { }
+        }
+    }
+}
+
+/** v190 (investigation 2026-12-25, frame-
+ *  measured): the shared morph (CapsuleMorph-
+ *  Transition: swapDelay hold + 1ms scale +
+ *  SizeTransform) renders HOLD -> CUT on every
+ *  surface — pixel counts stay constant at full
+ *  size until a single-frame swap; it never
+ *  visibly interpolates. Home reads clean only
+ *  because its swap lands in one frame with the
+ *  pill already at rest. The overlay adds its
+ *  own defects on top: a ~320ms no-capsule gap
+ *  after the retract cut and a ~40px positional
+ *  settle slide of the pill. Barney authorised
+ *  the structural rebuild for the OVERLAY ONLY
+ *  (home's morph is byte-untouched; whether
+ *  home adopts this is his morning decision).
+ *
+ *  The rebuild uses the pancake's own technique
+ *  (the one motion Barney calls the smoothest
+ *  in the project): the content is composed at
+ *  NATURAL size and the transition is ONE
+ *  Animatable driving a graphicsLayer scale,
+ *  transform origin on the dock-edge top
+ *  corner, so the anchor corner never moves
+ *  and no translation term is needed. No
+ *  SizeTransform, no swapDelay, no crossfade,
+ *  no alpha (solid contract), no layout or
+ *  window coupling mid-flight: the window
+ *  keeps the machine's applied geometry
+ *  (grown in the flip beat, one shrink at the
+ *  accepted settle — the settle/window path
+ *  itself is unchanged from v188/v189).
+ *
+ *  Content swap rule is the proven v125/v143
+ *  one, restated for a transform: expanding,
+ *  the expanded content is composed from the
+ *  first frame (already scaled to the pill's
+ *  bounds, growing out of them — complete
+ *  inside every frame, no dead gap); the
+ *  minimised content is composed only once
+ *  the retract has fully landed, at exactly
+ *  the bounds the scaled stack ended in, at
+ *  the same anchored corner — so the pill is
+ *  at its resting position whether the window
+ *  shrink lands in the same frame or the
+ *  next: no gap, no slide, by construction.
+ *  A mid-flight flip retargets the same
+ *  Animatable from its current value; it can
+ *  never restart or double-play. The scale
+ *  ratios come from the two contents' own
+ *  measured sizes, read ONLY by the layer
+ *  lambda (a graphicsLayer transform never
+ *  feeds layout, so the v189 measured-height
+ *  feedback loop cannot recur — nothing here
+ *  sizes a window or a layout from them). */
+fun capsuleOverlayTransformScale(fromPx: Int,
+                                 toPx: Int,
+                                 progress: Float): Float {
+    if (fromPx <= 0 || toPx <= 0) return 1f
+    val ratio = fromPx.toFloat() / toPx.toFloat()
+    val p = progress.coerceIn(0f, 1f)
+    return ratio + (1f - ratio) * p
+}
+
+@Composable
+fun CapsuleOverlayTransformContent(
+        expanded: Boolean,
+        islandLeft: Boolean,
+        animatorScale: Float,
+        onRunningChange: (Boolean) -> Unit,
+        modifier: Modifier = Modifier,
+        content: @Composable (Boolean) -> Unit) {
+    val progress = remember {
+        Animatable(if (expanded) 1f else 0f) }
+    // Which content the retract keeps showing
+    // until the transform lands (see header).
+    // Expanding shows the expanded content from
+    // the flip-beat composition itself via the
+    // `expanded ||` term below, so this state
+    // only carries the retract tail.
+    var contentExpanded by remember {
+        mutableStateOf(expanded) }
+    var miniSize by remember {
+        mutableStateOf(IntSize.Zero) }
+    var expSize by remember {
+        mutableStateOf(IntSize.Zero) }
+    // One driver, one running report: the same
+    // edges the morph's isRunning produced, so
+    // the pancake sequencing and the machine's
+    // single-owner settle are untouched.
+    LaunchedEffect(Unit) {
+        snapshotFlow { progress.isRunning }
+            .distinctUntilChanged()
+            .collect { onRunningChange(it) }
+    }
+    LaunchedEffect(expanded) {
+        val spec = tween<Float>(
+            a11yAnimationDurationMs(
+                CAPSULE_MORPH_TWEEN_MS, animatorScale),
+            easing = FastOutSlowInEasing)
+        if (expanded) {
+            contentExpanded = true
+            progress.animateTo(1f, spec)
+        } else {
+            progress.animateTo(0f, spec)
+            // Reached only when the retract ran
+            // to completion (a retarget cancels
+            // this effect inside animateTo, so a
+            // reversed retract never swaps early).
+            contentExpanded = false
+        }
+    }
+    val showExpanded = expanded || contentExpanded
+    Box(modifier,
+        contentAlignment = if (islandLeft)
+            Alignment.TopStart else Alignment.TopEnd) {
+        if (showExpanded) {
+            Box(Modifier
+                .onSizeChanged { expSize = it }
+                .graphicsLayer {
+                    scaleX =
+                        capsuleOverlayTransformScale(
+                            miniSize.width, expSize.width,
+                            progress.value)
+                    scaleY =
+                        capsuleOverlayTransformScale(
+                            miniSize.height,
+                            expSize.height,
+                            progress.value)
+                    transformOrigin = TransformOrigin(
+                        if (islandLeft) 0f else 1f, 0f)
+                }) { content(true) }
+        } else {
+            Box(Modifier
+                .onSizeChanged { miniSize = it }
+            ) { content(false) }
         }
     }
 }

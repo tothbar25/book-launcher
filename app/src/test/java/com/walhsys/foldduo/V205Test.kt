@@ -216,4 +216,246 @@ class V205Test {
         assertTrue(island.contains(
             "fun capsuleWindowKindForPhase("))
     }
+
+    // ---- Step 2: the window applier ----
+
+    private fun key(
+            kind: CapsuleWindowKind,
+            sheet: Boolean =
+                kind == CapsuleWindowKind.Expanded,
+            replying: Boolean = false,
+            miniWidthDp: Float = 92f):
+            CapsuleGeometryKey =
+        CapsuleGeometryKey(kind, sheet, replying,
+            miniWidthDp, 100, 400, 800, false, false)
+
+    @Test fun applierExactlyTwoApplicationsPerExpandRetractCycle() {
+        // Harness proof (ii), first half: an
+        // expand -> retract episode issues
+        // EXACTLY two geometry commands — the
+        // grow in the flip beat and the shrink
+        // at the earned landing — and nothing
+        // in between, however the signals are
+        // prodded.
+        val a = CapsuleWindowApplier()
+        assertNotNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        val vias = mutableListOf<String>()
+        // Grow: applied in the flip beat itself,
+        // before any driver report (the window
+        // is full-size before the morph's first
+        // frame).
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")?.let { vias += it.via }
+        // Retract demanded: the shrink is held.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        // The wrong driver cannot settle it
+        // (v188 ownership: Mini is the Morph's).
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Squash))
+        // The Morph settle alone is not enough:
+        // the landing gate needs the presented
+        // frame too (v203, promoted).
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        // The presented frame releases it.
+        a.onLandingFramePresented()
+            ?.let { vias += it.via }
+        assertEquals(listOf("refresh", "landing"),
+            vias)
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+        assertFalse(a.transitioning)
+    }
+
+    @Test fun applierLandingSignalsEitherOrder() {
+        // Presented-first order (the born-
+        // expanded fallback path): the frame
+        // alone applies nothing; the settle
+        // then releases in its own beat.
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        assertNull(a.onLandingFramePresented())
+        val cmd = a.onDriverSettled(
+            CapsuleSettleSource.Morph)
+        assertNotNull(cmd)
+        assertEquals("settle", cmd!!.via)
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+    }
+
+    @Test fun applierRepostStormDuringTouchAppliesNothing() {
+        // Harness proof (ii), second half: a
+        // notification-repost storm re-deriving
+        // the latch DURING an active touch
+        // stream issues ZERO commands — the
+        // Part B flap channel is closed. At
+        // stream end, the current latch flushes
+        // as exactly one command.
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        assertNull(a.onTouchStreamActive(true))
+        var issued = 0
+        repeat(50) { i ->
+            val kind = if (i % 2 == 0)
+                CapsuleWindowKind.Expanded
+            else CapsuleWindowKind.Mini
+            if (a.onTarget(key(kind,
+                    miniWidthDp = 92f + i),
+                    "refresh") != null) issued++
+            if (a.onDriverSettled(
+                    CapsuleSettleSource.Morph)
+                != null) issued++
+            if (a.onLandingFramePresented()
+                != null) issued++
+        }
+        assertEquals(0, issued)
+        // End the storm on the Expanded latch,
+        // stream still active: still nothing.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded,
+                miniWidthDp = 200f), "refresh"))
+        val flushed = a.onTouchStreamActive(false)
+        assertNotNull(flushed)
+        assertEquals("touch-end", flushed!!.via)
+        assertEquals(200f, flushed.key.miniWidthDp)
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+    }
+
+    @Test fun applierUnearnedShrinkNeverFlushesAtTouchEnd() {
+        // A shrink demanded mid-stream whose
+        // driver has NOT settled must not apply
+        // when the stream ends — the settle is
+        // still owed; it applies when it lands.
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        a.onTouchStreamActive(true)
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Mini), "refresh"))
+        assertNull(a.onTouchStreamActive(false))
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        // Settle + landing now earn it.
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertNotNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+    }
+
+    @Test fun applierPancakeShrinkIsTheSquashsAlone() {
+        // Mini -> Pancake: held for the Squash
+        // settle; a Morph report is a no-op;
+        // no landing gate on this segment; a
+        // duplicate settle after the apply is
+        // a no-op too (v188).
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Pancake), "refresh"))
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        val cmd = a.onDriverSettled(
+            CapsuleSettleSource.Squash)
+        assertNotNull(cmd)
+        assertEquals("settle", cmd!!.via)
+        assertEquals(CapsuleWindowKind.Pancake,
+            a.applied)
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Squash))
+    }
+
+    @Test fun applierReplySpanChangeAppliesInItsOwnBeat() {
+        // The reply-typing span (sheet down,
+        // same kind) is not a motion settle —
+        // it applies immediately, in both
+        // directions, no settle involved.
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        val down = a.onTarget(key(
+            CapsuleWindowKind.Expanded,
+            sheet = false, replying = true),
+            "refresh")
+        assertNotNull(down)
+        assertFalse(down!!.key.sheet)
+        val up = a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh")
+        assertNotNull(up)
+        assertTrue(up!!.key.sheet)
+        // An unchanged latch applies nothing.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+    }
+
+    @Test fun applierTargetChangeResetsSettleAndGate() {
+        // Interrupt mid-retract: a new target
+        // resets the settle + gate episode, so
+        // the first episode's signals can never
+        // release the second episode's shrink.
+        val a = CapsuleWindowApplier()
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Expanded),
+            "refresh")
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        // Driver completes for episode one...
+        assertNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        // ...but the user re-expands before the
+        // landing frame. The window never
+        // shrank, so there is nothing to apply —
+        // and the episode change has reset the
+        // gate, so the stale landing frame that
+        // now arrives must not shrink anything.
+        assertNull(a.onTarget(key(
+            CapsuleWindowKind.Expanded), "refresh"))
+        assertNull(a.onLandingFramePresented())
+        assertEquals(CapsuleWindowKind.Expanded,
+            a.applied)
+        // A fresh retract needs BOTH signals
+        // again: the frame alone does nothing,
+        // the settle then completes the gate
+        // and applies in its own beat.
+        a.onTarget(key(CapsuleWindowKind.Mini),
+            "refresh")
+        assertNull(a.onLandingFramePresented())
+        assertNotNull(a.onDriverSettled(
+            CapsuleSettleSource.Morph))
+        assertEquals(CapsuleWindowKind.Mini,
+            a.applied)
+    }
+
+    @Test fun applierIsTheOnlyWindowPath() {
+        val overlay = source("IslandOverlay.kt")
+        // The old funnel and the machine's
+        // geometry role are gone from the host.
+        assertFalse(overlay.contains(
+            "fun set" + "Phase("))
+        assertFalse(overlay.contains(
+            "machine.goTo"))
+        assertFalse(overlay.contains(
+            "machine.settle"))
+        assertTrue(overlay.contains(
+            "windowApplier.onTarget("))
+        assertTrue(overlay.contains(
+            "private fun executeGeometry("))
+    }
 }

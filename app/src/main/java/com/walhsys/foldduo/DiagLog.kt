@@ -65,29 +65,33 @@ object DiagLog {
  *  syncWindowParams actually APPLIED while
  *  the capsule mode was Expanded — the
  *  geometry-flap suspect of the
- *  capsule-fornow-scroll diagnosis (Part B):
- *  if the sheet's window params change
- *  mid-episode (e.g. a notification repost
- *  re-deriving a non-Expanded applied state),
- *  the window shrinks under the user's
- *  finger and every in-card drag on the
- *  overlay dies. Old -> new geometry plus
- *  the trigger context the call site had:
- *  which funnel applied it (via), the
- *  machine's target/applied states and the
- *  overlay phase. Pure, tested. */
+ *  capsule-fornow-scroll diagnosis (Part B).
+ *  v205 (Step 2): the line is RESHAPED for
+ *  the window applier — it now records EVERY
+ *  geometry application the applier commands
+ *  (any mode), because the applier is the
+ *  parity checker for the rewrite: a correct
+ *  overlay shows applications ONLY at the
+ *  sanctioned beats (the via field names the
+ *  beat: a flip-beat target change, a settle,
+ *  a landing, a touch-end flush), never
+ *  mid-episode and never during a touch
+ *  stream. Old -> new geometry plus the
+ *  applier context: its target, the kind
+ *  being applied and the sheet span. Pure,
+ *  tested. */
 fun overlayGeometryDiagLine(
         via: String,
         oldWidth: Int, oldHeight: Int,
         oldX: Int, oldY: Int,
         newWidth: Int, newHeight: Int,
         newX: Int, newY: Int,
-        machineState: String,
-        machineApplied: String,
-        phase: Int): String =
-    "overlay-geometry applied while Expanded" +
+        target: String,
+        applied: String,
+        sheet: Boolean): String =
+    "overlay-geometry apply" +
         " via=$via" +
         " ${oldWidth}x${oldHeight}@$oldX,$oldY" +
         " -> ${newWidth}x${newHeight}@$newX,$newY" +
-        " machine=$machineState/$machineApplied" +
-        " phase=$phase"
+        " target=$target applied=$applied" +
+        " sheet=$sheet"

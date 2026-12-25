@@ -349,34 +349,47 @@ class V204Test {
     }
 
     // ---------- Section 2: the diag line ----------
+    // v205 (Step 2): RE-POINTED at the window
+    // applier. The v204 line recorded only
+    // Expanded-mode applications from the two
+    // setPhase/settle funnels; the applier is
+    // now the only path to the window, and the
+    // line records EVERY application it
+    // commands (any mode), naming the beat —
+    // the parity checker for the rewrite.
 
     @Test fun overlayGeometryLineCarriesTheWholeRecord() {
         val line = overlayGeometryDiagLine(
-            via = "setPhase",
+            via = "settle",
             oldWidth = 1080, oldHeight = 2400,
             oldX = 0, oldY = 0,
             newWidth = 400, newHeight = 120,
             newX = 600, newY = 80,
-            machineState = "Expanded",
-            machineApplied = "Minimised",
-            phase = 1)
+            target = "Mini",
+            applied = "Mini",
+            sheet = false)
         assertTrue(line.contains(
-            "overlay-geometry applied while" +
-                " Expanded"))
-        assertTrue(line.contains("via=setPhase"))
+            "overlay-geometry apply"))
+        assertTrue(line.contains("via=settle"))
         assertTrue(line.contains(
             "1080x2400@0,0 -> 400x120@600,80"))
         assertTrue(line.contains(
-            "machine=Expanded/Minimised"))
-        assertTrue(line.contains("phase=1"))
+            "target=Mini applied=Mini"))
+        assertTrue(line.contains("sheet=false"))
     }
 
     @Test fun overlayInstrumentationIsGatedAndVisualOnly() {
         // Source pins: the entry is written
-        // only past the diff (an actual apply),
-        // only for the visual window's call
-        // sites, and only while Expanded; the
-        // proxy syncs pass no via.
+        // only past the diff (an actual apply)
+        // and only for the visual window — the
+        // one syncWindowParams caller is
+        // executeGeometry, executing an applier
+        // command; its visual sync passes the
+        // command's via, the proxy sync passes
+        // none. And the whole service reaches
+        // updateViewLayout exactly once (inside
+        // syncWindowParams): no other path to
+        // the window exists.
         var dir = java.io.File(
             "src/main/java/com/walhsys/foldduo")
         if (!dir.isDirectory) dir = java.io.File(
@@ -386,17 +399,11 @@ class V204Test {
         assertTrue(overlay.contains(
             "diagVia: String? = null"))
         assertTrue(overlay.contains(
-            "diagVia = \"settle\""))
-        assertTrue(overlay.contains(
-            "diagVia = \"setPhase\""))
-        assertTrue(overlay.contains(
-            "CapsuleMode.Expanded"))
-        // Exactly two diag call sites (the two
-        // visual syncs); the function signature
-        // itself is the third diagVia mention
-        // in the sync block — count the writes.
-        assertEquals(2, overlay.split(
-            "diagVia = ").size - 1)
+            "diagVia = cmd.via"))
+        assertEquals(1, overlay.split(
+            "wm.updateViewLayout").size - 1)
+        assertEquals(3, overlay.split(
+            "syncWindowParams(").size - 1)
         assertTrue(overlay.contains(
             "DiagLog.log(this,"))
     }

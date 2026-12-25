@@ -314,4 +314,223 @@ class CapsuleLandingGate {
     val holding: Boolean
         get() = driverCompleted &&
             !landingFramePresented
+
+    /** Both halves of the landing have
+     *  arrived. v205: the window applier
+     *  reads this when a held shrink is
+     *  re-evaluated (e.g. at touch-stream
+     *  end) without consuming a signal. */
+    val isComplete: Boolean
+        get() = driverCompleted &&
+            landingFramePresented
+}
+
+/** v205 Step 2 (capsule-overlay rewrite design
+ *  §2.2/§3 step 2): the settle-ownership table
+ *  over window KINDS — capsuleSettleAccepted's
+ *  rule, re-homed from the motion machine's
+ *  states onto the applier's kinds (the ranks
+ *  and the table are identical; v188's rule
+ *  survives the machine). Pure. */
+fun capsuleSettleAcceptedForKind(
+        target: CapsuleWindowKind,
+        source: CapsuleSettleSource): Boolean =
+    when (target) {
+        CapsuleWindowKind.Pancake ->
+            source == CapsuleSettleSource.Squash
+        CapsuleWindowKind.Mini ->
+            source == CapsuleSettleSource.Morph
+        CapsuleWindowKind.Expanded ->
+            source == CapsuleSettleSource.Squash
+        CapsuleWindowKind.Hidden -> false
+    }
+
+/** v205 Step 2: the host latch — EVERY input
+ *  the overlay window geometry is a function
+ *  of, as one value: the target kind, its
+ *  sheet span and reply state, and the scalar
+ *  readings the exact-rect builder consumes
+ *  (mini width, anchor, surface, undo width,
+ *  dock side). The applier compares latches;
+ *  the host computes the latch and builds the
+ *  window params from the same readings in
+ *  the same beat, so the two cannot diverge.
+ *  Pure data. */
+data class CapsuleGeometryKey(
+    val kind: CapsuleWindowKind,
+    val sheet: Boolean,
+    val replying: Boolean,
+    val miniWidthDp: Float,
+    val anchorPx: Int,
+    val surfaceWDp: Int,
+    val surfaceHDp: Int,
+    val undoActive: Boolean,
+    val islandLeft: Boolean)
+
+/** v205 Step 2: one sanctioned geometry
+ *  application: apply this latch's geometry
+ *  now. [via] names the beat that earned it
+ *  (refresh / summon / crossing / settle /
+ *  landing / touch-end / reply / raise /
+ *  rebuild) and is what the geometry DiagLog
+ *  records — the parity checker of §50. */
+data class CapsuleGeometryCommand(
+    val key: CapsuleGeometryKey,
+    val via: String)
+
+/** v205 Step 2: THE window applier — the
+ *  overlay host's only path to window
+ *  geometry. Geometry is a pure function of
+ *  the host latch (CapsuleGeometryKey); the
+ *  applier decides WHEN a latch may be
+ *  applied, and its rules are the design's:
+ *
+ *  - GROWTH (target kind rank >= applied, or
+ *    leaving Hidden, or Hidden itself)
+ *    applies in the flip beat — the window is
+ *    full-size BEFORE the morph's first
+ *    frame.
+ *  - A SHRINK is held at the larger geometry
+ *    until the owning driver settles
+ *    (capsuleSettleAcceptedForKind — the
+ *    v188 ownership table, re-homed); the
+ *    Expanded -> Mini shrink additionally
+ *    waits for the LANDING (the v203 gate,
+ *    promoted to this applier's defining
+ *    rule: driver completion AND a presented
+ *    frame of the minimised branch, either
+ *    order).
+ *  - NO application while a touch stream is
+ *    active on the surface — a demanded
+ *    application is held and flushed when
+ *    the stream ends, if it is earned by
+ *    then. This is the rule that closes the
+ *    geometry-flap channel (diagnosis Part
+ *    B): a notification repost re-deriving
+ *    geometry mid-drag can no longer reach
+ *    the window under the user's finger.
+ *  - A same-kind latch change (sheet span,
+ *    reply state, a scalar input) applies
+ *    in its own beat — it is not a motion
+ *    settle and no settle will ever come
+ *    for it.
+ *  - One accepted settle per episode: a
+ *    duplicate settle report for the same
+ *    target is a no-op (v188's duplicated
+ *    retraction cannot recur), and a target
+ *    change resets the settle and the
+ *    landing gate, so no stale signal can
+ *    release a later shrink early (v203's
+ *    reset rule, re-homed).
+ *
+ *  The applier owns no window and no timer:
+ *  it returns a CapsuleGeometryCommand and
+ *  the host executes it. Pure and tested
+ *  (V205Test's applier sequence tests). */
+class CapsuleWindowApplier {
+    var target: CapsuleWindowKind =
+        CapsuleWindowKind.Hidden
+        private set
+    var applied: CapsuleWindowKind =
+        CapsuleWindowKind.Hidden
+        private set
+    private var appliedKey: CapsuleGeometryKey? =
+        null
+    private var wantKey: CapsuleGeometryKey? =
+        null
+    private var settleIn = false
+    private var touchStreamActive = false
+    private val landingGate = CapsuleLandingGate()
+
+    /** A motion segment is still owed its
+     *  settle (the host defers a window
+     *  raise on this, as it did on the
+     *  machine's reading). */
+    val transitioning: Boolean
+        get() = applied != target
+
+    /** The host's derivation produced this
+     *  latch. Returns the command when the
+     *  latch may be applied in this beat. */
+    fun onTarget(key: CapsuleGeometryKey,
+                 via: String):
+            CapsuleGeometryCommand? {
+        if (key.kind != target) {
+            target = key.kind
+            settleIn = false
+            landingGate.reset()
+        }
+        wantKey = key
+        return tryApply(via)
+    }
+
+    /** A home-stack driver reported
+     *  completion (the surface's
+     *  onDriverSettled output). Unaccepted
+     *  and duplicate reports are full
+     *  no-ops (v188). */
+    fun onDriverSettled(
+            source: CapsuleSettleSource):
+            CapsuleGeometryCommand? {
+        if (!capsuleSettleAcceptedForKind(
+                target, source)) return null
+        if (settleIn) return null
+        settleIn = true
+        if (source == CapsuleSettleSource.Morph &&
+                applied == CapsuleWindowKind
+                    .Expanded &&
+                target == CapsuleWindowKind.Mini)
+            landingGate.onDriverCompleted()
+        return tryApply("settle")
+    }
+
+    /** A presented frame of the minimised
+     *  branch (the surface's onLandingFrame
+     *  output, presented via the host's
+     *  frame callback). Releases a held
+     *  Morph settle when the gate completes. */
+    fun onLandingFramePresented():
+            CapsuleGeometryCommand? {
+        if (!landingGate
+                .onLandingFramePresented())
+            return null
+        if (!settleIn) return null
+        return tryApply("landing")
+    }
+
+    /** The surface's touch stream started or
+     *  ended (its onTouchStreamActive
+     *  output). While a stream is active NO
+     *  command is issued; at its end, an
+     *  earned held application flushes. */
+    fun onTouchStreamActive(active: Boolean):
+            CapsuleGeometryCommand? {
+        touchStreamActive = active
+        if (active) return null
+        return tryApply("touch-end")
+    }
+
+    private fun tryApply(via: String):
+            CapsuleGeometryCommand? {
+        val want = wantKey ?: return null
+        if (want == appliedKey) return null
+        if (touchStreamActive) return null
+        if (want.kind != applied) {
+            val growth = want.kind ==
+                    CapsuleWindowKind.Hidden ||
+                want.kind.rank >= applied.rank
+            if (!growth) {
+                if (!settleIn) return null
+                if (applied ==
+                        CapsuleWindowKind.Expanded &&
+                    want.kind ==
+                        CapsuleWindowKind.Mini &&
+                    !landingGate.isComplete)
+                    return null
+            }
+        }
+        applied = want.kind
+        appliedKey = want
+        return CapsuleGeometryCommand(want, via)
+    }
 }

@@ -1179,11 +1179,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // animation, SideIsland's appearing scale/fade is
     // suppressed (it replayed on top = animation 2x).
     private var suppressAppear by mutableStateOf(false)
-    // v147 M3: THE one driver. State, epoch,
-    // dwell and applied window geometry live in
-    // the machine; setPhase() only feeds it the
-    // derived visual state and applies what it
-    // decides. Home capsule untouched (reference).
+    // v147 M3: the motion machine. v205 Step 2:
+    // its geometry/state role is REPLACED by
+    // the window applier (windowApplier below) —
+    // what remains here is only the dwell
+    // arm/token bookkeeping, which Step 3
+    // re-homes into CapsuleDwellArbiter before
+    // the machine is deleted.
     private val machine = CapsuleMotionMachine()
     private var pendingRaise = false
     // v205 Step 0: the morph running-edge
@@ -1191,13 +1193,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // (CapsuleSurface derives the Morph settle
     // from the falling edge); the service only
     // consumes onDriverSettled.
-    // v203 (divergence audit Q1): the landing
-    // gate on that Morph settle — the sheet
-    // shrink waits for a PRESENTED frame of
-    // the minimised branch, not just the
-    // driver's isRunning falling edge (see
-    // CapsuleLandingGate, MotionEngine.kt).
-    private val landingGate = CapsuleLandingGate()
+    // v205 Step 2: THE window applier — the
+    // only path from this host to window
+    // geometry (see CapsuleWindowApplier,
+    // MotionEngine.kt). The v203 landing gate
+    // lives inside it now (promoted to the
+    // applier's defining shrink rule); the
+    // service's own gate field is deleted.
+    private val windowApplier = CapsuleWindowApplier()
     // v150: no applied-kind compose state — the
     // root fills the gravity-anchored window, so
     // a resize needs no compensating recompose.
@@ -1884,21 +1887,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
     }
 
-    /** v199 A: the composition-side sheet flag,
-     *  mirroring what the window sync is about
-     *  to apply (same inputs: applied kind +
-     *  reply state), so the root's top padding
-     *  flips in the same beat as the window —
-     *  anchor padding while the sheet is up
-     *  (window y = 0), the constant slack with
-     *  the exact rect (window y = anchor -
-     *  slack). The stack's physical top is the
-     *  anchor line in both geometries. */
-    private fun syncSheetActive() {
-        sheetActive = capsuleWindowIsSheet(
-            kindOf(machine.applied)) &&
-            !IslandState.replyEditing.value
-    }
+    // v205 Step 2: syncSheetActive is DELETED —
+    // the sheet flag is written by
+    // executeGeometry from the applier's
+    // command (the applied latch's sheet span),
+    // in the same beat as the window it
+    // mirrors. One flag, one owner.
 
     /** v163: TOUCH-PROXY params — exactly the
      *  visible capsule rect (v162 exact dims for
@@ -2094,7 +2088,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // snap the fresh composition to its end
         // state. Queue it on the machine; the
         // settle report executes it — no timer.
-        if (machine.transitioning) {
+        if (windowApplier.transitioning) {
             pendingRaise = true
             return
         }
@@ -2115,7 +2109,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             touchRoot = oldTouch
             return
         }
-        setPhase(overlayPhase)
+        applyTarget(overlayTarget, "raise")
         try { old.disposeComposition() }
         catch (e: Exception) { }
         try { wm.removeView(old) } catch (e: Exception) { }
@@ -2142,7 +2136,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             root = old; touchRoot = oldTouch
             return
         }
-        setPhase(overlayPhase)
+        applyTarget(overlayTarget, "rebuild")
         old?.let {
             try { it.disposeComposition() }
             catch (e: Exception) { }
@@ -2387,7 +2381,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                     // phase flips BEFORE
                                     // the state notify.
                                     leaveLauncherAtMs = 0L
-                                    setPhase(1)
+                                    applyPhase(1, "summon")
                                     IslandState
                                         .summonOverlay() },
                                 onSquashStart = { },
@@ -2414,22 +2408,41 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // held Morph settle
                                 // shrink the sheet
                                 // (CapsuleLandingGate).
+                                // v205 Step 2: the
+                                // gate lives inside
+                                // the applier now; a
+                                // completed landing
+                                // releases the held
+                                // Morph settle as an
+                                // applier command,
+                                // executed here.
                                 onLandingFrame = {
                                     root?.postOnAnimation {
-                                        if (landingGate
-                                                .onLandingFramePresented())
-                                            onDriverSettled(
-                                                CapsuleSettleSource
-                                                    .Morph) } },
-                                // Step 0: the touch-
-                                // stream output exists
-                                // but is not consumed
-                                // yet — Step 2's window
-                                // applier wires it.
-                                onTouchStreamActive = { },
+                                        windowApplier
+                                            .onLandingFramePresented()
+                                            ?.let { cmd ->
+                                                executeGeometry(
+                                                    cmd) } } },
+                                // v205 Step 2: the
+                                // touch stream gates
+                                // the applier — no
+                                // geometry application
+                                // while a stream is
+                                // active; a held
+                                // application flushes
+                                // as a command at
+                                // stream end.
+                                onTouchStreamActive =
+                                    { active ->
+                                    windowApplier
+                                        .onTouchStreamActive(
+                                            active)
+                                        ?.let { cmd ->
+                                            executeGeometry(
+                                                cmd) } },
                                 // Window geometry is
                                 // owned solely by the
-                                // setPhase driver.
+                                // window applier.
                                 onExpandedChange = { },
                                 surfaceWidthDp =
                                     surfaceDp.first,
@@ -2552,7 +2565,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             act == PancakeGesture.Summon) {
                             pancakeFired = true
                             leaveLauncherAtMs = 0L
-                            setPhase(1)
+                            applyPhase(1, "summon")
                             IslandState.summonOverlay() }
                         true }
                     android.view.MotionEvent.ACTION_UP -> {
@@ -2567,7 +2580,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         if (!pancakeFired) when (act) {
                             PancakeGesture.Summon -> {
                                 leaveLauncherAtMs = 0L
-                                setPhase(1)
+                                applyPhase(1, "summon")
                                 IslandState.summonOverlay() }
                             PancakeGesture.Dismiss ->
                                 IslandState.selectedEvent()
@@ -2623,11 +2636,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // pair removed by raiseAboveTaskbar.
         return try {
             wm.addView(view, visualWindowParams(
-                kindOf(machine.applied),
+                windowApplier.applied,
                 overlayPhase, prefs))
             try {
                 wm.addView(proxy, touchProxyParams(
-                    kindOf(machine.applied),
+                    windowApplier.applied,
                     overlayPhase, prefs))
                 // v179: persist which installed build
                 // built these windows (stale proof).
@@ -2683,103 +2696,41 @@ class IslandOverlayService : Service(), LifecycleOwner,
         } catch (e: Exception) { }
     }
 
-    private fun kindOf(state: CapsuleMotionState):
-            CapsuleWindowKind = when (state) {
-        CapsuleMotionState.Hidden ->
-            CapsuleWindowKind.Hidden
-        CapsuleMotionState.Pancake ->
-            CapsuleWindowKind.Pancake
-        CapsuleMotionState.Minimised ->
-            CapsuleWindowKind.Mini
-        CapsuleMotionState.Expanded ->
-            CapsuleWindowKind.Expanded
-    }
+    // v205 Step 2: kindOf is DELETED — the
+    // applier works in window kinds end to end;
+    // no machine state remains to translate.
 
-    /** v147 M3: driver completion report from
-     *  the home-identical stack.
-     *  v188 (M3 audit §7.5): exactly ONE settle
-     *  source owns each segment
-     *  (capsuleSettleAccepted). A report from the
-     *  other driver is a FULL no-op here — it
-     *  runs neither the window sync nor the
-     *  queued raise. Pre-v188 both reporters were
-     *  accepted for Minimised/Expanded, so one
-     *  retract produced two settle refreshes —
-     *  the duplicated retraction. The accepted
-     *  settle applies the held window shrink
-     *  SYNCHRONOUSLY in this beat (direct
-     *  syncWindowParams, not the v184 async
-     *  scope.launch { refresh() }), so the
-     *  shrink lands with the morph-end content
-     *  swap — retraction is one act again, like
-     *  home. No timer ever shrinks the window. */
+    /** v205 Step 2: driver completion report
+     *  from the surface (its onDriverSettled
+     *  output). The applier decides: an
+     *  unaccepted or duplicate report is a
+     *  full no-op (v188's ownership rule,
+     *  re-homed in capsuleSettleAcceptedForKind);
+     *  the Expanded -> Mini Morph settle is
+     *  additionally held for the LANDING (the
+     *  v203 gate, inside the applier now: the
+     *  held settle is released by the
+     *  presented-frame callback in the
+     *  composition, not by re-entering here);
+     *  and no command is issued while a touch
+     *  stream is active — it flushes at
+     *  stream end. An issued command applies
+     *  SYNCHRONOUSLY in this beat through
+     *  executeGeometry, so the shrink lands
+     *  with the morph-end content swap —
+     *  retraction is one act again, like
+     *  home. No timer ever shrinks the
+     *  window. A queued raise runs only when
+     *  no further segment is owed. */
     private fun onDriverSettled(
             source: CapsuleSettleSource) {
-        if (!capsuleSettleAccepted(machine.state,
-                source)) return
-        // v203 (divergence audit Q1): the
-        // retract's Morph settle — the one
-        // settle that shrinks the sheet — is
-        // additionally gated on the LANDING.
-        // The isRunning falling edge that
-        // reports it is bookkeeping, not
-        // presentation: in v202 it fired in
-        // the same beat the animation
-        // completed and the shrink below
-        // landed synchronously, before the
-        // squash's final frames were presented
-        // in sheet geometry — the stack
-        // flashed once, still scaled, inside
-        // the small window (Barney's detached
-        // thumbnail) and the tail was never
-        // drawn. The gate (CapsuleLandingGate)
-        // holds this settle until the
-        // minimised branch has laid out in
-        // the sheet AND a frame carrying it
-        // has been presented; the held settle
-        // re-enters here from the
-        // presented-frame callback and applies
-        // in the beat below, unchanged. Both
-        // signal orders are safe — the gate
-        // remembers each half.
-        if (source == CapsuleSettleSource.Morph &&
-                machine.state ==
-                    CapsuleMotionState.Minimised &&
-                machine.applied ==
-                    CapsuleMotionState.Expanded &&
-                !landingGate.onDriverCompleted())
-            return
-        val changed = machine.settle(source)
-        // A Morph settle that applied (or was
-        // superseded) ends the gate's episode.
-        if (source == CapsuleSettleSource.Morph)
-            landingGate.reset()
-        // v199 A: the settle is the sheet's one
-        // shrink beat — mirror it into the
-        // composition flag in this same beat.
-        syncSheetActive()
-        if (machine.transitioning) return
-        // v189: no height candidate exists any
-        // more (the measured loop is deleted);
-        // a settle only syncs the window when the
-        // machine actually changed the applied
-        // geometry.
+        val cmd = windowApplier
+            .onDriverSettled(source) ?: return
+        executeGeometry(cmd)
+        if (windowApplier.transitioning) return
         if (pendingRaise) {
             pendingRaise = false
             raiseAboveTaskbar()
-        } else if (changed) {
-            val view = root ?: return
-            val prefs = PrefsStore.get(this)
-            syncWindowParams(view,
-                visualWindowParams(
-                    kindOf(machine.applied),
-                    overlayPhase, prefs),
-                diagVia = "settle")
-            touchRoot?.let { proxy ->
-                syncWindowParams(proxy,
-                    touchProxyParams(
-                        kindOf(machine.applied),
-                        overlayPhase, prefs)) }
         }
     }
 
@@ -2838,23 +2789,25 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  actually differs — an identical
      *  updateViewLayout is still a window
      *  traversal step home never has.
-     *  v204 (Section 2, INSTRUMENTATION ONLY —
-     *  no behaviour change): when the VISUAL
-     *  window's params actually change (the
-     *  diff below passed) while the capsule
-     *  mode is Expanded, one DiagLog entry
-     *  records old -> new geometry + the
-     *  trigger context (via / machine states /
-     *  phase). This is the discriminating
-     *  evidence for the geometry-flap suspect
-     *  (diagnosis Part B): a sheet that
-     *  resizes mid-drag kills every in-card
-     *  drag on the overlay. The proxy window
+     *  v205 (Step 2): this function is called
+     *  ONLY from executeGeometry, executing a
+     *  CapsuleWindowApplier command — the
+     *  applier is the only path to the window.
+     *  v204's DiagLog entry is extended per
+     *  the rewrite design: EVERY visual-window
+     *  application is recorded (any mode) with
+     *  the applier's beat (via), target and
+     *  applied kind — the parity checker: a
+     *  correct overlay shows applications only
+     *  at sanctioned beats. The proxy window
      *  passes no via and is never logged. */
     private fun syncWindowParams(
             view: View,
             want: WindowManager.LayoutParams,
-            diagVia: String? = null) {
+            diagVia: String? = null,
+            diagTarget: String = "",
+            diagApplied: String = "",
+            diagSheet: Boolean = false) {
         val params = view.layoutParams
             as? WindowManager.LayoutParams ?: return
         if (params.flags == want.flags &&
@@ -2871,9 +2824,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 want.blurBehindRadius &&
             params.dimAmount == want.dimAmount &&
             params.format == want.format) return
-        if (diagVia != null &&
-                IslandState.mode.value ==
-                    CapsuleMode.Expanded)
+        if (diagVia != null)
             DiagLog.log(this,
                 overlayGeometryDiagLine(
                     via = diagVia,
@@ -2885,11 +2836,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     newHeight = want.height,
                     newX = want.x,
                     newY = want.y,
-                    machineState =
-                        machine.state.toString(),
-                    machineApplied =
-                        machine.applied.toString(),
-                    phase = overlayPhase))
+                    target = diagTarget,
+                    applied = diagApplied,
+                    sheet = diagSheet))
         params.flags = want.flags
         params.alpha = want.alpha
         params.softInputMode = want.softInputMode
@@ -2907,93 +2856,62 @@ class IslandOverlayService : Service(), LifecycleOwner,
         catch (e: Exception) { }
     }
 
-    /** v147 M3: THE one driver funnel. Every
-     *  refresh/summon/crossing feeds the derived
-     *  visual state to the machine (same-state
-     *  is a no-op, so nothing can double-play).
-     *  v188 (M3 audit §7.1/§7.2): BOTH windows
-     *  are exact-rect and TOUCHABLE (the v180
-     *  solid contract — a NOT_TOUCHABLE window
-     *  is alpha-capped at 0.8 by the platform)
-     *  and follow the machine's applied geometry
-     *  (larger held through a shrink, one shrink
-     *  at the accepted settle). One resize per
-     *  transition, in this flip beat: the window
-     *  params sync and the visual state flip
-     *  happen together below, and the clipped
-     *  morph absorbs a resize landing a frame
-     *  into it exactly like the home edge. There
-     *  is no growth gate, no layout listener
-     *  flip and no timed fallback — the machine
-     *  epoch is the only token in this host. */
-    private fun setPhase(phase: Int) {
-        val previous = overlayPhase
-        // v51: no early return on same phase — the
-        // touch flags/size are re-synced every call,
-        // so a hidden window can never stay touchable
-        // over the launcher (the dead Done button).
-        if (phase != previous)
-            suppressAppear = phase == 2 || previous == 2
-        // v205 Step 1: the phase is stored as the
-        // window TARGET it derives — the one
-        // representation of the mode in this host.
-        overlayTarget = capsuleWindowKindForPhase(
-            phase, IslandState.mode.value ==
-                CapsuleMode.Expanded)
-        val view = root ?: return
+    /** v205 Step 2: THE one driver funnel —
+     *  the setPhase funnel and the motion
+     *  machine's geometry role are replaced by
+     *  the window applier. Every refresh /
+     *  summon / crossing derives the TARGET
+     *  (Step 1's one representation) and hands
+     *  the applier the geometry latch computed
+     *  from the same readings the params
+     *  builders consume; the applier alone
+     *  decides whether geometry may be applied
+     *  in this beat (growth in the flip beat, a
+     *  shrink only at its earned settle /
+     *  landing, nothing while a touch stream
+     *  is active), and executeGeometry is the
+     *  only code that touches the windows.
+     *  Visibility, the anchor recompose, the
+     *  gesture exclusions and the dwell arm
+     *  stay host duties and run on every call,
+     *  exactly as the old funnel ran them. */
+    private fun applyTarget(
+            target: CapsuleWindowKind,
+            via: String) {
+        val previous = overlayTarget
+        // v51: no early return on same target —
+        // visibility/flags are re-synced every
+        // call, so a hidden window can never
+        // stay touchable over the launcher.
+        if (target != previous)
+            suppressAppear = target ==
+                CapsuleWindowKind.Pancake ||
+                previous ==
+                    CapsuleWindowKind.Pancake
+        overlayTarget = target
         val prefs = PrefsStore.get(this)
-        val expanded = IslandState.mode.value ==
-            CapsuleMode.Expanded && phase == 1
-        // v203 (Q1): a real transition starting
-        // supersedes any landing the gate is
-        // still holding from the last episode —
-        // drop the hold so no stale half-signal
-        // can release a later settle early.
-        if (machine.goTo(capsuleMotionState(
-                phase, expanded)))
-            landingGate.reset()
-        // v199 A: growth to the sheet happens in
-        // this flip beat (applied jumps to
-        // Expanded on growth), so the window is
-        // full-screen BEFORE the transform's
-        // first frame — the content still reads
-        // as a pill at that instant. Mirror the
-        // flag before the window syncs below.
-        syncSheetActive()
-        // v189: nothing is consumed here — the
-        // measured-height candidate this beat used
-        // to apply is deleted with its loop. The
-        // window sync below derives purely from
-        // the machine's applied state, so a
-        // same-state refresh can never resize the
-        // window (syncWindowParams also diffs).
-        syncWindowParams(view,
-            visualWindowParams(
-                kindOf(machine.applied), phase,
-                prefs),
-            diagVia = "setPhase")
+        val cmd = windowApplier.onTarget(
+            geometryKey(target, prefs), via)
+        if (cmd != null) executeGeometry(cmd)
+        val view = root ?: return
+        // v169: GONE on launcher/Settings —
+        // empty composition alone let the
+        // pancake show over home. v199 E: GONE
+        // while Intent Vault is foreground too —
+        // visibility only, the target/applier
+        // state is untouched, so leaving the
+        // Vault restores exactly what was up.
+        val visible = capsuleOverlayVisible(
+            overlayPhase,
+            IslandState.launcherForeground.value,
+            IslandState.settingsForeground.value,
+            IslandState.vaultForeground.value)
+        view.visibility = if (visible)
+            View.VISIBLE else View.GONE
         touchRoot?.let { proxy ->
-            syncWindowParams(proxy, touchProxyParams(
-                kindOf(machine.applied), phase, prefs))
-            proxy.visibility = if (capsuleOverlayVisible(
-                    phase, IslandState.launcherForeground.value,
-                    IslandState.settingsForeground.value,
-                    IslandState.vaultForeground.value))
+            proxy.visibility = if (visible)
                 View.VISIBLE else View.GONE
         }
-        // v169: GONE on launcher/Settings/phase 0 —
-        // empty composition alone let the pancake
-        // show over home (Barney screenshot).
-        // v199 E: GONE while Intent Vault is
-        // foreground too — visibility only, the
-        // phase/machine state is untouched, so
-        // leaving the Vault restores exactly what
-        // was up.
-        view.visibility = if (capsuleOverlayVisible(
-                phase, IslandState.launcherForeground.value,
-                IslandState.settingsForeground.value,
-                IslandState.vaultForeground.value))
-            View.VISIBLE else View.GONE
         // Anchor moved (home recorded a new top /
         // posture clamp): recompose the padding.
         val anchorPx = capsuleAnchorPx(prefs)
@@ -3001,60 +2919,91 @@ class IslandOverlayService : Service(), LifecycleOwner,
             lastAnchorPx = anchorPx
             surfaceTick++
         }
-        // v188 (M3 audit §7.1/§7.2): NO growth
-        // gate. The visual state IS the machine
-        // state, flipped in this same beat as the
-        // window syncs above — one flip, one
-        // owner. The v181-v187 gate (pending
-        // fields + layout-listener flip + 180ms
-        // postDelayed fallback whose token was a
-        // local counter outside the machine
-        // epoch) made opening a three-beat
-        // sequence home never has: window grows,
-        // visual waits, morph starts late or
-        // clipped. Deleted entire; a resize
-        // landing a frame into the clipped morph
-        // clips like the home edge instead of
-        // re-laying-out content mid-flight.
-        // v205 Step 1: the composition mirrors
-        // that used to be written here are gone —
-        // overlayTarget (written at this funnel's
-        // head) is the only visual state.
-        // v109 root cause: pancake flush in
+        // v109 root cause: pancake flush in the
         // back-gesture inset with no exclusion —
-        // system pilfered tap/swipe. Mirror taskbar
-        // trigger, on the touch proxy.
+        // system pilfered tap/swipe. Mirror the
+        // taskbar trigger on the touch proxy
+        // while it exists, and on the VISUAL
+        // window, which takes the touches in
+        // every kind now (v203 Q2) — at the real
+        // anchor while the sheet is up, the
+        // exact-rect slack otherwise.
         touchRoot?.let { proxy ->
             proxy.post {
-                applyCapsuleExclusion(proxy, phase) } }
-        // v199 A: while the sheet is up the VISUAL
-        // window takes the touches (the proxy is
-        // parked), so the expanded edge-strip
-        // exclusion moves to it, at the real
-        // anchor inside the full-screen window.
-        // v203 (Q2): the proxy now parks in
-        // every kind, so the visual window takes
-        // the minimised/pancake touches too —
-        // the exclusion follows it there as
-        // well, at the exact-rect anchor (the
-        // slack: window y = anchor - slack), or
-        // the v109 pilfer returns on the states
-        // that just changed hands. (For the
-        // hidden kind the rect computation
-        // returns an empty list, as it did on
-        // the proxy.)
-        if (capsuleProxyParked(
-                kindOf(machine.applied)))
-            view.post {
-                applyCapsuleExclusion(view, phase,
-                    if (sheetActive)
-                        capsuleAnchorPx(prefs)
-                            .toFloat() /
-                            resources.displayMetrics
-                                .density
-                    else
-                        CAPSULE_OVERLAY_TOP_SLACK_DP) }
-        armMachineDwell(phase)
+                applyCapsuleExclusion(proxy,
+                    overlayPhase) } }
+        view.post {
+            applyCapsuleExclusion(view,
+                overlayPhase,
+                if (sheetActive)
+                    capsuleAnchorPx(prefs)
+                        .toFloat() /
+                        resources.displayMetrics
+                            .density
+                else
+                    CAPSULE_OVERLAY_TOP_SLACK_DP) }
+        armMachineDwell(overlayPhase)
+    }
+
+    /** The legacy Int entry points (summon,
+     *  raise, rebuild) derive their target
+     *  through the same mapping refresh uses. */
+    private fun applyPhase(phase: Int,
+            via: String) {
+        applyTarget(capsuleWindowKindForPhase(
+            phase, IslandState.mode.value ==
+                CapsuleMode.Expanded), via)
+    }
+
+    /** The geometry latch for [target]: every
+     *  input the window geometry is a function
+     *  of, read in this beat from the same
+     *  sources the params builders read. */
+    private fun geometryKey(
+            target: CapsuleWindowKind,
+            prefs: Prefs): CapsuleGeometryKey {
+        val replying =
+            IslandState.replyEditing.value
+        val (surfaceWDp, surfaceHDp) =
+            actualSurfaceDp()
+        return CapsuleGeometryKey(
+            kind = target,
+            sheet = capsuleWindowIsSheet(target) &&
+                !replying,
+            replying = replying,
+            miniWidthDp = miniContainerDp(),
+            anchorPx = capsuleAnchorPx(prefs),
+            surfaceWDp = surfaceWDp,
+            surfaceHDp = surfaceHDp,
+            undoActive = IslandState
+                .undoDismissActive(
+                    System.currentTimeMillis()),
+            islandLeft = islandLeft(prefs))
+    }
+
+    /** Execute ONE applier command: the sheet
+     *  flag flips in the same beat as the
+     *  window it mirrors (the v199 A rule, now
+     *  applier-owned), then both windows sync
+     *  to the applied kind. This is the ONLY
+     *  caller of syncWindowParams — the only
+     *  path from this host to updateViewLayout. */
+    private fun executeGeometry(
+            cmd: CapsuleGeometryCommand) {
+        val view = root ?: return
+        val prefs = PrefsStore.get(this)
+        sheetActive = cmd.key.sheet
+        syncWindowParams(view,
+            visualWindowParams(cmd.key.kind,
+                overlayPhase, prefs),
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = cmd.key.sheet)
+        touchRoot?.let { proxy ->
+            syncWindowParams(proxy,
+                touchProxyParams(cmd.key.kind,
+                    overlayPhase, prefs)) }
     }
 
     private fun refresh() {
@@ -3128,7 +3077,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             IslandState.overlayShowUntilMs.value = 0L
             IslandState.overlayPancaked.value = true
             suppressAppear = true
-            setPhase(2)
+            applyTarget(CapsuleWindowKind.Pancake,
+                "crossing")
             return
         }
         val nowMs = System.currentTimeMillis()
@@ -3200,9 +3150,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // (phase 1) even if that was the last event.
         if (!foreground && IslandState.undoDismissActive(nowMs))
             phase = 1
-        // v51: always setPhase (it re-syncs touch flags
-        // even when the phase is unchanged — see above).
-        setPhase(phase)
+        // v51: always applyTarget (it re-syncs
+        // visibility/flags even when the target
+        // is unchanged — see applyTarget).
+        // v205 Step 1/2: the phase the policy
+        // above settled becomes the TARGET
+        // through the one derivation.
+        applyTarget(capsuleWindowKindForPhase(
+            phase, expandedNow), "refresh")
     }
 
     companion object {

@@ -981,6 +981,51 @@ fun pancakeGestureAction(dxDp: Float, dyDp: Float,
     return PancakeGesture.None
 }
 
+/** v198: capsule swipe-out recognition as a pure
+ *  DISPLACEMENT decision — the pancake drag's
+ *  pattern (pancakeGestureAction above), not
+ *  detectDragGestures. Barney (v196 device):
+ *  swipe-out on the overlay worked only with a
+ *  very deliberate FAST swipe. The old detector
+ *  waited out the touch slop inside
+ *  detectDragGestures and accumulated dragAmount
+ *  only AFTER slop, so the pre-slop travel never
+ *  counted toward the threshold, and a slow drag
+ *  sat in the slop-arbitration zone — where a
+ *  competing detector consuming the pointer
+ *  (the pill's own clickable children, the
+ *  expanded column's scrollable) silently
+ *  cancels the drag — for many events; a fast
+ *  flick crossed slop + threshold inside one
+ *  event batch and survived. This decision
+ *  measures TOTAL displacement from the finger-
+ *  down point: every pixel counts from the
+ *  first move, at any speed. Dominant axis wins;
+ *  vertical = card cycle on the expanded
+ *  bubbles, pancake on the minimised pill (the
+ *  call sites' lambdas decide, as before).
+ *  Pure, tested. */
+enum class CapsuleSwipeAction {
+    None, Edge, Away, VerticalUp, VerticalDown }
+
+fun capsuleSwipeDecision(dxDp: Float, dyDp: Float,
+                         islandLeft: Boolean,
+                         thresholdDp: Float):
+        CapsuleSwipeAction {
+    val adx = kotlin.math.abs(dxDp)
+    val ady = kotlin.math.abs(dyDp)
+    if (maxOf(adx, ady) <= thresholdDp)
+        return CapsuleSwipeAction.None
+    if (ady >= adx)
+        return if (dyDp < 0f)
+            CapsuleSwipeAction.VerticalUp
+        else CapsuleSwipeAction.VerticalDown
+    val towardsEdge = if (islandLeft) dxDp < 0f
+        else dxDp > 0f
+    return if (towardsEdge) CapsuleSwipeAction.Edge
+        else CapsuleSwipeAction.Away
+}
+
 fun capsuleFrameOffsetAccepted(locYPx: Int,
                                paramsYPx: Int,
                                currentPx: Int): Int {
@@ -1774,19 +1819,38 @@ fun capsuleHomePancaked(userPancaked: Boolean,
  *  so no stale flag or deadline can pancake the
  *  capsule on home proper. Library/search are not
  *  home proper, so their settled pancake stays.
- *  Pure. */
+ *  Pure.
+ *  v198 AMENDMENT (Barney, v196 device: swipe-out
+ *  "does not work at all on the launcher"): the
+ *  v169 veto also killed the EXPLICIT swipe
+ *  performed on home proper itself — the gesture
+ *  fired, swipeOutToPancake set userPancaked, and
+ *  this gate ignored it there, breaking the
+ *  settled v103/v105 rule that an explicit
+ *  swipe-out pancakes on home too (only AUTOMATIC
+ *  pancakes are banned on home proper). The veto
+ *  was aimed at STALE state — a userPancaked flag
+ *  carried home from a swipe over another app —
+ *  so v198 separates the two: homeSwipePancaked
+ *  is armed ONLY by a swipe whose onHomeProper()
+ *  was true in the swipe beat itself, and on
+ *  home proper it alone passes this gate. The
+ *  stale-flag veto is unchanged. */
 fun capsuleHomePancakedAll(homeProper: Boolean,
         userPancaked: Boolean,
         libraryOrSearch: Boolean,
         hasEvents: Boolean, hasLive: Boolean,
         expanded: Boolean, callActive: Boolean,
         summoned: Boolean, nowMs: Long,
-        liveShowUntilMs: Long): Boolean =
-    !homeProper && !expanded && !callActive &&
-        !summoned && (userPancaked ||
-            (hasEvents && libraryOrSearch) ||
-            (hasLive && liveShowUntilMs > 0L &&
-                nowMs >= liveShowUntilMs))
+        liveShowUntilMs: Long,
+        homeSwipePancaked: Boolean = false):
+        Boolean =
+    !expanded && !callActive && !summoned &&
+        ((homeProper && homeSwipePancaked) ||
+            (!homeProper && (userPancaked ||
+                (hasEvents && libraryOrSearch) ||
+                (hasLive && liveShowUntilMs > 0L &&
+                    nowMs >= liveShowUntilMs))))
 
 /** v169 ROOT: overlay windows exist only over
  *  other apps. Phase 0, launcher foreground or
@@ -2389,6 +2453,7 @@ object IslandState {
         noteGroupSelection(event)
         mode.value = CapsuleMode.Minimised
         userPancaked.value = false
+        homeSwipePancaked.value = false
         overlayPancaked.value = false
         overlayShowUntilMs.value =
             System.currentTimeMillis() + OVERLAY_SHOW_MS
@@ -2497,6 +2562,22 @@ object IslandState {
     // v103: swipe-out pancakes (never dismisses) —
     // home pancake flag for plain notifications too.
     val userPancaked = mutableStateOf(false)
+    /** v198: an EXPLICIT swipe-out performed
+     *  while home-proper. v169's gate vetoes
+     *  userPancaked on home (it targets stale
+     *  flags carried home from over-app
+     *  swipes), which also vetoed the genuine
+     *  on-home swipe — home swipe-out never
+     *  fired. This flag is armed ONLY by
+     *  swipeOutToPancake when home-proper is
+     *  true in the swipe beat (after its
+     *  minimise), and the overlay service's
+     *  home-proper refresh clear never touches
+     *  it, so a stale over-app pancake still
+     *  cannot leak home while the deliberate
+     *  on-home swipe always lands. Cleared
+     *  beside every userPancaked clear. */
+    val homeSwipePancaked = mutableStateOf(false)
     /** v39: set when returning to Boo(k) from the pancake,
      *  so the in-launcher spring-out only plays then — if the
      *  capsule was already full over the other app (or on the
@@ -2527,6 +2608,7 @@ object IslandState {
         overlayAppearAnimated.value = false
         overlayPancaked.value = false
         userPancaked.value = false
+        homeSwipePancaked.value = false
         overlayShowUntilMs.value =
             System.currentTimeMillis() + OVERLAY_SHOW_MS
         launcherLiveShowUntilMs.value =
@@ -2714,6 +2796,7 @@ object IslandState {
                 overlayShowUntilMs.value = until
             overlayPancaked.value = false
             userPancaked.value = false
+            homeSwipePancaked.value = false
         }
         syncCurrent()
         notifyChanged()
@@ -2772,6 +2855,7 @@ object IslandState {
                 // 3s bubble shows even if the ringing
                 // capsule had been swiped to pancake.
                 userPancaked.value = false
+                homeSwipePancaked.value = false
                 if (!launcherForeground.value) {
                     overlayShowUntilMs.value = until
                     overlayPancaked.value = false
@@ -2837,6 +2921,7 @@ object IslandState {
             else System.currentTimeMillis() + OVERLAY_SHOW_MS
         overlayPancaked.value = false
         userPancaked.value = false
+        homeSwipePancaked.value = false
         if (isLiveActivity(event.ongoing, event.isCall,
                 event.isMedia) && !event.callRinging)
             launcherLiveShowUntilMs.value =
@@ -2861,6 +2946,7 @@ object IslandState {
             autoMinimiseAtMs.value = 0L
             overlayPancaked.value = false
             userPancaked.value = false
+            homeSwipePancaked.value = false
             // v54: cancelling the LAST capsule leaves nothing
             // behind — no pancake, no pop-up window, no pending
             // return animation, so the overlay goes fully
@@ -3025,10 +3111,20 @@ object IslandState {
      *  too (userPancaked) — only automatic retract
      *  no longer pancakes there. Tap restores. */
     fun swipeOutToPancake() {
+        val wasHomeProper = onHomeProper()
         userPancaked.value = events.value.none {
             capsuleCallStaysFull(it.isCall, it.callRinging) }
         minimise(liveRetract = true,
             explicitPancake = true)
+        // v198: arm the home-swipe flag in the
+        // swipe beat itself, after minimise —
+        // the gate's v169 home veto and the
+        // overlay refresh's home-proper clear
+        // both target userPancaked alone, so
+        // this flag carries the explicit
+        // on-home swipe through them.
+        if (wasHomeProper && userPancaked.value)
+            homeSwipePancaked.value = true
     }
 
     /** v148: tap on the minimised For now pill
@@ -3038,6 +3134,7 @@ object IslandState {
     fun expandIntentCapsule() {
         overlayPancaked.value = false
         userPancaked.value = false
+        homeSwipePancaked.value = false
         mode.value = CapsuleMode.Expanded
         expandedByUser.value = true
         autoMinimiseAtMs.value = 0L

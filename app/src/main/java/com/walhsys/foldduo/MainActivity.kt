@@ -73,6 +73,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -3973,7 +3975,9 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         hasEvents = capsuleShown, hasLive = hasLive,
         expanded = expanded, callActive = callActive,
         summoned = summoned, nowMs = liveNow,
-        liveShowUntilMs = liveUntil)
+        liveShowUntilMs = liveUntil,
+        homeSwipePancaked =
+            IslandState.homeSwipePancaked.value)
     // v69: minimised container wide enough for the
     // bubble it centres (2 icons + call timer was
     // clipped to "0" by the 92dp rail).
@@ -4056,6 +4060,8 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         homeSurface = true,
         onSummon = {
             IslandState.userPancaked.value = false
+            IslandState.homeSwipePancaked.value =
+                false
             summoned = true
             IslandState.noteLiveInteraction()
             Haptics.islandExpand() },
@@ -5058,31 +5064,70 @@ fun Modifier.capsuleSwipe(islandLeft: Boolean,
                                   // recreates it per capsule.
                                   eventKey: String = ""): Modifier =
     this.pointerInput(islandLeft, thresholdDp, eventKey) {
-        val threshold = thresholdDp.dp.toPx()
-        var total = Offset.Zero
-        var fired = false
-        detectDragGestures(
-            onDragStart = { total = Offset.Zero; fired = false },
-            onDragEnd = { }, onDragCancel = { },
-            onDrag = { change, dragAmount ->
-                change.consume()
-                total += dragAmount
-                if (!fired && (kotlin.math.abs(total.x) > threshold ||
-                        kotlin.math.abs(total.y) > threshold)) {
-                    fired = true
-                    val vertical = kotlin.math.abs(total.y) >=
-                        kotlin.math.abs(total.x)
-                    val towardsEdge = !vertical &&
-                        (if (islandLeft) total.x < 0 else total.x > 0)
-                    when {
-                        towardsEdge -> onEdge()
-                        vertical -> onVertical(if (total.y < 0) 1 else -1)
-                        // v103: swipe away from the edge
-                        // is also a swipe-out (pancake).
-                        else -> onAway()
-                    }
+        // v198: raw displacement detector (the
+        // pancake-drag pattern), replacing
+        // detectDragGestures. On device the old
+        // detector only recognised a very
+        // deliberate FAST swipe: its drag
+        // tracking rides the main pass, so over
+        // the overlay (events forwarded through
+        // the touch proxy) and inside the
+        // scrollable expanded stack its slop /
+        // consumption bookkeeping dropped slow
+        // drags. This detector measures TOTAL
+        // displacement from the finger-down
+        // point on every move — velocity plays
+        // no part — and decides via the pure
+        // capsuleSwipeDecision. Discipline:
+        // nothing is consumed before the swipe
+        // fires (taps and long-press stay
+        // combinedClickable's); a move that
+        // arrives already consumed means the
+        // expanded stack's scroll won, so the
+        // detector aborts (scroll-wins is a
+        // settled rule); after firing, the
+        // rest of the gesture is consumed so
+        // nothing else can act on its tail.
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false)
+            var fired = false
+            var aborted = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                val change = ev.changes.firstOrNull {
+                    it.id == down.id } ?: break
+                if (change.changedToUp() ||
+                        !change.pressed) break
+                if (fired) { change.consume()
+                    continue }
+                if (change.isConsumed) {
+                    aborted = true; break }
+                val dxDp = (change.position.x -
+                    down.position.x) / density
+                val dyDp = (change.position.y -
+                    down.position.y) / density
+                when (capsuleSwipeDecision(dxDp, dyDp,
+                        islandLeft, thresholdDp)) {
+                    CapsuleSwipeAction.Edge -> {
+                        fired = true
+                        change.consume(); onEdge() }
+                    // v103: swipe away from the
+                    // edge is also a swipe-out.
+                    CapsuleSwipeAction.Away -> {
+                        fired = true
+                        change.consume(); onAway() }
+                    CapsuleSwipeAction.VerticalUp -> {
+                        fired = true
+                        change.consume(); onVertical(1) }
+                    CapsuleSwipeAction.VerticalDown -> {
+                        fired = true
+                        change.consume(); onVertical(-1) }
+                    CapsuleSwipeAction.None -> { }
                 }
-            })
+            }
+            if (aborted) return@awaitEachGesture
+        }
     }
 
 /** Expanded card content: app, title, text; media live activity

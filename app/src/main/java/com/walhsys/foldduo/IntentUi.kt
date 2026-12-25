@@ -869,6 +869,44 @@ fun capsuleCardPlan(
         .map { it.key }
 }
 
+/** v198: the footer's candidate list, built from
+ *  raw state by ONE pure builder so the plan is
+ *  testable and the dismissal rule is scoped.
+ *  Pre-v198 a dismissed app pick returned the
+ *  WHOLE footer early — dismissing the For now
+ *  app card also killed the Continue browsing
+ *  and Morning briefing cards, so a minimised
+ *  pill whose face still showed a browsing pick
+ *  opened to an EMPTY footer (Barney: "when
+ *  only For now is there it would be nice if it
+ *  opens to cards"). Now dismissal suppresses
+ *  only FOR_NOW; the other producers stand on
+ *  their own evidence. [browsingVisits] null =
+ *  no browsing pick; [briefingEligible] is the
+ *  probe's verdict (window + once-per-day +
+ *  content), carried at BRIEFING_RELEVANCE.
+ *  Pure, tested. */
+fun capsuleCardCandidates(
+        appPickConfidence: Double?,
+        appPickDismissed: Boolean,
+        browsingVisits: Int?,
+        briefingEligible: Boolean):
+        List<CapsuleCardCandidate> {
+    val out = mutableListOf<CapsuleCardCandidate>()
+    if (appPickConfidence != null && !appPickDismissed)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.FOR_NOW, appPickConfidence)
+    if (browsingVisits != null)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.CONTINUE_BROWSING,
+            capsuleBrowsingRelevance(browsingVisits))
+    if (briefingEligible)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.MORNING_BRIEFING,
+            BRIEFING_RELEVANCE)
+    return out
+}
+
 /** v194 (Step 2e, audit U7): the MORNING_BRIEFING
  *  producer. The briefing is eligible only inside
  *  the user's morning window — the first
@@ -1117,31 +1155,25 @@ fun CapsuleIntentCard(prefs: Prefs,
     // WHICH cards compose, never layout, window
     // sizing or the morph.
     val appPick = CapsuleIntentState.pick
-    // Pre-v193 semantics kept: a dismissed pick
-    // suppresses the whole footer until the
-    // probe replaces it.
-    if (appPick != null &&
-            appPick.first.packageName ==
-                CapsuleIntentState.dismissedPkg) return
-    val candidates =
-        mutableListOf<CapsuleCardCandidate>()
-    if (appPick != null)
-        candidates += CapsuleCardCandidate(
-            CapsuleCardType.FOR_NOW,
-            appPick.second.confidence)
-    BrowsingForNowState.pick?.let { pick ->
-        candidates += CapsuleCardCandidate(
-            CapsuleCardType.CONTINUE_BROWSING,
-            capsuleBrowsingRelevance(pick.visits)) }
-    // v194: the morning briefing joins the plan
-    // only while MorningBriefingState holds an
+    // v198: candidates come from the one pure
+    // builder. A dismissed app pick suppresses
+    // only its own FOR_NOW card (pre-v198 it
+    // returned the whole footer, taking the
+    // Continue browsing / briefing cards down
+    // with it). The morning briefing joins only
+    // while MorningBriefingState holds an
     // eligible, unshown briefing (the probe gates
     // window + once-per-day + content; the card
     // marks it shown as it composes).
-    if (MorningBriefingState.hasContent)
-        candidates += CapsuleCardCandidate(
-            CapsuleCardType.MORNING_BRIEFING,
-            BRIEFING_RELEVANCE)
+    val candidates = capsuleCardCandidates(
+        appPickConfidence = appPick?.second?.confidence,
+        appPickDismissed = appPick != null &&
+            appPick.first.packageName ==
+                CapsuleIntentState.dismissedPkg,
+        browsingVisits =
+            BrowsingForNowState.pick?.visits,
+        briefingEligible =
+            MorningBriefingState.hasContent)
     // v197: the plan cards stack in a real Column.
     // Pre-v197 they were emitted as bare siblings
     // into the footer's Box in

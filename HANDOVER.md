@@ -1,3 +1,146 @@
+# Boo(k) Launcher handover - v192 (0.192.0 / 198)
+
+Step 2c (feature build, after the 2b fix
+batch): Discovery-by-Intent + deeper Why this?.
+Sources: queue Step 2c, full-intent-engine
+audit W-S1/W-S2, full-launcher audit Discover
+section. Capsule solid contract + v190 overlay
+transform (IslandOverlay.kt / Island.kt zero
+diff), pancake, v165/M15 scroll, v187
+categories, v191 High batch (SyncCore.kt /
+ProfileSecurity.kt zero diff), Connected ·
+live, no-dock-while-searching, home capsule
+path and taskbar window (Taskbar.kt zero diff)
+all untouched.
+
+What changed:
+- Discover-by-Intent: IntentEngineCore
+  .topicWeights() aggregates the learned
+  profile into per-topic weights (decayed
+  global app weight -> topicsForApp topics,
+  normalised, strongest = 1.0, apps < 0.5
+  decayed weight contribute nothing).
+  IntentStore caches them on every rankApps
+  pass (same snapshot as the ranking) and
+  exposes intentTopicWeights() — empty when
+  the engine is off/paused/unconsented.
+  NativeNewsFeed + EntertainmentFeed (incl.
+  Combined) read the cache (remember keys:
+  SuggestionRefresh.tick + refreshKey) and
+  pass it to rankNews, which adds +5.0 per
+  matched topic — under explicit interests
+  and article affinity. Empty map = EXACTLY
+  the pre-v192 ordering (degradation contract,
+  test-pinned). Settled Discover design
+  preserved: left page, News + Entertainment
+  default, no Social Discovery, H10 gate
+  untouched. Entertainment SOURCE selection
+  (entertainmentTopics) deliberately NOT
+  changed — ranking only, this build.
+- Why this? magnitudes (W-S2): the profile
+  now keeps REAL launch counts beside the
+  weights (IntentProfile.counts, keys g/s/t/d/x
+  mirroring the weight maps). Recorded per
+  launch, seeded from the real system counts,
+  serialised as tag-C lines (pre-v192 profiles
+  decode with empty counts -> plain lines),
+  pruned/forgotten with their weights.
+  IntentRanking carries facts (count/total/
+  lastLaunch) for the primary reason + the
+  next-strongest signal (>= 3 pts, >= 45% of
+  the winner, demotion-resolved, never for
+  NEW). reasonText renders e.g. "Often used
+  in the morning · 12 of 23 launches at this
+  time · Also: often used on weekends · 9 of
+  23 launches on weekends". Facts are stated
+  only when counts support them (share: total
+  >= 4 and count >= 2; FREQUENT >= 3;
+  TRANSITION >= 2); counts are learned totals
+  since profile/seed — never "of your last N",
+  never estimated from weights.
+- Weekday/weekend reason (W-S1): IntentReason
+  .DAY is a first-class parts entry with the
+  SAME value the day term always added
+  (ln(day+1)*5*cw) — scores byte-identical,
+  pinned by a recomputation test — plus the
+  usual < 0.35 demotion guard. Because 5x can
+  almost never out-score FREQUENT's 17x, a
+  DISTINCTIVE day pattern (weight >= 1.0,
+  >= 3x the other day-type, >= 60% of counted
+  launches; a 100% pattern categorically)
+  takes the secondary slot.
+- New UI strings EN + HU ({n}/{t} token
+  templates, replaced after tr()).
+- Privacy contract unchanged: on-device only,
+  no new permissions/endpoints/telemetry;
+  counts live inside the same profile string,
+  still excluded from export/backup.
+
+Tests: manual JUnitCore (Gradle test
+classpath, fresh kotlin-classes dirs
+prepended — the bundleReleaseClasses jar on
+that classpath is stale): V192Test 12/12,
+IntentEngineTest 10/10, V191Test 10/10,
+V188Test 6/6, V189Test 3/3, V190Test 5/5;
+LogicTest 100 run, 1 failure =
+noUntranslatedTrKeysV60, the PRE-EXISTING
+audit-M22 failure (2 old keys; zero new keys
+from this diff). Build: assembleRelease +
+bundlePlayRelease + test compile, offline,
+lint excluded (not in offline cache).
+DEVICE-UNPROVEN.
+
+Artifacts:
+- out/book-launcher-v192.apk (6,668,889 B)
+  sha256 fc52012086d8bf79e1eeed19d9b9749b385af7863ada95f4bdc47b6bee5a71f1
+- out/book-launcher-v192.aab (6,892,453 B)
+  sha256 5813c1f8a2f9d5b4c44a3fdd1cc9ed9bc4b45c3c92d3e78ec9be75c4aa5efd34
+vc198/0.192.0 aapt2, cert b0421d87...25abc
+(identical to v191 — direct install-over).
+
+Morning test script (observable):
+1. Why this? with numbers: open the capsule /
+   For now, long-press a suggested app (or tap
+   Why this?). The reason should now carry
+   real numbers, e.g. "Often used in the
+   morning · 12 of 23 launches at this time",
+   and often a second signal ("Also: ...").
+   Numbers must match how you actually use
+   the app — if a number looks invented, it
+   is a bug; counts are your real launches
+   since the engine started learning (or the
+   one-time seed from system counts).
+2. Weekend pattern: an app you mostly open
+   on Sat/Sun should, at the weekend, name
+   the weekend in its reason ("Often used on
+   weekends" or "Also: often used on
+   weekends · N of M launches on weekends").
+   A weekday-only app must never claim a
+   weekend pattern, and vice versa.
+3. Thin-data honesty: a rarely used app's
+   reason stays a plain line with NO numbers
+   (facts need >= 4 total launches). "Still
+   learning your habits" still appears for
+   new apps, with no second signal.
+4. Discover by Intent: swipe to Discover.
+   Stories matching your heavy apps' topics
+   (e.g. football if you live in a football
+   app, money if banking) should sit higher
+   than before; your explicit interests and
+   the sources you open still outrank the
+   Intent boost. News, Entertainment and
+   Combined modes all count.
+5. Discover unchanged shape: left page,
+   News + Entertainment only (no social),
+   nothing loads until you land on Discover,
+   pull-to-refresh still works.
+6. Spot-check preserves: capsule solid +
+   v190 motion, expanded scroll, category
+   drag, pancake, search "mes" order,
+   hidden-apps PIN unlock.
+
+Previous handover (v191) follows.
+
 # Boo(k) Launcher handover - v191 (0.191.0 / 197)
 
 Step 2b: the full-launcher audit's HIGH batch

@@ -62,7 +62,12 @@ enum class IntentSensitivity(val key: String, val contextWeight: Double,
 
 enum class IntentReason {
     TRANSITION, TIME, SURFACE, RECENT, FREQUENT,
-    CATEGORY, USAGE, NEW
+    CATEGORY, USAGE, NEW,
+    // v192 (audit W-S1): the weekday/weekend signal
+    // (dayApps) finally has its own reason code — it
+    // used to contribute score with no way for
+    // Why this? to ever name it.
+    DAY
 }
 
 enum class IntentFeedback { NOT_NOW, DONT_SUGGEST, ALLOW_AGAIN, FORGET }
@@ -92,6 +97,15 @@ data class IntentProfile(
     val globalCategories: MutableMap<String, DecayedWeight> = mutableMapOf(),
     val surfaceCategories: MutableMap<String, DecayedWeight> = mutableMapOf(),
     val negativeApps: MutableMap<String, DecayedWeight> = mutableMapOf(),
+    // v192 (audit W-S2): REAL launch counts beside the
+    // decayed weights, keyed "g|<pkg>", "s|<surface>|<pkg>",
+    // "t|<bucket>|<pkg>", "d|<weekday|weekend>|<pkg>",
+    // "x|<prev>|<pkg>". Weights alone cannot support an
+    // honest magnitude ("12 of your last 14 launches");
+    // counts can. Counts never decay — they are lifetime
+    // learned totals since the profile (or its seed), and
+    // Why this? phrases them exactly that way.
+    val counts: MutableMap<String, Int> = mutableMapOf(),
     val lastLaunchAt: MutableMap<String, Long> = mutableMapOf(),
     val notNowUntil: MutableMap<String, Long> = mutableMapOf(),
     val dontSuggest: MutableSet<String> = mutableSetOf(),
@@ -114,13 +128,32 @@ data class IntentCandidate(
     val seedScore: Double = 0.0
 )
 
+/** v192: the numbers behind a reason, straight from the
+ *  learned counts — never estimated from weights.
+ *  [count] is the launches matching the reason's context,
+ *  [total] the app's total learned launches (0 = not a
+ *  share-style fact, e.g. TRANSITION). */
+data class IntentReasonFacts(
+    val count: Int = 0,
+    val total: Int = 0,
+    val lastLaunchAtMs: Long = 0L
+)
+
 data class IntentRanking(
     val packageName: String,
     val score: Double,
     val confidence: Double,
     val reason: IntentReason,
     val reasonArg: String? = null,
-    val evidence: Double = 0.0
+    val evidence: Double = 0.0,
+    // v192 (audit W-S2): magnitudes for the primary reason
+    // plus the next-strongest contributing signal, so
+    // Why this? can show the top signals with numbers
+    // instead of one canned line.
+    val facts: IntentReasonFacts = IntentReasonFacts(),
+    val secondaryReason: IntentReason? = null,
+    val secondaryArg: String? = null,
+    val secondaryFacts: IntentReasonFacts = IntentReasonFacts()
 )
 
 object IntentEngineCore {
@@ -148,21 +181,32 @@ object IntentEngineCore {
         map[key] = DecayedWeight(next.coerceAtMost(40.0), nowMs)
     }
 
+    private fun count(profile: IntentProfile, countKey: String) {
+        profile.counts[countKey] =
+            (profile.counts[countKey] ?: 0) + 1
+    }
+
     fun recordLaunch(profile: IntentProfile, packageName: String,
                      category: String, context: IntentContext) {
         if (packageName.isBlank()) return
         val now = context.nowMs
         bump(profile.globalApps, packageName, 1.0, now,
             GLOBAL_HALF_LIFE)
+        count(profile, "g|$packageName")
         bump(profile.surfaceApps,
             key(context.surface.key, packageName), 1.35, now,
             CONTEXT_HALF_LIFE)
+        count(profile, "s|" + key(context.surface.key, packageName))
         bump(profile.timeApps,
             key(context.timeBucket.key, packageName), 0.9, now,
             CONTEXT_HALF_LIFE)
+        count(profile, "t|" + key(context.timeBucket.key, packageName))
         bump(profile.dayApps,
             key(if (context.weekend) "weekend" else "weekday",
                 packageName), 0.38, now, CONTEXT_HALF_LIFE)
+        count(profile, "d|" + key(
+            if (context.weekend) "weekend" else "weekday",
+            packageName))
         if (category.isNotBlank()) {
             bump(profile.globalCategories, category, 0.22, now,
                 GLOBAL_HALF_LIFE)
@@ -175,6 +219,7 @@ object IntentEngineCore {
             now - profile.lastPackageAtMs in 1..TRANSITION_WINDOW_MS) {
             bump(profile.transitions, key(previous, packageName),
                 1.25, now, TRANSITION_HALF_LIFE)
+            count(profile, "x|" + key(previous, packageName))
         }
         profile.lastLaunchAt[packageName] = now
         profile.lastPackage = packageName
@@ -194,6 +239,10 @@ object IntentEngineCore {
             if (pkg.isBlank() || count <= 0) continue
             val weight = min(6.0, ln(count + 1.0) * 1.45)
             profile.globalApps[pkg] = DecayedWeight(weight, nowMs)
+            // v192: seed counts are real system counts —
+            // they seed the magnitude facts too.
+            profile.counts["g|$pkg"] =
+                (profile.counts["g|$pkg"] ?: 0) + count
         }
         for ((raw, count) in launchHours) {
             val at = raw.lastIndexOf('@')
@@ -206,6 +255,8 @@ object IntentEngineCore {
             val current = profile.timeApps[k]?.value ?: 0.0
             profile.timeApps[k] = DecayedWeight(
                 min(6.0, current + add), nowMs)
+            val ck = "t|$k"
+            profile.counts[ck] = (profile.counts[ck] ?: 0) + count
         }
         profile.seededAtMs = nowMs
         prune(profile, nowMs)
@@ -252,6 +303,11 @@ object IntentEngineCore {
         profile.timeApps.removeApp()
         profile.dayApps.removeApp()
         profile.transitions.removeApp()
+        // v192: forget the app's counts too (every count key
+        // ends with the package, or is "x|<pkg>|<other>").
+        profile.counts.keys.removeAll { it == "g|$packageName" ||
+            it.endsWith("|$packageName") ||
+            it.startsWith("x|$packageName|") }
         profile.notNowUntil.keys.removeAll {
             it.endsWith("|$packageName") }
         if (profile.lastPackage == packageName) {
@@ -318,10 +374,16 @@ object IntentEngineCore {
                 } + if (candidate.recencyRank in 0..11)
                     (12 - candidate.recencyRank) * 0.45 else 0.0
                 val cw = sensitivity.contextWeight
+                // v192 (audit W-S1): the weekday/weekend term
+                // is a first-class part now (same value it
+                // always added to the score — ln(day+1)*5*cw —
+                // just no longer invisible), so it can WIN the
+                // reason and Why this? can name it.
                 val parts = listOf(
                     IntentReason.FREQUENT to ln(global + 1.0) * 17.0,
                     IntentReason.SURFACE to ln(surface + 1.0) * 27.0 * cw,
                     IntentReason.TIME to ln(time + 1.0) * 18.0 * cw,
+                    IntentReason.DAY to ln(day + 1.0) * 5.0 * cw,
                     IntentReason.TRANSITION to
                         ln(transition + 1.0) * 34.0 * cw,
                     IntentReason.CATEGORY to
@@ -334,30 +396,116 @@ object IntentEngineCore {
                 val evidence = global + surface + time + day +
                     transition * 1.4 + categorySurface * 0.35
                 val score = parts.sumOf { it.second } +
-                    ln(day + 1.0) * 5.0 * cw +
                     candidate.seedScore.coerceIn(0.0, 20.0) -
                     ln(negative + 1.0) * 22.0
                 val confidence = (evidence / (evidence + 5.5))
                     .coerceIn(0.0, 1.0)
+                // Honesty guards: a contextual reason whose
+                // underlying evidence is negligible is demoted
+                // to FREQUENT rather than overstated.
+                fun resolve(part: Pair<IntentReason, Double>):
+                        IntentReason = when {
+                    part.first == IntentReason.TRANSITION &&
+                        transition < 0.35 -> IntentReason.FREQUENT
+                    part.first == IntentReason.TIME && time < 0.35 ->
+                        IntentReason.FREQUENT
+                    part.first == IntentReason.SURFACE &&
+                        surface < 0.35 -> IntentReason.FREQUENT
+                    part.first == IntentReason.DAY && day < 0.35 ->
+                        IntentReason.FREQUENT
+                    else -> part.first
+                }
+                fun argFor(r: IntentReason): String? = when (r) {
+                    IntentReason.TRANSITION -> previous
+                    IntentReason.TIME -> context.timeBucket.key
+                    IntentReason.SURFACE -> context.surface.key
+                    IntentReason.CATEGORY -> candidate.category
+                    IntentReason.DAY ->
+                        if (context.weekend) "weekend" else "weekday"
+                    else -> null
+                }
+                val totalCount = profile.counts["g|$pkg"] ?: 0
+                fun factsFor(r: IntentReason): IntentReasonFacts =
+                    when (r) {
+                        IntentReason.FREQUENT -> IntentReasonFacts(
+                            totalCount, totalCount)
+                        IntentReason.TIME -> IntentReasonFacts(
+                            profile.counts["t|" + key(
+                                context.timeBucket.key, pkg)] ?: 0,
+                            totalCount)
+                        IntentReason.DAY -> IntentReasonFacts(
+                            profile.counts["d|" + key(
+                                if (context.weekend) "weekend"
+                                else "weekday", pkg)] ?: 0,
+                            totalCount)
+                        IntentReason.SURFACE -> IntentReasonFacts(
+                            profile.counts["s|" + key(
+                                context.surface.key, pkg)] ?: 0,
+                            totalCount)
+                        IntentReason.TRANSITION -> IntentReasonFacts(
+                            if (previous == null) 0 else
+                                profile.counts["x|" + key(
+                                    previous, pkg)] ?: 0, 0)
+                        IntentReason.RECENT -> IntentReasonFacts(
+                            lastLaunchAtMs = lastLaunch)
+                        else -> IntentReasonFacts()
+                    }
                 val best = parts.maxByOrNull { it.second }
                 val reason = when {
                     best == null || best.second < 1.2 -> IntentReason.NEW
-                    best.first == IntentReason.TRANSITION &&
-                        transition < 0.35 -> IntentReason.FREQUENT
-                    best.first == IntentReason.TIME && time < 0.35 ->
-                        IntentReason.FREQUENT
-                    best.first == IntentReason.SURFACE && surface < 0.35 ->
-                        IntentReason.FREQUENT
-                    else -> best.first
+                    else -> resolve(best)
+                }
+                // v192 (audit W-S2): the next-strongest signal
+                // rides along when it genuinely contributed —
+                // at least 3 points and at least 45% of the
+                // winner — so Why this? shows the top signals,
+                // not a single canned line. Never for NEW.
+                var secondary: IntentReason? = null
+                if (reason != IntentReason.NEW && best != null) {
+                    val runner = parts
+                        .filter { it.first != best.first }
+                        .maxByOrNull { it.second }
+                    if (runner != null && runner.second >= 3.0 &&
+                        runner.second >= 0.45 * best.second) {
+                        val resolved = resolve(runner)
+                        if (resolved != reason) secondary = resolved
+                    }
+                }
+                // v192 (audit W-S1): the weekday/weekend part
+                // is deliberately small (5x), so it can almost
+                // never out-score FREQUENT — yet "you use this
+                // on weekends" is a real, nameable pattern when
+                // it is DISTINCTIVE: current day-type weight
+                // >= 1.0, at least 3x the other day-type's, and
+                // >= 60% of the app's counted launches on this
+                // kind of day. A distinctive pattern takes the
+                // secondary slot over a generic FREQUENT; a
+                // TOTAL pattern (every counted launch on this
+                // kind of day) takes it over any secondary —
+                // it is a categorical fact about the app.
+                if (reason != IntentReason.NEW &&
+                    reason != IntentReason.DAY) {
+                    val dayFacts = factsFor(IntentReason.DAY)
+                    val otherDay = profile.dayApps[key(
+                        if (context.weekend) "weekday" else "weekend",
+                        pkg)]?.at(now, CONTEXT_HALF_LIFE) ?: 0.0
+                    val distinctive = day >= 1.0 &&
+                        dayFacts.count >= 3 && totalCount > 0 &&
+                        dayFacts.count * 5 >= totalCount * 3 &&
+                        (otherDay < 0.35 || day >= 3.0 * otherDay)
+                    if (distinctive && (secondary == null ||
+                            secondary == IntentReason.FREQUENT ||
+                            dayFacts.count == totalCount))
+                        secondary = IntentReason.DAY
                 }
                 IntentRanking(pkg, score, confidence, reason,
-                    reasonArg = when (reason) {
-                        IntentReason.TRANSITION -> previous
-                        IntentReason.TIME -> context.timeBucket.key
-                        IntentReason.SURFACE -> context.surface.key
-                        IntentReason.CATEGORY -> candidate.category
-                        else -> null
-                    }, evidence = evidence)
+                    reasonArg = argFor(reason),
+                    evidence = evidence,
+                    facts = factsFor(reason),
+                    secondaryReason = secondary,
+                    secondaryArg = secondary?.let { argFor(it) },
+                    secondaryFacts = secondary?.let {
+                        factsFor(it) } ?: IntentReasonFacts())
             }
             .sortedWith(compareByDescending<IntentRanking> { it.score }
                 .thenByDescending { it.confidence }
@@ -392,6 +540,21 @@ object IntentEngineCore {
         pruneMap(profile.globalCategories, GLOBAL_HALF_LIFE, 40)
         pruneMap(profile.surfaceCategories, CONTEXT_HALF_LIFE, 80)
         pruneMap(profile.negativeApps, NEGATIVE_HALF_LIFE, 180)
+        // v192: counts live exactly as long as the weight
+        // they annotate — a count whose weight was pruned
+        // (or whose app was uninstalled) is dropped, so the
+        // map stays bounded by the weight maps.
+        profile.counts.keys.retainAll(profile.counts.keys.filter {
+            val rest = it.substring(2)
+            when (it.substring(0, 2)) {
+                "g|" -> rest in profile.globalApps
+                "s|" -> rest in profile.surfaceApps
+                "t|" -> rest in profile.timeApps
+                "d|" -> rest in profile.dayApps
+                "x|" -> rest in profile.transitions
+                else -> false
+            }
+        })
         profile.lastLaunchAt.entries.removeAll {
             nowMs - it.value > 120L * 24 * 3600_000L ||
                 (installedPackages != null &&
@@ -404,6 +567,37 @@ object IntentEngineCore {
                 profile.lastPackageAtMs = 0L
             }
         }
+    }
+
+    /** v192 (Step 2c): Discover-by-Intent. Aggregate the
+     *  learned profile into per-topic weights: each app's
+     *  decayed global weight flows into the topics that
+     *  app implies ([topicsOf]), and the result is
+     *  normalised so the strongest topic is 1.0. Apps with
+     *  negligible evidence (< 0.5 decayed weight) contribute
+     *  nothing. An empty profile yields an empty map, and
+     *  Discover's ranking with an empty map is byte-for-byte
+     *  its old ordering — the graceful degradation contract. */
+    fun topicWeights(profile: IntentProfile,
+                     candidates: List<IntentCandidate>,
+                     nowMs: Long,
+                     topicsOf: (IntentCandidate) -> List<String>):
+            Map<String, Double> {
+        if (profile.isEmpty()) return emptyMap()
+        val raw = mutableMapOf<String, Double>()
+        for (candidate in candidates) {
+            val w = profile.globalApps[candidate.packageName]
+                ?.at(nowMs, GLOBAL_HALF_LIFE) ?: 0.0
+            if (w < 0.5) continue
+            for (topic in topicsOf(candidate)) {
+                if (topic.isBlank()) continue
+                raw[topic] = (raw[topic] ?: 0.0) + w
+            }
+        }
+        val max = raw.values.maxOrNull() ?: 0.0
+        if (max <= 0.0) return emptyMap()
+        return raw.mapValues { (_, v) ->
+            (v / max).coerceIn(0.0, 1.0) }
     }
 
     private fun packageFromKey(key: String): String =
@@ -462,6 +656,16 @@ object IntentEngineCore {
         weights("x", profile.transitions)
         weights("c", profile.globalCategories)
         weights("k", profile.surfaceCategories)
+        // v192: learned launch counts (tag C). Written after
+        // the weights: if a huge profile truncates, counts
+        // (a Why-this nicety) are lost before weights and
+        // never before the suppression sections above.
+        for ((k, v) in profile.counts.entries.sortedBy { it.key }) {
+            if (v <= 0) continue
+            out.append("C\t").append(esc(k))
+                .append('\t').append(v).append('\n')
+            if (out.length > MAX_PROFILE_CHARS) break
+        }
         for ((pkg, at) in profile.lastLaunchAt.entries
             .sortedBy { it.key }) {
             out.append("l\t").append(esc(pkg)).append('\t')
@@ -517,6 +721,11 @@ object IntentEngineCore {
                             map[unesc(p[1])] =
                                 DecayedWeight(value, at)
                     }
+                    p[0] == "C" && p.size >= 3 ->
+                        p[2].toIntOrNull()?.let {
+                            if (it in 1..1_000_000 &&
+                                profile.counts.size < 1500)
+                                profile.counts[unesc(p[1])] = it }
                     p[0] == "l" && p.size >= 3 ->
                         p[2].toLongOrNull()?.let {
                             if (profile.lastLaunchAt.size < 500)

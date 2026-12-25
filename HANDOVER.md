@@ -1,3 +1,23 @@
+# Boo(k) Launcher handover - v189 (0.189.0 / 195)
+
+Barney video (v188 over Amazon): expanded
+overlay card revealed in STAGES (header ->
+title -> reason -> Why this?) over ~11s.
+Frame-proven cause: the v184-v188 measured-
+height window loop (window sized from content
+measured under the current window; each ~1s
+refresh ratcheted it ~+10dp). Fix is overlay
+host ONLY: the loop is deleted, the expanded
+window always takes the home max cap, content
+renders at natural height from the morph's
+first frame, and the window never resizes
+during an expanded episode. Home capsule +
+taskbar untouched. Retract-cut and minimal
+edge-swipe items: investigated, NOT proven
+from the videos/code - reported separately,
+no speculative changes (see CHANGELOG.md
+0.189.0). Previous handover (v188) follows.
+
 # Boo(k) Launcher handover - v188 (0.188.0 / 194)
 
 Barney videos 22:51: capsule opening choppy,

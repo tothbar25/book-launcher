@@ -2078,7 +2078,8 @@ fun capsuleMorphContentSwapDelayMs(
  *  refreshed (window resize) on every measured
  *  height step DURING the morph, so the exact
  *  window resized in steps under the morph.
- *  Measured height may only be applied settled.
+ *  (v189 supersedes the settled-apply rule:
+ *  no measured height is applied at all now.)
  *  Pure helpers, unit-tested. */
 fun capsuleMorphIncomingInitialScale(
         swapDelayMs: Int): Float =
@@ -2086,12 +2087,13 @@ fun capsuleMorphIncomingInitialScale(
 fun capsuleMorphOutgoingTargetScale(
         swapDelayMs: Int): Float =
     if (swapDelayMs > 0) 1f else 0f
-fun capsuleMeasuredHeightApplies(
-        morphRunning: Boolean,
-        squashRunning: Boolean,
-        machineTransitioning: Boolean): Boolean =
-    !morphRunning && !squashRunning &&
-        !machineTransitioning
+// v189: capsuleMeasuredHeightApplies is
+// DELETED with the measured-height window
+// loop it gated — no measured height is
+// applied anywhere any more, settled or not
+// (see IslandOverlay v189 note). Its V184
+// test went with it, per the v188 precedent
+// for dead gate helpers.
 
 /** v145 (Barney, explicit: "Just copy from the
  *  launcher's capsule animation those are good"):

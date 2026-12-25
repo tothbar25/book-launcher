@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -690,10 +689,12 @@ fun capsuleFallbackWindowDimsDp(
  *  the anchor; minimised pill width x 60 at the
  *  anchor (Undo widens/heightens only while its
  *  pill is visible); expanded container width x
- *  measured card height at the anchor (max cap
- *  until first measure). During a morph the
- *  machine's applied (larger) geometry holds and
- *  the one shrink lands at settle.
+ *  the home max-cap card height at the anchor
+ *  (v189: always the cap — the measured-height
+ *  loop that used to feed this is deleted).
+ *  During a morph the machine's applied (larger)
+ *  geometry holds and the one shrink lands at
+ *  settle.
  *
  *  v160 ROOT CAUSE + REWORK (Barney video:
  *  expanded glitch + minimal->pancake retract
@@ -1141,21 +1142,34 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private var latchedWindowDimsPx: Pair<Int, Int>? =
         null
     private var windowDimsStale = true
-    // v188 (M3 audit §7.3): the measured card
-    // height is KEPT for the whole session — the
-    // pre-v188 reset on every non-expanded settle
-    // made every open start at the max-cap height
-    // and shrink again at settle (the third beat
-    // of the choppy opening). A candidate recorded
-    // during a morph is consumed at the next
-    // transition's flip beat (setPhase), or at
-    // settle while already expanded
-    // (onDriverSettled) — never as a post-settle
-    // step after a transition.
-    private var measuredExpandedCardDp = 0f
-    // v184: last candidate height seen during a
-    // morph; consumed per the rule above.
-    private var pendingMeasuredCardDp = 0f
+    // v189 (Barney video, frame-proven): the
+    // measured-height feedback loop is DELETED.
+    // v184-v188 sized the expanded window from
+    // measuredExpandedCardDp, a scalar fed by the
+    // wrapper's onSizeChanged — but the wrapper's
+    // scrollable column measures at most the
+    // CURRENT window height, so the measurement
+    // was window-constrained, and each deferred
+    // consumption (setPhase/settle, arriving at
+    // the ~1s notification-refresh cadence)
+    // re-derived the window as slack + measured
+    // + slack, ratcheting it ~10dp per beat. On
+    // device the expanded card was clipped to
+    // its header and revealed line-by-line over
+    // ~11s (header -> title -> reason -> Why
+    // this?) — the staged reveal in his video.
+    // Home has no such loop: full-surface root,
+    // natural measure, one clipped morph. The
+    // overlay expanded window now takes the SAME
+    // height home caps its column at
+    // (capsuleExpandedMaxHeightDp + slacks) at
+    // every expanded beat; the column self-caps
+    // and scrolls internally on overflow (M15),
+    // so content renders at natural height from
+    // the first morph frame and the window never
+    // resizes during an expanded episode.
+    // (measuredExpandedCardDp /
+    // pendingMeasuredCardDp fields are gone.)
     // v162: NO dock-edge latch and NO gravity
     // placement. X is explicit TOP|LEFT physical
     // coordinates from the current window metrics
@@ -1601,8 +1615,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
                         .coerceAtMost(
                             surfaceWDp.toFloat()),
+                // v189: the expanded window ALWAYS
+                // takes the home max cap as its card
+                // height (the measured-height loop
+                // is deleted — see the field note).
+                // Passing card == max makes the
+                // dims function's choice unambiguous.
                 expandedCardHeightDp =
-                    measuredExpandedCardDp,
+                    capsuleExpandedMaxHeightDp(
+                        capsuleDockPosition(prefs),
+                        surfaceHDp),
                 expandedMaxCardHeightDp =
                     capsuleExpandedMaxHeightDp(
                         capsuleDockPosition(prefs),
@@ -1970,55 +1992,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // exact window, exactly
                                 // as visible+solid v180.
                                 rootModifier = Modifier,
+                                // v189: NO onSizeChanged
+                                // recorder here any more.
+                                // It fed the measured-
+                                // height window loop
+                                // deleted above — the
+                                // window is sized from
+                                // the machine state and
+                                // the home max cap only,
+                                // never from content
+                                // measured under the
+                                // current window.
                                 capsuleWrapperModifier =
-                                    Modifier.onSizeChanged {
-                                        sz ->
-                                        val d = resources
-                                            .displayMetrics
-                                            .density
-                                        // v188 (M3 audit
-                                        // §7.4): RECORD
-                                        // ONLY. This
-                                        // callback never
-                                        // resizes a window
-                                        // and never
-                                        // refreshes. The
-                                        // candidate is
-                                        // consumed at the
-                                        // next transition's
-                                        // flip beat
-                                        // (setPhase), or at
-                                        // settle while
-                                        // already expanded
-                                        // (onDriverSettled).
-                                        // The v184
-                                        // immediate-apply
-                                        // branch is
-                                        // DELETED: its
-                                        // guards lagged a
-                                        // frame (morph
-                                        // running is a
-                                        // LaunchedEffect
-                                        // reading, and the
-                                        // machine is not
-                                        // "transitioning"
-                                        // during growth),
-                                        // so a candidate
-                                        // landing at morph
-                                        // start resized the
-                                        // window mid-morph
-                                        // — the frame-level
-                                        // chop under the
-                                        // opening.
-                                        if (d > 0f &&
-                                            visualExpanded) {
-                                            val cardDp =
-                                                sz.height / d
-                                            if (cardDp > 40f)
-                                                pendingMeasuredCardDp =
-                                                    cardDp
-                                        }
-                                    })
+                                    Modifier)
                         }
                     }
                 }
@@ -2257,9 +2243,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  source owns each segment
      *  (capsuleSettleAccepted). A report from the
      *  other driver is a FULL no-op here — it
-     *  runs neither the window sync, nor the
-     *  measured-height apply, nor the queued
-     *  raise. Pre-v188 both reporters were
+     *  runs neither the window sync nor the
+     *  queued raise. Pre-v188 both reporters were
      *  accepted for Minimised/Expanded, so one
      *  retract produced two settle refreshes —
      *  the duplicated retraction. The accepted
@@ -2276,29 +2261,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 source)) return
         val changed = machine.settle(source)
         if (machine.transitioning) return
-        // Height candidate: consumed at settle
-        // ONLY while already settled expanded
-        // (content height changed without a
-        // transition, e.g. a taller card cycled
-        // in). During/after a transition the
-        // candidate waits for the next flip beat
-        // (setPhase), so a settle never shrinks
-        // the window a second time.
-        var measuredChanged = false
-        if (visualExpanded &&
-                pendingMeasuredCardDp > 40f) {
-            if (kotlin.math.abs(pendingMeasuredCardDp -
-                    measuredExpandedCardDp) > 4f) {
-                measuredExpandedCardDp =
-                    pendingMeasuredCardDp
-                measuredChanged = true
-            }
-            pendingMeasuredCardDp = 0f
-        }
+        // v189: no height candidate exists any
+        // more (the measured loop is deleted);
+        // a settle only syncs the window when the
+        // machine actually changed the applied
+        // geometry.
         if (pendingRaise) {
             pendingRaise = false
             raiseAboveTaskbar()
-        } else if (changed || measuredChanged) {
+        } else if (changed) {
             val view = root ?: return
             val prefs = PrefsStore.get(this)
             syncWindowParams(view,
@@ -2438,25 +2409,13 @@ class IslandOverlayService : Service(), LifecycleOwner,
             CapsuleMode.Expanded && phase == 1
         machine.goTo(capsuleMotionState(
             phase, expanded))
-        // v188 (M3 audit §7.3): the measured card
-        // height is KEPT across settles — the
-        // pre-v188 reset here (which also leaked
-        // its second assignment out of the if,
-        // full audit L8) made every open start at
-        // the max-cap height and shrink again at
-        // settle. A candidate recorded during the
-        // last morph is consumed NOW, in this flip
-        // beat, so the window opens at the card's
-        // real height; it never applies as a
-        // post-settle step. First-ever open has
-        // no measurement yet and may settle-learn
-        // once — the audit's named exception.
-        if (expanded &&
-                pendingMeasuredCardDp > 40f) {
-            measuredExpandedCardDp =
-                pendingMeasuredCardDp
-            pendingMeasuredCardDp = 0f
-        }
+        // v189: nothing is consumed here — the
+        // measured-height candidate this beat used
+        // to apply is deleted with its loop. The
+        // window sync below derives purely from
+        // the machine's applied state, so a
+        // same-state refresh can never resize the
+        // window (syncWindowParams also diffs).
         syncWindowParams(view,
             visualWindowParams(
                 kindOf(machine.applied), phase,

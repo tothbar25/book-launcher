@@ -102,10 +102,6 @@ fun IntentEngineSettings(prefs: Prefs) {
                     color = theme.onSheet)
             }
         }
-        Text(tr("Intent Network and your data are below."),
-            color = theme.onSheet.copy(alpha = .65f),
-            fontSize = 12.sp, lineHeight = 17.sp,
-            modifier = Modifier.padding(vertical = 6.dp))
         SettingSwitch("For now in the capsule",
             "Show one smart suggestion under expanded notifications. Notifications stay first; it never expands the capsule by itself.",
             prefs.intentCapsuleEnabled) {
@@ -125,7 +121,7 @@ fun IntentEngineSettings(prefs: Prefs) {
             "Explain suggestions where there is room.",
             prefs.intentShowReasons) {
             prefs.updateIntentShowReasons(it) }
-        Text(tr("Suggestion strength"), color = theme.onSheet,
+        Text(tr("Learning strength"), color = theme.onSheet,
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
         FlowRow(horizontalArrangement =
@@ -233,6 +229,16 @@ fun IntentEngineSettings(prefs: Prefs) {
         })
 }
 
+/** v195: one sibling's link outcome, computed once
+ *  per SyncSettings composition and read by both the
+ *  status headline and the apps list. */
+data class SiblingLinkRow(
+    val app: EcosystemApp,
+    val installed: Boolean,
+    val recognised: Boolean,
+    val link: SiblingLinkStatus,
+    val reason: String)
+
 /** v154/v155 (Barney: "launcher does not have sync
  *  settings", then "not as detailed as in the
  *  browser"): Sync leaf mirroring the browser's
@@ -259,10 +265,6 @@ fun SyncSettings(prefs: Prefs) {
     var showCode by remember { mutableStateOf(false) }
     var pasted by remember { mutableStateOf("") }
     var pairNote by remember { mutableStateOf<String?>(null) }
-    var profileOn by remember {
-        mutableStateOf(store.receiveIntentProfile) }
-    var profileRevealed by remember {
-        mutableStateOf(false) }
     var revokeTarget by remember {
         mutableStateOf<PairedDevice?>(null) }
     var securityNote by remember {
@@ -281,6 +283,40 @@ fun SyncSettings(prefs: Prefs) {
     fun installed(pkg: String): Boolean = try {
         context.packageManager.getPackageInfo(pkg, 0); true
     } catch (e: Exception) { false }
+    // v195: per-sibling link outcomes computed once —
+    // the status headline and the apps list below read
+    // the same outcomes (one truth, two renderings).
+    val siblingLinks = remember(tick, syncOn, autoOn) {
+        ecosystemSiblings(LAUNCHER_PACKAGE).map { app ->
+            val recognised = siblings.any {
+                it.packageName == app.packageName }
+            val peer = autoPeers.firstOrNull {
+                it.appPackage == app.packageName }
+            val (outcome, reason, probeAt) =
+                parseSiblingLink(store.siblingLink,
+                    app.packageName)
+            val link = siblingLinkStatus(
+                installed = installed(app.packageName),
+                certVerified = recognised,
+                joined = peer != null,
+                syncOn = syncOn && autoOn,
+                lastVerifiedAt =
+                    peer?.lastVerifiedAt ?: 0L,
+                probeOutcome = outcome,
+                probeReason = reason,
+                probeAt = probeAt,
+                now = System.currentTimeMillis())
+            SiblingLinkRow(app, installed(app.packageName),
+                recognised, link, reason)
+        }
+    }
+    val networkHeadline = intentNetworkHeadline(
+        syncOn, autoOn,
+        siblingLinks.count { it.installed },
+        siblingLinks.any {
+            it.link == SiblingLinkStatus.COULDNT_VERIFY },
+        siblingLinks.any {
+            it.link == SiblingLinkStatus.CONNECTING })
     LaunchedEffect(syncOn, autoOn) {
         // v160 one-truth: opening Sync runs a fresh
         // foreground handshake probe to both
@@ -313,15 +349,27 @@ fun SyncSettings(prefs: Prefs) {
     Text(tr("Intent Network connects Boo(k) apps on this device automatically — no pairing, no account. Nothing leaves this phone."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    head("Intent Network status")
-    if (status.isNotBlank() &&
-            !status.contains("could not be verified"))
-        body(status)
-    
-    if (store.lastAt > 0) body("Last sync: " +
+    head("Status & devices")
+    // v195 status card: the one-vocabulary headline,
+    // with the plain reason line underneath it.
+    Text(tr(networkHeadline), color = theme.onSheet,
+        fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp))
+    if (status.isNotBlank()) body(status)
+    if (store.lastAt > 0) body("Last updated: " +
         java.text.SimpleDateFormat("d MMM, HH:mm",
             java.util.Locale.getDefault())
             .format(java.util.Date(store.lastAt)) + ".")
+    Spacer(Modifier.height(8.dp))
+    SettingSwitch("Intent Network on this device",
+        "Pause or turn off the Intent Network.",
+        syncOn) {
+        syncOn = it; store.syncEnabled = it }
+    if (syncOn) SettingSwitch(
+        "Connect Boo(k) apps automatically",
+        "Boo(k) apps on this device recognise each other — no pairing, nothing to set up.",
+        autoOn) {
+        autoOn = it; store.autoEnabled = it }
     Spacer(Modifier.height(8.dp))
     Button(onClick = {
         busy = true
@@ -334,50 +382,26 @@ fun SyncSettings(prefs: Prefs) {
         }.start()
     }, enabled = !busy && syncOn && autoOn,
         shape = RoundedCornerShape(50)) {
-        Text(tr("Sync now")) }
-    Spacer(Modifier.height(8.dp))
-    SettingSwitch("Sync",
-        "Pause or turn off the Intent Network.",
-        syncOn) {
-        syncOn = it; store.syncEnabled = it }
-    if (syncOn) SettingSwitch(
-        "Intent Network on this device",
-        "Boo(k) apps recognise each other automatically.",
-        autoOn) {
-        autoOn = it; store.autoEnabled = it }
+        Text(tr("Update now")) }
     head("Boo(k) apps on this device")
     body("Boo(k) Launcher · this app")
-    for (app in ecosystemSiblings(LAUNCHER_PACKAGE)) {
-        // v160 one-truth status per sibling:
+    for (row in siblingLinks) {
+        // v160 one-truth status per sibling (v195:
+        // outcomes precomputed above — same values the
+        // status headline reads):
         // Connected · live only after a mutual
         // verified exchange (joined +
         // lastVerifiedAt); Couldn't verify only
         // after a fresh probe failure, with the
         // plain reason code underneath.
-        val recognised = siblings.any {
-            it.packageName == app.packageName }
-        val peer = autoPeers.firstOrNull {
-            it.appPackage == app.packageName }
-        val (outcome, reason, probeAt) =
-            parseSiblingLink(store.siblingLink,
-                app.packageName)
-        val link = siblingLinkStatus(
-            installed = installed(app.packageName),
-            certVerified = recognised,
-            joined = peer != null,
-            syncOn = syncOn && autoOn,
-            lastVerifiedAt =
-                peer?.lastVerifiedAt ?: 0L,
-            probeOutcome = outcome,
-            probeReason = reason,
-            probeAt = probeAt,
-            now = System.currentTimeMillis())
+        val app = row.app
+        val link = row.link
         body(app.displayName + " · " +
             tr(siblingLinkLabel(link)))
         when (link) {
             SiblingLinkStatus.COULDNT_VERIFY ->
                 body(syncRefusalLabel(app.displayName,
-                    if (recognised) reason
+                    if (row.recognised) row.reason
                     else SYNC_REASON_CERT_MISMATCH))
             SiblingLinkStatus.PAUSED ->
                 if (syncOn && autoOn)
@@ -399,7 +423,7 @@ fun SyncSettings(prefs: Prefs) {
     for (d in paired) {
         body(d.identity.deviceName +
             if (d.lastImportAt > 0) " · " +
-                tr("last sync") + " " +
+                tr("last updated") + " " +
                 java.text.SimpleDateFormat(
                     "d MMM, HH:mm",
                     java.util.Locale.getDefault())
@@ -559,8 +583,45 @@ fun SyncSettings(prefs: Prefs) {
         shareOn) {
         shareOn = it; store.shareLauncherSuggestions = it
         if (it) store.lastPublishHash = "" }
+    body("Intent Profile has its own page in the Intent Engine menu.")
+    body("Search text, notification text, calendar titles, precise location and learned habits never travel.")
+    head("Backup & recovery")
+    body("Save or restore your launcher settings, layout and categories as a file.")
+    BackupSettings()
+}
+
+/** v195 (blueprint 4.2 child 3): Intent Profile as
+ *  its own Intent Engine page. The launcher only
+ *  RECEIVES the profile (Intent Vault owns editing):
+ *  explainer, the receive switch with its default
+ *  stated, masked fields, reveal/copy behind step-up.
+ *  Moved here unchanged from SyncSettings, where it
+ *  sat inside "What the network shares". */
+@Composable
+fun IntentProfileSettings(prefs: Prefs) {
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    val store = remember { BookSyncStore(context) }
+    var profileOn by remember {
+        mutableStateOf(store.receiveIntentProfile) }
+    var profileRevealed by remember {
+        mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    val clipboard = LocalClipboardManager.current
+    @Composable
+    fun body(text: String) {
+        Text(tr(text),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 4.dp))
+    }
+    Text(tr("Intent Vault holds your Intent Profile. The launcher only receives an encrypted copy, for form autofill suggestions — it never edits or shares it."),
+        color = theme.onSheet.copy(alpha = .72f),
+        fontSize = 13.sp, lineHeight = 19.sp)
+    Spacer(Modifier.height(8.dp))
     SettingSwitch("Intent Profile for autofill",
-        "Your name, home and work address, phone and email from Intent Vault, for form autofill suggestions. It arrives encrypted, is stored encrypted on this phone, and is only shown after you confirm it is you. The launcher never edits or shares it.",
+        "On by default. Your name, home and work address, phone and email from Intent Vault, for form autofill suggestions. It arrives encrypted, is stored encrypted on this phone, and is only shown after you confirm it is you. The launcher never edits or shares it.",
         profileOn) {
         profileOn = it
         store.receiveIntentProfile = it
@@ -589,8 +650,7 @@ fun SyncSettings(prefs: Prefs) {
                         "Confirm it is you to view your profile",
                         onSuccess = {
                             profileRevealed = true },
-                        onError = {
-                            securityNote = it })
+                        onError = { note = it })
                 }, shape = RoundedCornerShape(50)) {
                     Text(tr("View profile"),
                         color = theme.onSheet) }
@@ -601,7 +661,7 @@ fun SyncSettings(prefs: Prefs) {
                         clipboard.setText(
                             androidx.compose.ui.text
                                 .AnnotatedString(s.value))
-                        securityNote = tr(s.label) +
+                        note = tr(s.label) +
                             " " + tr("copied")
                     }, shape = RoundedCornerShape(50)) {
                         Text(tr("Copy") + " " +
@@ -615,10 +675,7 @@ fun SyncSettings(prefs: Prefs) {
             }
         }
     }
-    body("Search text, notification text, calendar titles, precise location and learned habits never travel.")
-    head("Export / import")
-    body("Save or restore your launcher settings, layout and categories as a file.")
-    BackupSettings()
+    note?.let { body(it) }
 }
 
 @Composable

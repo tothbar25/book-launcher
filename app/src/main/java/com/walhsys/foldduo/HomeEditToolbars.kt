@@ -439,7 +439,7 @@ fun GridSizeControls(prefs: Prefs, system: HomeLayoutSystem) {
         }
         // v137 preview: shrinking rescale is
         // snapshot-backed, undoable in Your data.
-        Text(tr("Smaller grid moves apps and widgets to free cells. A snapshot is saved first — undo in Settings, Your data."),
+        Text(tr("Smaller grid moves apps and widgets to free cells. A snapshot is saved first — undo in Settings › Intent Engine › Your data."),
             color = theme.onSheet.copy(alpha = .65f),
             fontSize = 12.sp, lineHeight = 16.sp,
             modifier = Modifier.padding(top = 6.dp))

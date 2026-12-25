@@ -1,3 +1,148 @@
+# Boo(k) Launcher handover - v196 (0.196.0 / 202)
+
+Step 5.1: the Launcher adopts the shared core
+(checkpoints 5.0 + 5.1 of ecosystem/shared-core/
+EXTRACTION-PLAN.md). The Intent ranking core and
+the describe-it concept layer now compile from
+ecosystem/shared-core/kotlin (BookCore 0.1.0)
+instead of living in this repo. Behaviour is
+unchanged by construction: golden vectors were
+frozen from the v195 code BEFORE the move and
+the core copy reproduces them exactly (5.0), and
+every app-side test that pinned the old code
+passes against the core-backed build (5.1).
+Sync is NOT touched by this step — the profile-
+sync vectors (184 outputs) are frozen in 5.0 as
+the contract for the 5.4 consolidation, and the
+sync defaults flip also stays at 5.4 per plan.
+
+## What changed
+
+1. Core created (5.0, ecosystem/shared-core/
+kotlin/, NOT part of this repo): intent-core
+(IntentCore.kt — verbatim port of the v195
+IntentEngine.kt logic, package com.walhsys.
+bookcore.intent; IntentCategories.kt — the 12
+category names, core-owned) and search-rank
+(SearchRank.kt — DescribeConcept, ConceptPack,
+EnglishConceptPack with the 31-concept EN table
+and stop words verbatim, candidate-based
+describeSearchApps returning DescribeMatchCore
+over caller-supplied DescribeCandidate).
+BookCore: VERSION 0.1.0, INTENT_PROFILE_FORMAT 1.
+2. IntentEngine.kt DELETED from this repo.
+CoreAliases.kt (new) typealiases the core types
+into com.walhsys.foldduo (IntentProfile,
+Suggestion, RankedSuggestion, IntentReason,
+Slot, Surface, IntentSignals, IntentSettings,
+CategoryDef, DescribeConcept, EnglishConceptPack),
+so no call site changed. Zero remaining
+references to the deleted file.
+3. DescribeSearch.kt is now the app adapter:
+DescribeMatch stays app-side (carries AppEntry),
+the adapter maps entries to core candidates
+(one per (package, profile) queue head, so
+multi-profile entries keep their identity) and
+core results back to DescribeMatch; the deep-
+settings catalogue + ranker stay app-side and
+rank through the core matcher; DescribeLearning
+storage unchanged. Kept sections are byte-
+identical to v195 (verified by diff).
+4. Apps.kt: Categories.all delegates to the
+core's IntentCategories.all (single home for the
+names); the categorise() heuristics stay here.
+CrashGuard: the crash report gains a
+"Core: 0.1.0" line (plan §1.2 diagnostics rule).
+5. app/build.gradle.kts sourceSets: the two core
+module source dirs are compiled into the app.
+A fresh clone of THIS repo alone no longer
+builds v196+ — the core tree is required
+(R8 note in the plan; core source lives outside
+the published launcher repo from this version).
+
+## Preserves (per item)
+
+- Golden vectors (ecosystem/shared-core/kotlin/
+  vectors/, harness run-vectors.sh, originals
+  read from git @ 1948856): intent-original 276
+  + intent-core 276, search-original 55 +
+  search-core 55, sync-original 184 —
+  ALL VECTOR CHECKS PASSED. The freeze predates
+  the move; the core was never edited to fit.
+- Intent profile format version stays 1 — an
+  existing v195 profile loads in v196 unchanged;
+  NO data migration, NO data rollback on revert.
+- Sync: zero code diff (wire format, log format,
+  signed hash chain, categories, defaults all
+  untouched; defaults flip remains 5.4).
+- Capsule solid contract + v190 motion, home
+  capsule, taskbar window, category persistence
+  (v187), Connected · live, back-rule, no-dock-
+  while-searching: zero diff in this build
+  (V190/V191/V193 suites green, below).
+- Package id, signing cert (b0421d87…25abc,
+  verified identical to v195), install-over.
+
+## Tests (manual JUnitCore, fresh
+classes first; Gradle test executor NPEs in
+this environment — pre-existing)
+
+- V196Test 6/6: the compiled app classes ARE the
+  core classes (type identity through the
+  aliases), BookCore 0.1.0 + profile format 1,
+  category single-home, 31-concept core table,
+  adapter == core direct call incl. per-entry
+  identity for multi-profile packages.
+- IntentEngineTest 10/10, V146Test 7/7,
+  V147Test 14/14, V153SyncTest 4/4, V192Test
+  12/12, V194Test 15/15, V195Test 9/9 — the
+  suites that pinned the in-repo engine pass
+  unchanged against the core-backed build.
+- V190Test 5/5, V191Test 10/10, V193Test 9/9.
+- LogicTest 100 run, 1 failure = the pre-
+  existing M22 (noUntranslatedTrKeysV60,
+  IntentUi.kt key, present since v195; this
+  diff adds zero tr() calls). No new failures.
+- Full release build SUCCESS (assembleRelease +
+  bundlePlayRelease + unit-test compile),
+  19m40s offline, lint excluded (not in the
+  offline cache — pre-existing).
+
+## Artifacts
+
+- out/book-launcher-v196.apk (6,718,041 B)
+  sha256 1d2004c42745dddb2466f3b61b25b80a4971
+  923a725d2a3b44c69038928af3df
+- out/book-launcher-v196.aab (6,928,806 B)
+  sha256 2ac4ab77cb43a49413bef2a75183b45035ad
+  45c810d5d16cb185ee9539503d66
+- aapt2: com.walhsys.foldduo vc 202 / 0.196.0;
+  signer SHA-256 b0421d87…25abc identical v195.
+- NOT pushed to Play. Direct install-over v195.
+- Rollback: reinstall the v195 APK over v196
+  (same signing, profile format unchanged) —
+  no data rollback needed. In-repo rollback:
+  revert this commit; the core tree is additive
+  and untouched by the revert.
+
+## Morning test script (observable)
+
+v196 should be indistinguishable from v195 in
+use — that IS the test. (1) Install over v195:
+no setup loss, For now suggestions identical in
+content and order to before, "Why this?" lines
+show the same reasons with magnitudes. (2)
+Describe-it: "edit my photos", "screen brighter"
+— same results as v195 (deep setting still
+offered). (3) Search boosts still reorder by
+learned Intent. (4) Intent Engine menu: the five
+children from v195, Connected · live in Intent
+Network. (5) Library categories unchanged,
+drag/sort still persists (v187). (6) Capsule
+over an app: expand + retract as in the v190
+test — untouched here, must not regress.
+Device-unproven until Barney's device says so.
+
 # Boo(k) Launcher handover - v195 (0.195.0 / 201)
 
 Launcher menu step: menu-IA blueprint (Launcher

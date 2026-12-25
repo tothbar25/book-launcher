@@ -54,7 +54,14 @@ fun presentCategoryNamesOf(names: List<String>): List<String> {
 }
 
 object Categories {
-    val all = listOf("Social","Media","Games","Shopping","Food & Drink","Finance","Travel","Health","Productivity","Tools","System","Other")
+    // v196 (Step 5.1): the category NAME set's single home
+    // is the shared core (intent-core's IntentCategories) —
+    // the Intent profile's category weights and the shared
+    // brain's category layer key on these names, so every
+    // app must mean the same set. The categorise()
+    // heuristics below stay Launcher-side.
+    val all: List<String> =
+        com.walhsys.bookcore.intent.IntentCategories.all
 
     /**
      * v4: explicit package/label rules run BEFORE ApplicationInfo.category.

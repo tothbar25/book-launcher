@@ -1,3 +1,378 @@
+# Boo(k) Launcher handover - v210 (0.210.0 / 216)
+
+THE TAP-TIME STEP FIX + ADDENDUM A (the
+pill body takes the tap). Barney's device
+verdict on v209 (26 Dec 11:10, §65): "Still
+see a jump" — §65 FAILED on motion, no Play
+push. His cut clip of the exact tap moment
+(11:11, HQ-measured at 30fps with pixel
+diffs) isolated it: frames static until
+the touch ripple lands, the pill's OUTER
+box identical in every frame (x 781-1062,
+y 144-243, 282x100), the window never
+moves — and in ONE frame (~67ms after the
+press) nearly the whole pill INTERIOR
+re-lays out: icons re-space across the
+pill, the "+5" gains a filled grey disc.
+The sheet expansion is not even in the
+cut. The trace (audits/capsule-v209-jump-
+2026-12-26.md) convicted it in code,
+without the log: v209 unified the mini's
+WIDTH onto the host's published plan but
+deliberately left the branch deriving
+WHAT it renders (shown pair + counts via
+capsuleCanonicalOrder over selectedKey /
+lastLiveKey / lastNormalKey, MainActivity
+mini branch) LIVE from IslandState — and
+the tap itself writes exactly those keys
+(tapMinimised, Island.kt:3507-3531), with
+ZERO beats of latency, while the morph
+starts only after the asynchronous host
+beat (onChanged -> scope.launch ->
+refresh -> applyTarget -> recomposition
+-> LaunchedEffect -> morphTarget). At
+least one presented frame therefore shows
+the at-rest mini wearing the post-tap
+arrangement before the morph's first
+frame exists. Home is immune: it reads
+mode==Expanded in composition, so the
+writes and the expanded flag land in ONE
+recomposition and the new arrangement's
+first drawn frame is the morph's first
+frame. A latency/consumption-timing
+fault, NOT a driver fault — the morph
+driver, specs and home are untouched.
+Sections S1-S3 ship TOGETHER (the trace
+is explicit: patching only the tap beat
+leaves the Q3 republication armed behind
+it), plus Addendum A folded in under the
+build-consolidation rule with its own
+section and verdict below. Commits: the
+S1-S3 + Addendum A code/tests commit, the
+version/changelog commit, this HANDOVER.
+
+## SECTION S1 — Publish the content with
+## the geometry
+
+CapsuleMiniPlan (Island.kt) gains
+shownKeys: the shown events' keys, in
+render order, derived from the same
+snapshot the width already comes from.
+The host's derivation is extracted as the
+pure capsuleMiniPlanForEvents(events,
+selectedKey, lastLiveKey, lastNormalKey,
+fontScale, screenWidthDp) — canonical
+order, shown pair, exact badge counts
+(miniShownBadgeCounts), timer text, shown
+keys, wrapping capsuleMiniPlanFor as
+before — and IslandOverlay.deriveMiniPlan
+now only reads live state into its
+arguments and delegates. The publication
+becomes the pure core
+CapsuleMiniPlanPublication (Island.kt):
+publish()
+per applyTarget beat; current() derives +
+publishes only when no beat has published
+yet (the first-birth shape, unchanged);
+the bare publishedMiniPlan field is
+DELETED and publishMiniPlan() /
+currentMiniPlan() delegate to the core,
+so the executing tests drive the host's
+own publish/consume timing. The overlay
+mini branch (SideIsland) renders WHAT
+from the consumed plan exactly as it
+already renders HOW WIDE: the plan's
+keys resolve against the live event list
+(so the rendered objects — icons, the
+call timer — stay current; only the
+SELECTION and the counts are the plan's),
+and SharedMiniBubble receives branchShown
+/ branchTotal / branchCounts. Fallback,
+recorded plainly: when a plan's keys no
+longer resolve (its events were dismissed
+inside the beat), that frame renders the
+live derivation and the next beat
+republishes — the tap contract is not
+affected (a dismissal is traffic, and
+the events it would render are gone).
+Republication happens only in refresh
+beats — the same beat that flips
+overlayTarget — restoring home's fusion.
+At-rest traffic still updates the mini in
+its own refresh beat exactly as today
+(guarded by the executing test (c)
+below): the change is WHEN tap-caused
+writes become visible, not WHETHER
+traffic updates. Home passes no plan;
+its path is not touched and stays
+byte-identical in effect (pinned).
+
+VERDICT: shipped. The consumed content
+can no longer move between beats — test
+(a) executes the convicted invariant
+against the host's own publication core.
+
+## SECTION S2 — Latch at morph start
+
+NEW pure CapsuleMiniOutgoingLatch
+(Island.kt). SideIsland remembers one
+instance and drives it from the morph
+transition's own edges (LaunchedEffect
+on morphTransition.targetState /
+isRunning, fed only when a host plan is
+present — overlay-only in effect); the
+branch consumes consumedMiniPlan =
+latch.consumed(hostMiniPlan) for its
+layout, wide judgement and content.
+Policy (the core owns it): running +
+target-expanded holds the FIRST plan
+captured for the flight (repeated
+in-flight calls never replace it); any
+other state — settle, or a mid-flight
+flip back to minimised (the mini becomes
+the incoming branch and must converge on
+the current plan) — releases. A
+mid-morph republication therefore cannot
+re-render or re-measure the outgoing
+branch (the SizeTransform's initial-size
+content), closing the trace's Q3 hazard
+(v209's absorb stopped the WINDOW
+reacting; the publication and the branch
+were never gated). The latch releases at
+morph settle; the settled state consumes
+the then-current plan. The incoming
+(expanded) branch still renders live
+state, as it should. The morph driver,
+its specs and the home path are
+untouched.
+
+VERDICT: shipped. Test (b) executes the
+mid-flight republication against the
+latch core the composition delegates to.
+
+## SECTION S3 — Witness completeness
+
+overlayMiniWidthDerivationDiagLine
+(DiagLog.kt) gains keys=[...] — the
+plan's shown keys beside the existing
+shown/total and badge counts — closing
+the "which app" naming gap both the
+v208 and v209 traces hit. In
+executeGeometry the line now ALSO fires
+on a content-only step: an execute whose
+published plan's shownKeys differ from
+the keys the last derive line carried
+(tracked in the host's lastDeriveWitness
+Keys field) leaves the same line even
+when miniW did not move — the same-width
+swap the v209 trace §5 named. Logging
+only; the geometry path is untouched.
+HONEST LIMIT, unchanged from v209:
+absorbed steps that execute nothing
+still log nothing — the witness rides
+executes, by design, and their absence
+at Pancake/Expanded/Hidden remains the
+S2b signal. Overlay-only, read from the
+published plan only; the builder is
+executed by the S3 test.
+
+VERDICT: shipped.
+
+## ADDENDUM A — The pill body takes the
+## tap (separate verdict)
+
+Barney, 26 Dec 11:23: taps on the
+minimised pill register only exactly on
+the icons. Trace audits/capsule-mini-
+touchregion-2026-12-26.md CONVICTED:
+SharedMiniBubble's black surface had NO
+tap handler at all — the only targets
+were the per-event icon rows (~26x26dp
+each); the padding bands, the inter-icon
+gaps and the "+N" overflow text (a bare
+Text) were dead — ~33% of Barney's
+current pill (2 shown, one badge, "+5")
+live, identically on home and overlay
+(the same shared component). The overlay
+window was REFUTED as a constraint
+(exact-rect touchable since v203); the
+pancake was REFUTED as sharing the flaw
+(its whole strip is one live target).
+INTEGRATED CLEANLY at this build's stage
+— it touches only SharedMiniBubble's
+surface modifier, no S1-S3 code.
+Fix, per the trace §5 S1: a container-
+level combinedClickable on the bubble
+surface (MainActivity.kt, after
+capsuleSwipe in the same modifier chain)
+with onClick = IslandState.tapMinimised
+(first.key) — the displayed event's key,
+the same key capsuleSwipe already uses
+as its eventKey. NO container long-press:
+long-press keeps its per-event dismiss
+meaning on the rows. Per-icon meanings
+are preserved by nested-clickable hit
+order: a tap on an icon row still hits
+that row's own handler (expand selecting
+that event; long-press dismisses it);
+the container catches only what no child
+claimed. The pairing with capsuleSwipe
+is the rows' own pairing one level up
+(the swipe detector consumes nothing
+before a swipe fires; drag slop cancels
+clickables) — swipe-to-pancake
+untouched. No visual layout, geometry,
+plan or morph code changes. A11Y,
+flagged per the trace's guidance: the
+container carries NO role and NO label
+of its own, and the rows' labelled
+buttons are untouched — it is a touch
+target, not a competing TalkBack stop;
+its plain onClick semantics carries no
+description. If the device a11y pass
+shows a competing stop, the named
+follow-up is a pointerInput tap detector
+instead — not needed for the touch fix
+itself. Tests: a LABELLED structural pin
+in V210Test (pinPillBodyTapTarget — the
+surface segment carries the container
+clickable with first.key and no
+onLongClick); hit coverage is composable
+wiring and cannot execute in this
+harness (the standing precedent).
+tapMinimised itself is already covered
+by V105CapsuleTest / V202ItemTTest and
+is not duplicated. Device acceptance is
+folded into §69 as its own line.
+
+VERDICT (Addendum A): shipped; pin
+green; device-unproven like the rest of
+this build — §69 carries its acceptance.
+
+## Tests — honest labelling
+
+V210Test: 10 cases, all passing.
+EXECUTING (the pure cores the host and
+branch actually delegate to):
+planCarriesShownContent (the trace's tap
+fixture as a pure derivation — 2x app A
++ 1x app B; pre-tap selection derives
+shownKeys [a1,b1] / badges [2,1]; the
+tap-style write derives [b1,a1] / [1,2],
+the pair-swap step itself; snapshot
+agreement with capsuleMiniPlanFor; the
+empty-events intent plan carries no
+keys); (a) tapWriteBetweenBeatsDoesNot
+StepContent — publish the pre-tap plan,
+land the tap's writes between beats,
+consumed content does NOT move (current
+with a throwing derive proves no
+re-derivation over a publication) until
+the refresh beat republishes, when it
+moves whole — the exact invariant v209
+violated; (c) trafficRepublicationStill
+Updates — a third A notification updates
+the consumed counts in its own beat, not
+before (the over-freezing guard);
+publicationFirstBirthDerivesOnce;
+(b) midMorphRepublicationCannotRebase
+Outgoing + latchReleaseEdges — the
+flight's first capture holds against a
+mid-flight republication and a repeated
+in-flight call, settle releases and the
+settled state consumes the then-current
+plan, a mid-flight flip to minimised
+releases, a born-expanded composition
+never latches; derivationWitnessNames
+ShownKeys (S3's builder, executed).
+STRUCTURAL PINS, LABELLED AS PINS (the
+host is a Service and the branch a
+composable — neither executes in this
+harness, the v208/v209 precedent):
+pinHostDerivesAndDelegates (deriveMini
+Plan IS capsuleMiniPlanForEvents;
+publish/current delegate to the
+publication core; the bare field is
+gone), pinBranchConsumesLatchedPlan
+Content (the latch is fed from the
+transition's edges, consumed(it) is
+read, the bubble renders branchShown /
+branchCounts; home's LauncherCapsule
+passes no plan), pinPillBodyTapTarget
+(Addendum A, above). The wiring's
+executing test is the device pass (§69).
+PIN MAINTENANCE, disclosed: two V209Test
+pin literals follow the branch's
+consumption point (hostMiniPlan?.layout
+/ hostMiniPlan?.bubbleWidthDp ->
+consumedMiniPlan?... in pinHomePassesNo
+Plan) — the property they guard (the
+branch consumes the plan when present)
+is unchanged, and V209Test's S3 witness
+assertions pass unmodified (the keys
+segment is additive). No other existing
+test was touched.
+
+## Gates
+
+- Full suite (manual JUnitCore): 787 run
+  / 12 failures. Count reconciles: 777
+  (v209 tree, re-measured on this harness
+  before any v210 edit) + 10 new V210Test
+  cases = 787. ZERO new failures, ZERO
+  regressions: the 12 names are exactly
+  the baseline set re-measured pre-build
+  — LogicTest noUntranslatedTrKeysV60,
+  V136ExportTest sourceScanFindsNo
+  UnclassifiedPrefKey, V160Test
+  pairedDeviceLastVerifiedRoundTrip,
+  V163Test visualWindowNeverTouchable,
+  V164Test dotsWindowed +
+  thresholdAndVersion, V166Test
+  capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185. BASELINE NOTE,
+  stated plainly: the v209 HANDOVER
+  recorded 777/11 because in that run
+  V160Test pairedDeviceLastVerifiedRound
+  Trip PASSED (its HANDOVER documents the
+  classpath artefact — the local-maven
+  org.json jar resolving ahead of the
+  android.jar stub). On this harness,
+  pre-build and post-build runs agree at
+  12 with V160 failing its documented
+  artefact way; the v210 diff touches no
+  sync/crypto code, and no baseline name
+  changed in either direction versus the
+  pre-build re-measurement.
+- Cert verified on BOTH shipped
+  artefacts: b0421d87…25abc (apksigner on
+  the APK, keytool on the AAB), identical
+  to v209; aapt badging confirms
+  versionCode 216 / 0.210.0; direct
+  install-over v209.
+- APK: book-launcher-v210.apk, 6,799,961 B,
+  SHA-256 df6c4eeb…47ba8.
+  AAB: book-launcher-v210.aab, 6,850,097 B,
+  SHA-256 2c50bb4a…52506.
+  (~/workspace/fold-duo-launcher/out/)
+- Release built with the lint-vital
+  exclusions (-x lintVitalAnalyzeRelease
+  -x lintVitalReportRelease -x
+  lintVitalRelease), following the
+  v207/v208/v209 practice: the lint
+  analyser itself crashes on this
+  toolchain (AGP 8.7.3 lint vs the Kotlin
+  2.2.20 analysis API); lint vital does
+  not alter artefact content. Recorded
+  here the same way.
+- Not pushed to Play. DEVICE-UNPROVEN —
+  §69 is the acceptance pass.
+
+---
+
 # Boo(k) Launcher handover - v209 (0.209.0 / 215)
 
 THE EXPANSION JUMP FIX. Barney's device

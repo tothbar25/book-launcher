@@ -1862,7 +1862,34 @@ fun miniCapsuleLayout(shownCount: Int, total: Int,
  *  the same number because they are the same
  *  value. Home does not consume the plan — it
  *  keeps its in-composition derivation. Pure
- *  data. */
+ *  data.
+ *  v210 (S1, capsule-v209-jump trace Q0/Q0c):
+ *  the plan now also carries WHAT the mini
+ *  renders — the shown events' keys, in
+ *  order — not only how wide it renders.
+ *  v209 unified the width onto this plan but
+ *  left the branch deriving the shown set
+ *  live from IslandState, and the tap's own
+ *  writes (tapMinimised: selectedKey +
+ *  group-selection keys) reach that live
+ *  derivation with ZERO beats of latency
+ *  while the morph starts only after the
+ *  host's asynchronous refresh beat — so the
+ *  at-rest pill presented the post-tap
+ *  arrangement for at least one frame before
+ *  the morph's first frame existed: the
+ *  filmed tap-time step. The keys ride the
+ *  same snapshot the width already came
+ *  from, so content and geometry publish in
+ *  the same beat — the beat that flips the
+ *  window — restoring home's fusion (home
+ *  reads the mode in the same composition
+ *  pass as the content change). The branch
+ *  resolves the keys against the live event
+ *  list, so icons and the call timer stay
+ *  the current objects; the SELECTION (which
+ *  events, in which order) and the counts
+ *  are the plan's. */
 data class CapsuleMiniPlan(
     val layout: MiniCapsuleLayout,
     val bubbleWidthDp: Float,
@@ -1872,7 +1899,11 @@ data class CapsuleMiniPlan(
     val hasCall: Boolean,
     val hasMedia: Boolean,
     val timerText: String?,
-    val fontScale: Float)
+    val fontScale: Float,
+    /** v210 (S1): the shown events' keys, in
+     *  render order — the plan's content,
+     *  published with its geometry. */
+    val shownKeys: List<String> = emptyList())
 
 /** v209: the ONE mini derivation, as a pure
  *  function of one input snapshot. The host
@@ -1892,7 +1923,9 @@ fun capsuleMiniPlanFor(
         badgeCounts: List<Int> = emptyList(),
         timerText: String? = null,
         fontScale: Float = 1f,
-        screenWidthDp: Int = 0): CapsuleMiniPlan {
+        screenWidthDp: Int = 0,
+        shownKeys: List<String> = emptyList()):
+        CapsuleMiniPlan {
     val layout = miniCapsuleLayout(
         shownCount, totalCount, hasCall, hasMedia,
         badgeCounts, timerText, fontScale,
@@ -1911,7 +1944,172 @@ fun capsuleMiniPlanFor(
         hasCall = hasCall,
         hasMedia = hasMedia,
         timerText = timerText,
-        fontScale = fontScale)
+        fontScale = fontScale,
+        shownKeys = shownKeys)
+}
+
+/** v210 (S1): the ONE mini derivation over an
+ *  event snapshot — the pure core the overlay
+ *  host's deriveMiniPlan() delegates to. The
+ *  host reads live state (events + the three
+ *  selection keys + fontScale + surface cap)
+ *  into these arguments ONCE per beat; this
+ *  function decides the shown pair by the one
+ *  canonical order, their exact badge counts,
+ *  the timer text and — since v210 — the
+ *  shown KEYS, and wraps them in the plan.
+ *  Extracted from the host so the executing
+ *  tests can drive the exact derivation the
+ *  host runs, over the exact tap-style writes
+ *  that convicted v209: two calls over the
+ *  same snapshot agree by construction, and
+ *  a selection write BETWEEN snapshots moves
+ *  the derived content whole — the property
+ *  the publication (below) then times.
+ *  Pure (the call timer text reads the wall
+ *  clock through the event, as the host's
+ *  derivation always has). */
+fun capsuleMiniPlanForEvents(
+        events: List<IslandEvent>,
+        selectedKey: String?,
+        lastLiveKey: String?,
+        lastNormalKey: String?,
+        fontScale: Float,
+        screenWidthDp: Int): CapsuleMiniPlan {
+    // v148: intent-only pill plan (no events).
+    if (events.isEmpty())
+        return CapsuleMiniPlan(
+            layout = MiniCapsuleLayout(
+                CAPSULE_INTENT_MINI_WIDTH_DP,
+                showOverflow = false,
+                showBadges = false),
+            bubbleWidthDp =
+                CAPSULE_INTENT_MINI_WIDTH_DP,
+            shownCount = 0, totalCount = 0,
+            badgeCounts = emptyList(),
+            hasCall = false, hasMedia = false,
+            timerText = null,
+            fontScale = fontScale,
+            shownKeys = emptyList())
+    // v141: one canonical order — window,
+    // container, bubble and (v210) the rendered
+    // content all come from the same two slots.
+    val ordered = capsuleCanonicalOrder(events,
+        selectedKey, lastLiveKey, lastNormalKey)
+    val appCounts = miniCapsuleApps(
+        ordered.map { it.pkg })
+    val shown = appCounts.take(2).map { (pkg, _) ->
+        ordered.first { it.pkg == pkg } }
+    return capsuleMiniPlanFor(
+        shownCount = shown.size,
+        totalCount = appCounts.size,
+        hasCall = shown.any { it.isCall },
+        hasMedia = shown.any { it.isMedia },
+        badgeCounts = miniShownBadgeCounts(
+            shown, appCounts),
+        timerText = shown.firstOrNull { it.isCall }
+            ?.let { capsuleMiniTimerText(
+                it.callElapsedMs()) },
+        fontScale = fontScale,
+        screenWidthDp = screenWidthDp,
+        shownKeys = shown.map { it.key })
+}
+
+/** v210 (S1): the mini plan PUBLICATION —
+ *  the timing half of the fix, as a pure
+ *  core the overlay host owns and delegates
+ *  to. Beats publish (publishMiniPlan, once
+ *  per applyTarget beat); consumers read
+ *  the last published value (current). A
+ *  state write BETWEEN beats — the tap's
+ *  selection writes above all — changes
+ *  NOTHING any consumer can see until the
+ *  next beat republishes: that is the whole
+ *  contract (the morph starts from the pill
+ *  exactly as displayed at tap time; the
+ *  tap's own effects first become visible
+ *  in the flip beat, whose composition
+ *  engages the morph). Ordinary traffic
+ *  republishes in its own beat exactly as
+ *  before, so the at-rest mini still tracks
+ *  genuine notification changes — the fix
+ *  changes WHEN tap-caused writes become
+ *  visible, never WHETHER traffic updates.
+ *  current() derives + publishes only when
+ *  no beat has published yet (the first
+ *  window birth can precede the first
+ *  applyTarget on some raise paths); it
+ *  never re-derives over an existing
+ *  publication. Plain value, main-thread
+ *  confined like the host's other beat
+ *  state. Pure, tested. */
+class CapsuleMiniPlanPublication {
+    var published: CapsuleMiniPlan? = null
+        private set
+
+    fun publish(plan: CapsuleMiniPlan):
+            CapsuleMiniPlan {
+        published = plan
+        return plan
+    }
+
+    fun current(
+            derive: () -> CapsuleMiniPlan):
+            CapsuleMiniPlan =
+        published ?: publish(derive())
+}
+
+/** v210 (S2, capsule-v209-jump trace Q3):
+ *  the OUTGOING-branch latch — the same hole
+ *  as the tap beat, one beat later, closed
+ *  in the composition. While an expansion
+ *  morph is in flight, the mini branch is
+ *  the SizeTransform's initial-size content:
+ *  if a republication lands mid-flight
+ *  (a badge or selection change crossing
+ *  the ~260ms window — the input flickers
+ *  on a seconds timescale), an unlatched
+ *  branch re-renders and re-measures, the
+ *  running size animation re-bases, and the
+ *  clip's travelling edge corrects in one
+ *  step. The latch freezes the plan the
+ *  outgoing branch consumes at morph start
+ *  for the flight's duration; the settled
+ *  state consumes the then-current plan.
+ *  Policy: running + target-expanded holds
+ *  the FIRST plan captured for the flight
+ *  (later calls during the same flight
+ *  never replace it); any other state —
+ *  settled, or the target flipped back to
+ *  minimised mid-flight (the mini becomes
+ *  the INCOMING branch, which must converge
+ *  on the current plan) — releases. Pure,
+ *  tested; the composition drives it from
+ *  the morph transition's own edges and
+ *  reads consumed() inside the branch. */
+class CapsuleMiniOutgoingLatch {
+    private var latched: CapsuleMiniPlan? = null
+
+    val isLatched: Boolean
+        get() = latched != null
+
+    fun onTransitionState(
+            targetExpanded: Boolean,
+            running: Boolean,
+            current: CapsuleMiniPlan) {
+        latched = when {
+            running && targetExpanded ->
+                latched ?: current
+            else -> null
+        }
+    }
+
+    /** The plan the mini branch consumes
+     *  right now: the latched plan while a
+     *  flight holds it, else the current
+     *  (published) plan. */
+    fun consumed(current: CapsuleMiniPlan):
+            CapsuleMiniPlan = latched ?: current
 }
 
 /** Inward shift so a wider-than-rail bubble keeps the

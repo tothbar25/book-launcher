@@ -255,7 +255,8 @@ fun overlayGeometryExecuteDiagLine(
  *  by arithmetic after the fact. The line names
  *  the plan's whole input set (shown/total,
  *  badge counts, call/media, timer text, font
- *  scale) and its two outputs (container width,
+ *  scale — and since v210 S3 the shown KEYS)
+ *  and its two outputs (container width,
  *  the drop decisions), so the next width step
  *  in a log is attributable on its face. The
  *  host writes it beside the execute line when
@@ -272,6 +273,15 @@ fun overlayMiniWidthDerivationDiagLine(
         " shown=${plan.shownCount}" +
         " total=${plan.totalCount}" +
         " badges=" + plan.badgeCounts.joinToString(
+            ",", "[", "]") +
+        // v210 (S3): the shown KEYS — v209's
+        // line named the counts but never
+        // WHICH apps, the naming gap both the
+        // v208 and v209 traces hit; since the
+        // plan carries the content (S1), a
+        // displayed flip is attributable on
+        // the face of this line.
+        " keys=" + plan.shownKeys.joinToString(
             ",", "[", "]") +
         " call=${plan.hasCall}" +
         " media=${plan.hasMedia}" +

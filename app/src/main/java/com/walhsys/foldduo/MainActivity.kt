@@ -4316,6 +4316,23 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // still derives WHAT it renders (shown
     // events, counts) live; only the width
     // maths is the plan's.
+    // v210 (S1/S2, capsule-v209-jump trace
+    // Q0/Q0c): WHAT renders is the plan's now
+    // too. v209's live content derivation let
+    // the tap's own selection writes re-render
+    // the at-rest pill a beat BEFORE the host
+    // beat could start the morph — the filmed
+    // tap-time step. The branch below consumes
+    // the plan's shown keys + counts (resolved
+    // against the live events, so icons and
+    // the call timer stay current objects),
+    // through the outgoing latch (S2): the
+    // plan is frozen at morph start for the
+    // flight, so a mid-flight republication
+    // cannot re-render or re-measure the
+    // outgoing branch. Home passes no plan:
+    // none of this engages, and home's path
+    // is byte-identical in effect.
     hostMiniPlan: CapsuleMiniPlan? = null) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
@@ -4417,6 +4434,34 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     val morphTransition = androidx.compose.animation.core
         .updateTransition(retract.morphTarget,
             label = "capsuleMorph")
+    // v210 (S2, capsule-v209-jump trace Q3):
+    // the outgoing-branch plan latch. Driven
+    // from the morph transition's own edges:
+    // while an expansion flight runs, the
+    // FIRST plan of the flight is held for
+    // the mini branch (the SizeTransform's
+    // initial-size content), so a republication
+    // landing mid-flight cannot re-render or
+    // re-measure the outgoing branch and
+    // re-base the running size animation; at
+    // settle (or a mid-flight flip back to
+    // minimised, where the mini becomes the
+    // incoming branch) the latch releases and
+    // the branch consumes the current plan.
+    // Overlay only in effect: the latch is
+    // fed and read only when a host plan is
+    // present; home passes none and its
+    // branch never consults it.
+    val miniOutgoingLatch = remember {
+        CapsuleMiniOutgoingLatch() }
+    LaunchedEffect(morphTransition.targetState,
+            morphTransition.isRunning) {
+        hostMiniPlan?.let { plan ->
+            miniOutgoingLatch.onTransitionState(
+                morphTransition.targetState,
+                morphTransition.isRunning, plan) } }
+    val consumedMiniPlan = hostMiniPlan?.let {
+        miniOutgoingLatch.consumed(it) }
     LaunchedEffect(Unit) {
         // v199: the running report is the morph
         // OR the retract transform — the pancake
@@ -4566,6 +4611,55 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         ordered.first { it.pkg == pkg } }
                     val shownCounts = miniShownBadgeCounts(
                         shown, appCounts)
+                    // v210 (S1): with a host plan,
+                    // WHAT renders is the plan's
+                    // content — the shown keys and
+                    // their counts, published with
+                    // the geometry in the host's
+                    // beat and consumed through
+                    // the S2 latch — NOT the live
+                    // derivation above. The tap's
+                    // selection writes can no
+                    // longer re-render this branch
+                    // ahead of the beat that flips
+                    // the window and starts the
+                    // morph (the v209 tap-time
+                    // step). The keys resolve
+                    // against the live events, so
+                    // the rendered objects (icons,
+                    // call timer) stay current;
+                    // only the selection and the
+                    // counts are the plan's. A
+                    // plan whose keys no longer
+                    // resolve (its events were
+                    // dismissed inside the beat)
+                    // falls back to the live
+                    // derivation for that frame —
+                    // the next beat republishes.
+                    // Without a plan (home) none
+                    // of this engages: the live
+                    // derivation renders, exactly
+                    // as it always has.
+                    val activePlan = consumedMiniPlan
+                        ?.takeIf {
+                            it.shownKeys.isNotEmpty() }
+                    val planShown = activePlan?.shownKeys
+                        ?.mapNotNull { planKey ->
+                            events.firstOrNull {
+                                it.key == planKey } }
+                    val usePlanContent =
+                        !planShown.isNullOrEmpty()
+                    val branchShown =
+                        if (usePlanContent) planShown!!
+                        else shown
+                    val branchCounts =
+                        if (usePlanContent)
+                            activePlan!!.badgeCounts
+                        else shownCounts
+                    val branchTotal =
+                        if (usePlanContent)
+                            activePlan!!.totalCount
+                        else appCounts.size
                     // v61/v69: bubble wider than the rail
                     // (2 icons + "+", call timer) keeps a
                     // 7dp dock edge inset (v83) and is never clipped:
@@ -4596,7 +4690,13 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     // (home), the in-composition
                     // derivation below runs exactly
                     // as it always has.
-                    val miniLayout = hostMiniPlan
+                    // v210 (S2): the plan read here
+                    // is the LATCHED consumption —
+                    // during an expansion flight
+                    // this stays the morph-start
+                    // plan even if the host
+                    // republishes mid-flight.
+                    val miniLayout = consumedMiniPlan
                         ?.layout ?: miniCapsuleLayout(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
@@ -4624,7 +4724,7 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     // decisions); home computes it
                     // here, as before.
                     val wideMini =
-                        (hostMiniPlan?.bubbleWidthDp
+                        (consumedMiniPlan?.bubbleWidthDp
                             ?: miniBubbleWidthDp(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
@@ -4674,9 +4774,10 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                                 Alignment.CenterStart
                             wideMini -> Alignment.CenterEnd
                             else -> Alignment.Center }) {
-                        SharedMiniBubble(shown, appCounts.size,
+                        SharedMiniBubble(branchShown,
+                            branchTotal,
                             islandLeft, tick = mediaTick,
-                            counts = shownCounts,
+                            counts = branchCounts,
                             showOverflow =
                                 miniLayout.showOverflow,
                             showBadges =
@@ -5275,7 +5376,53 @@ private fun SharedMiniBubble(shown: List<IslandEvent>,
                 onVertical = {
                     IslandState.swipeOutToPancake() },
                 onAway = { IslandState.swipeOutToPancake() },
-                thresholdDp = 26f, eventKey = first.key)) {
+                thresholdDp = 26f, eventKey = first.key)
+            // v210 Addendum A (capsule-mini-
+            // touchregion trace §5 S1, Barney
+            // 26 Dec 11:23): the pill BODY is a
+            // tap target. Pre-v210 the only
+            // targets were the per-event icon
+            // rows (~26x26dp each) — the
+            // padding bands, the inter-icon
+            // gaps and the "+N" overflow text
+            // were touch-dead, about two-thirds
+            // of the pill's area, identically
+            // on home and overlay (this shared
+            // component). The container now
+            // carries the pill's own meaning —
+            // expand, selecting the displayed
+            // event (first.key, the same key
+            // capsuleSwipe already uses) — and
+            // nested-clickable hit order keeps
+            // the rows' meanings: a tap landing
+            // on an icon row hits that row's
+            // own handler (expand selecting
+            // THAT event; its long-press still
+            // dismisses it); the container only
+            // ever sees taps no child claimed.
+            // NO container long-press: dismiss
+            // keeps its per-event meaning on
+            // the rows alone. The pairing with
+            // capsuleSwipe is the rows' own
+            // pairing one level up (the swipe
+            // detector consumes nothing before
+            // a swipe fires; drag slop cancels
+            // the clickable) — swipe-to-pancake
+            // is untouched, and no visual,
+            // geometry, plan or morph code
+            // changes. A11y, per the trace's
+            // guidance: the container gets NO
+            // role and NO label of its own and
+            // the rows' labelled buttons are
+            // untouched — the container is a
+            // touch target, not a competing
+            // TalkBack stop (its plain onClick
+            // semantics carries no description;
+            // flagged in the HANDOVER).
+            .combinedClickable(
+                onClick = {
+                    IslandState.tapMinimised(
+                        first.key) })) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp,
                 Alignment.CenterHorizontally),

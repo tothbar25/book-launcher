@@ -952,8 +952,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // published value, and the composition
     // re-reads it on the recompositions the
     // same state changes already drive.
-    private var publishedMiniPlan:
-        CapsuleMiniPlan? = null
+    // v210 (S1): the publication is the pure
+    // CapsuleMiniPlanPublication core
+    // (Island.kt) — the host delegates, so
+    // the executing tests drive the same
+    // publish/consume timing the host runs.
+    private val miniPlanPublication =
+        CapsuleMiniPlanPublication()
+    // v210 (S3): the shown keys the last
+    // derive witness line carried — the
+    // content-only firing condition in
+    // executeGeometry compares against it,
+    // so a same-width content swap still
+    // leaves its line. Witness bookkeeping
+    // only.
+    private var lastDeriveWitnessKeys:
+        List<String>? = null
     // v150: no applied-kind compose state — the
     // root fills the gravity-anchored window, so
     // a resize needs no compensating recompose.
@@ -1308,46 +1322,29 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  width miniContainerDp() is DELETED: its
      *  four call sites read the published plan. */
     private fun deriveMiniPlan(): CapsuleMiniPlan {
-        val events = IslandState.events.value
-        val fontScale =
-            resources.configuration.fontScale
-        // v148: intent-only pill container/window
-        // width agrees with home.
-        if (events.isEmpty())
-            return CapsuleMiniPlan(
-                layout = MiniCapsuleLayout(
-                    CAPSULE_INTENT_MINI_WIDTH_DP,
-                    showOverflow = false,
-                    showBadges = false),
-                bubbleWidthDp =
-                    CAPSULE_INTENT_MINI_WIDTH_DP,
-                shownCount = 0, totalCount = 0,
-                badgeCounts = emptyList(),
-                hasCall = false, hasMedia = false,
-                timerText = null,
-                fontScale = fontScale)
-        // v141: one canonical order (Island.kt) —
-        // window, container and bubble all size and
-        // show the same two slots.
-        val ordered = capsuleCanonicalOrder(events,
-            IslandState.selectedKey.value,
-            IslandState.lastLiveKey.value,
-            IslandState.lastNormalKey.value)
-        val appCounts = miniCapsuleApps(
-            ordered.map { it.pkg })
-        val shown = appCounts.take(2).map { (pkg, _) ->
-            ordered.first { it.pkg == pkg } }
-        return capsuleMiniPlanFor(
-            shownCount = shown.size,
-            totalCount = appCounts.size,
-            hasCall = shown.any { it.isCall },
-            hasMedia = shown.any { it.isMedia },
-            badgeCounts = miniShownBadgeCounts(
-                shown, appCounts),
-            timerText = shown.firstOrNull { it.isCall }
-                ?.let { capsuleMiniTimerText(
-                    it.callElapsedMs()) },
-            fontScale = fontScale,
+        // v210 (S1): the derivation itself is
+        // the pure capsuleMiniPlanForEvents
+        // (Island.kt) — this host method only
+        // reads live state into its snapshot
+        // arguments, once, here: the events,
+        // the three selection keys, the
+        // service configuration's fontScale
+        // and the actual surface cap. The
+        // plan it returns now carries the
+        // shown KEYS with the geometry, so
+        // the branch's content publishes in
+        // this same beat (see the plan's
+        // doc in Island.kt).
+        return capsuleMiniPlanForEvents(
+            events = IslandState.events.value,
+            selectedKey =
+                IslandState.selectedKey.value,
+            lastLiveKey =
+                IslandState.lastLiveKey.value,
+            lastNormalKey =
+                IslandState.lastNormalKey.value,
+            fontScale =
+                resources.configuration.fontScale,
             screenWidthDp = actualSurfaceDp().first)
     }
 
@@ -1358,12 +1355,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  before the applier sees the latch — so
      *  the latch, the params an executor builds
      *  from it, the exclusion rects and the
-     *  composition all carry the same object. */
-    private fun publishMiniPlan(): CapsuleMiniPlan {
-        val plan = deriveMiniPlan()
-        publishedMiniPlan = plan
-        return plan
-    }
+     *  composition all carry the same object.
+     *  v210 (S1): the store is the pure
+     *  CapsuleMiniPlanPublication core; this
+     *  method and currentMiniPlan() delegate
+     *  to it, so the publish/consume timing
+     *  the tests execute IS the host's. */
+    private fun publishMiniPlan(): CapsuleMiniPlan =
+        miniPlanPublication.publish(deriveMiniPlan())
 
     /** v209 (S1): the last published plan,
      *  deriving + publishing only when no beat
@@ -1377,7 +1376,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  the settled mini's width, which is the
      *  whole point of the publication. */
     private fun currentMiniPlan(): CapsuleMiniPlan =
-        publishedMiniPlan ?: publishMiniPlan()
+        miniPlanPublication.current {
+            deriveMiniPlan() }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -3103,10 +3103,30 @@ class IslandOverlayService : Service(), LifecycleOwner,
         if (previousKey == null ||
                 previousKey.miniWidthDp !=
                     cmd.key.miniWidthDp) {
-            publishedMiniPlan?.let { plan ->
+            miniPlanPublication.published?.let { plan ->
                 DiagLog.log(this,
                     overlayMiniWidthDerivationDiagLine(
-                        plan)) }
+                        plan))
+                lastDeriveWitnessKeys =
+                    plan.shownKeys }
+        } else {
+            // v210 (S3): a CONTENT-only step —
+            // the shown keys changed under an
+            // unchanged width (the same-width
+            // swap the v209 trace §5 named) —
+            // leaves the same line beside this
+            // execute, so a displayed flip is
+            // attributable even when no width
+            // moved. Logging only; the geometry
+            // path is untouched.
+            miniPlanPublication.published?.let { plan ->
+                if (plan.shownKeys !=
+                        lastDeriveWitnessKeys) {
+                    DiagLog.log(this,
+                        overlayMiniWidthDerivationDiagLine(
+                            plan))
+                    lastDeriveWitnessKeys =
+                        plan.shownKeys } }
         }
         if (previousKey != null &&
                 capsuleGeometryNeedsRebuild(

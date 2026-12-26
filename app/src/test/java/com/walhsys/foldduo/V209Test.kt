@@ -578,10 +578,18 @@ class V209Test {
         // the layout Elvis and the bubble
         // Elvis are both in SideIsland's body.
         val side = topBodyOf(src, "fun SideIsland(")
+        // v210: the branch reads the plan
+        // through the S2 latch (consumedMiniPlan
+        // — the published plan, frozen for a
+        // morph flight); the pin's literals
+        // follow the consumption point. The
+        // v209 property this pin guards — the
+        // branch consumes the plan when one is
+        // present — is unchanged.
         assertTrue(side.contains(
-            "hostMiniPlan\n                        ?.layout ?: miniCapsuleLayout("))
+            "consumedMiniPlan\n                        ?.layout ?: miniCapsuleLayout("))
         assertTrue(side.contains(
-            "hostMiniPlan?.bubbleWidthDp"))
+            "consumedMiniPlan?.bubbleWidthDp"))
         assertTrue(side.contains(
             "capsuleMiniBranchRailDiagLine("))
     }

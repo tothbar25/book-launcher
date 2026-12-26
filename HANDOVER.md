@@ -1,3 +1,311 @@
+# Boo(k) Launcher handover - v209 (0.209.0 / 215)
+
+THE EXPANSION JUMP FIX. Barney's device
+verdict on v208 (26 Dec 06:52, §63): the
+slide is gone, "still has that jump" — one
+frame shows the expanded stack at a wider,
+right-shifted geometry, the next frame
+(~200ms later) shows it settled. The trace
+(audits/capsule-expand-jump-2026-12-26.md)
+exonerated the window side twice — in code
+(the flip beat applies the sheet in one
+in-place step, before any expanded frame
+can compose) and in the §63 paste (target
+== applied throughout, no birth inside the
+flip beat) — and convicted the minimised
+width: miniW was derived independently at
+multiple call sites from live state, the
+morph measures its start size from the
+composition's OWN re-derivation, and the
+value was unstable at the source. A shown
+app's notification count crossing 1<->2
+toggles its count badge in the width
+maths, worth exactly 10.56dp at fontScale
+1.08 — the exact delta in the log (113.12
+<-> 123.68, decomposed to the digit in
+trace §2.2). When the composition's
+derivation landed on the other stable
+value, the reveal started 10.56dp too
+narrow with its clip's left edge displaced
+right, and the tween corrected: the jump.
+The same unstable source produced the
+at-rest symptom (miniW flips executing
+rebuild births of the Pancake window,
+whose width is a fixed 36dp that never
+reads miniW) and armed hazard S-H (a
+mid-episode miniW execute re-birthing the
+sheet). Four sections, S1–S4 = the trace's
+§6 scope. HOME IS FROZEN: S1 adds an
+optional input home does not pass; home's
+in-composition derivation, squash and
+morph are untouched. The gold squash/morph
+specs, the applier beats and the taskbar
+window are untouched. Commits: f9611c3
+(S1–S4), 09f827d (version / changelog),
+this HANDOVER.
+
+## SECTION S1 — One derivation, one owner
+
+NEW pure CapsuleMiniPlan (Island.kt): one
+derivation's whole output — the
+MiniCapsuleLayout (container width +
+showOverflow/showBadges), the bubble width
+judged with the layout's own drop
+decisions, and the derivation's inputs
+recorded for the S3 witness. NEW pure
+capsuleMiniPlanFor(snapshot) computes it,
+wrapping the settled miniCapsuleLayout /
+miniBubbleWidthDp maths rather than
+forking it. The host's deriveMiniPlan()
+reads live state into the snapshot ONCE —
+canonical order, the shown pair, exact
+badge counts (miniShownBadgeCounts), the
+live timer text, the service
+configuration's fontScale, the
+actualSurfaceDp cap — closing the trace's
+two latent divergences (the composition's
+LocalDensity fontScale and physical-surface
+cap) by construction. publishMiniPlan()
+stores the plan in the publishedMiniPlan
+field; geometryKey calls it once per
+applyTarget beat, before the applier sees
+the latch. Every overlay consumer reads
+the publication: the latch (geometryKey),
+exactRectParams, applyCapsuleExclusion,
+and the composition — CapsuleSurface /
+CapsuleRoot / SideIsland gain the optional
+hostMiniPlan parameter (default null; home
+passes nothing) and SideIsland's mini
+branch takes railDp, the drop decisions
+and the wide-judging bubble width from
+the plan when present, deriving only WHAT
+it renders (shown events / counts) live.
+The bare-width miniContainerDp() is
+DELETED; its four call sites converted.
+One build-time note: the CapsuleRoot ->
+SideIsland call passes hostMiniPlan BEFORE
+stackTopDp so the v203 pin text
+("stackTopDp = stackTopDp)") survives —
+named-argument order is not behaviour,
+and the pin's intent (the host pair passed
+straight through) is unchanged.
+
+VERDICT: shipped. At the flip, the morph's
+start size and the window's latch are the
+same number because they are the same
+object.
+
+## SECTION S2 — Stability + absorb
+
+MotionEngine.kt. NEW pure predicates:
+capsuleMiniWidthOnlyDiff (only miniW
+differs), capsuleStabilityClassDiff (the
+v207 scalar class OR miniW-only; a change
+in both is in neither — a real event),
+capsuleKindConsumesMiniWidth (Mini only —
+capsuleExactWindowDimsDp reads miniWidthDp
+for Mini alone; Pancake is a fixed 36dp,
+Expanded the expanded width, Hidden 1x1).
+
+(a) STABILITY: the applier's counter and
+its tryApply gate now key on the stability
+class. A miniW-only step at Mini waits for
+its second consecutive identical
+derivation, exactly as a scalar step does;
+the noteConfigurationChange bypass covers
+it; kind changes in the same beat derive
+fresh and are never delayed (the gate
+stays in the same-kind branch, as v207's
+did). ONE scoped exception, recorded at
+the site: a miniW-only latch HELD by a
+touch stream flushes at touch-end on one
+sighting — the v205 contract ("the
+current latch flushes as exactly one
+command", pinned with a miniW-carrying
+latch by V205Test's repost-storm case);
+the gate governs derivations arriving in
+their own beat, not the release of held
+state. Scalar-only keeps the v207 gate at
+every via, touch-end included.
+
+(b) ABSORB: in onTarget, a miniW-only step
+at a non-consuming kind (Pancake /
+Expanded / Hidden) advances the applier's
+applied latch with NO window operation.
+Pre-v209 each at-rest badge flap rebuilt
+the Pancake window with identical params
+(the log's 06:52:15 / 06:53:43 / 06:54:03
+births), and at Expanded it re-birthed the
+sheet mid-episode (hazard S-H — closed:
+no miniW step can birth the sheet now).
+Absorb asks no stability first — the
+two-sighting rule exists to protect
+window operations, and where none can
+result the latch simply tracks the
+derivation; a kind change always derives
+fresh, so an absorbed flap can never
+reach a window. Absorb never fires under
+a touch stream (the v205 flush owns held
+latches). At Mini the width is real
+geometry: no absorb — the stability class
+governs it. The host's lastExecutedKey
+deliberately does NOT advance on absorb
+(no command executed); the next executed
+command's delta line therefore reports
+the width step it carries, which is the
+accurate record.
+
+VERDICT: shipped; applier beats otherwise
+unchanged.
+
+## SECTION S3 — The witnesses
+
+NEW pure overlayMiniWidthDerivationDiagLine
+(DiagLog.kt): executeGeometry writes it
+beside the v208 execute line whenever an
+executed command's miniW differs from the
+last executed latch's — the plan's full
+input set (shown/total, badge counts,
+call/media, timer text, fontScale) plus
+its outputs, so the next width step in a
+log is attributable on its face (the v208
+log recorded the widths but never their
+inputs; the badge term was convicted by
+arithmetic after the fact). NEW pure
+capsuleMiniBranchRailDiagLine: SideIsland's
+mini branch logs it at each morph
+transition start (target flip) — the rail
+the branch consumed beside the plan's
+published width. It logs ONLY when a host
+plan is present (overlay); home's
+composition stays silent and unchanged.
+Neither witness derives, decides, or rides
+the geometry path.
+
+VERDICT: shipped; instrumentation only,
+no behaviour change in either line.
+
+## SECTION S4 — Tests (V209Test, 16 cases)
+
+EXECUTING (pure cores + the real applier):
+- badgeArithmeticFixtures: the trace's
+  two logged states as inputs (fontScale
+  1.08, shown 2, total 3; badges [1,1] ->
+  container 113.12 / bubble 101.12;
+  [2,1] -> 123.68 / 111.68; delta exactly
+  10.56) — the plan reproduces both logged
+  widths to the digit.
+- singleDerivationAgreement: the plan is
+  a pure function of one snapshot (two
+  calls agree); latch and branch
+  projections are fields of the SAME
+  returned object; the plan wraps
+  miniCapsuleLayout / miniBubbleWidthDp
+  rather than forking them; a badge flip
+  between snapshots moves the plan whole
+  (container and bubble together).
+- Predicate shapes for all three S2
+  predicates.
+- Applier behaviour: A->B->A at Mini
+  issues nothing and A->B->B exactly one
+  command at the second B (this also pins
+  Mini NON-ABSORB — an absorbed B could
+  never issue); a kind change carrying a
+  fresh width is never delayed by a
+  pending width sighting; the config
+  bypass covers miniW; absorb at Pancake /
+  Expanded / Hidden issues nothing ever,
+  with the latch's advance proven
+  behaviourally (a scalar probe measured
+  against the ABSORBED latch is held to
+  its second sighting — against the old
+  latch it would have issued at once);
+  the retract after an absorb still waits
+  for its settle; both touch-end
+  carve-outs (miniW flushes whole, scalar
+  keeps the v207 gate).
+- Both S3 line builders execute (shapes +
+  the agreement pair rendering).
+
+STRUCTURAL PINS, LABELLED AS PINS in the
+test file (the v208 precedent — the host
+is a Service and the branch a composable;
+neither can execute in this harness):
+miniContainerDp is deleted; geometryKey
+publishes; exactRectParams and
+applyCapsuleExclusion read the
+publication; the surface call passes the
+one read as both width and plan; home's
+LauncherCapsule passes no plan; the
+branch consumes the plan when present.
+The wiring's executing test is the device
+pass (§65).
+
+VERDICT: shipped; 16 cases, all passing.
+
+## Gates
+
+- Full suite (manual JUnitCore): 777 run
+  / 11 failures. Count reconciles: 761
+  (v208) + 16 new V209Test cases = 777.
+  ZERO new failures: the 11 are the v208
+  baseline set MINUS V160Test
+  pairedDeviceLastVerifiedRoundTrip, which
+  PASSES under this run's harness
+  classpath (the local-maven org.json jar
+  resolves ahead of the android.jar stub;
+  the older HANDOVER record documents that
+  baseline failure as itself a classpath
+  artefact — "org.json Stub! from
+  android.jar" — so the delta is the
+  artefact resolving the other way, not a
+  product change; the diff touches no
+  sync/crypto code). The remaining 11,
+  exactly the baseline names: LogicTest
+  noUntranslatedTrKeysV60, V136ExportTest
+  sourceScanFindsNoUnclassifiedPrefKey,
+  V163Test visualWindowNeverTouchable,
+  V164Test dotsWindowed +
+  thresholdAndVersion, V166Test
+  capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185. The suite was run
+  against the final shipped tree (version
+  bump included). One mid-build catch,
+  recorded: the first run showed
+  V203Test measuredPairSubstitutionIsDeleted
+  failing because the new hostMiniPlan
+  argument had displaced the pin's literal
+  "stackTopDp = stackTopDp)" text at the
+  CapsuleRoot -> SideIsland call; the
+  argument order was restored (see S1) and
+  the pin passes again.
+- Cert verified on the shipped APK:
+  b0421d87…25abc (apksigner), identical
+  to v208; aapt badging confirms
+  versionCode 215 / 0.209.0; direct
+  install-over v208.
+- APK: book-launcher-v209.apk, 6,799,961 B,
+  SHA-256 05a61410…630819.
+  AAB: book-launcher-v209.aab, 6,846,308 B,
+  SHA-256 2781843c…f015173.
+  (~/workspace/fold-duo-launcher/out/)
+- Release built with the lint-vital
+  exclusions (-x lintVitalAnalyzeRelease
+  -x lintVitalReportRelease -x
+  lintVitalRelease), following the
+  v207/v208 practice: the lint analyser
+  itself crashes on this toolchain (AGP
+  8.7.3 lint vs the Kotlin 2.2.20 analysis
+  API); lint vital does not alter artefact
+  content. Recorded here the same way.
+- Not pushed to Play. DEVICE-UNPROVEN —
+  §65 is the acceptance pass.
+
+---
+
 # Boo(k) Launcher handover - v208 (0.208.0 / 214)
 
 THE SLIDE-DOWN FIX. Barney's device verdict

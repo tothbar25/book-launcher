@@ -191,7 +191,10 @@ val settingsTree: List<SettingsTop> = listOf(
                 "support donate tip buy dev google play payment"),
             SettingsLeaf("version", "about", "Version",
                 "Which version of Boo(k) this is.",
-                "version about launcher"))))
+                "version about launcher"),
+            SettingsLeaf("diagnostics", "about", "Share diagnostics",
+                "Share the diagnostics log recorded on this phone.",
+                "diagnostics share log capsule window geometry"))))
 
 fun settingsTop(id: String?): SettingsTop? =
     settingsTree.firstOrNull { it.id == id }
@@ -268,6 +271,7 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
         "wipe" -> "privacy" to "wipe"
         "locked" -> "privacy" to "locked"
         "support" -> "about" to "support"
+        "diagnostics" -> "about" to "diagnostics"
         "about" -> "about" to null
         else -> if (settingsTop(request) != null)
             request to null else null to null
@@ -395,7 +399,9 @@ val settingsControlIndex: List<SettingsControl> = listOf(
     SettingsControl("about", "support", "Support Boo(k)",
         "support tip donate google play"),
     SettingsControl("about", "version", "Version",
-        "version about build"))
+        "version about build"),
+    SettingsControl("about", "diagnostics", "Share diagnostics",
+        "diagnostics share log capsule window"))
 
 /** Short submenu list for one top category. */
 @Composable

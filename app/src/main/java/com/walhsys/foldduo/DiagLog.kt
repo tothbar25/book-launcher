@@ -60,6 +60,24 @@ object DiagLog {
     } catch (e: Throwable) { "" }
 }
 
+/** v206: the Settings › About & access ›
+ *  Share diagnostics text — the SAME
+ *  composition the safe screen's Share crash
+ *  log uses (a heading plus the log tail),
+ *  with a plain-language intro standing in
+ *  for the crash report. Until v206 the log
+ *  could only leave the phone via that safe
+ *  screen, which appears only after a crash,
+ *  so the v205 geometry evidence had no
+ *  door. Pure: the caller passes the intro
+ *  (already translated) and the tail from
+ *  [DiagLog.recent]. The log itself is never
+ *  cleared or reset by sharing. */
+fun diagnosticsShareText(
+        intro: String, logTail: String): String =
+    intro + "\n\n--- Diagnostics (v204) ---\n" +
+        logTail.ifBlank { "(no entries)" }
+
 /** v204 (Section 2): ONE diagnostics line for
  *  an overlay window-geometry change that
  *  syncWindowParams actually APPLIED while

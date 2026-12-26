@@ -1598,6 +1598,11 @@ private val I18N_CHUNK_25: Map<String, List<String>> by lazy { mapOf(
 "Changed from default, export and undo snapshots." to listOf("Az alapértelmezettől eltérő, export és visszavonási pillanatképek.","","","","","","","","","","","","","","","","","",""),
 "Privacy & wipe" to listOf("Adatvédelem és törlés","","","","","","","","","","","","","","","","","",""),
 "Security, and wiping your data." to listOf("Biztonság, és az adataid törlése.","","","","","","","","","","","","","","","","","",""),
+"Share diagnostics" to listOf("Diagnosztika megosztása","","","","","","","","","","","","","","","","","",""),
+"Share the diagnostics log recorded on this phone." to listOf("A telefonon rögzített diagnosztikai napló megosztása.","","","","","","","","","","","","","","","","","",""),
+"Boo(k) records one line whenever the capsule window over other apps changes size. The log stays on this phone — tap below to send a copy to whoever is helping you." to listOf("A Boo(k) egy sort rögzít, valahányszor a más appok felett lebegő kapszulaablak mérete megváltozik. A napló ezen a telefonon marad — koppints lent, hogy másolatot küldj annak, aki segít neked.","","","","","","","","","","","","","","","","","",""),
+"Boo(k) Launcher diagnostics" to listOf("Boo(k) Launcher diagnosztika","","","","","","","","","","","","","","","","","",""),
+"Boo(k) Launcher diagnostics — the on-device log of capsule window changes." to listOf("Boo(k) Launcher diagnosztika — a kapszulaablak változásainak eszközön tárolt naplója.","","","","","","","","","","","","","","","","","",""),
 ) }
 private val I18N_STRINGS: Map<String, List<String>> by lazy {
     I18N_CHUNK_0 + I18N_CHUNK_1 + I18N_CHUNK_2 + I18N_CHUNK_3 + I18N_CHUNK_4 + I18N_CHUNK_5 + I18N_CHUNK_6 + I18N_CHUNK_7 + I18N_CHUNK_8 + I18N_CHUNK_9 + I18N_CHUNK_10 + I18N_CHUNK_11 + I18N_CHUNK_12 + I18N_CHUNK_13 + I18N_CHUNK_14 + I18N_CHUNK_15 + I18N_CHUNK_16 + I18N_CHUNK_17 + I18N_CHUNK_18 + I18N_CHUNK_19 + I18N_CHUNK_20 + I18N_CHUNK_21 + I18N_CHUNK_22 + I18N_CHUNK_23 + I18N_CHUNK_24 + I18N_CHUNK_25

@@ -1,3 +1,169 @@
+# Boo(k) Launcher handover - v206 (0.206.0 / 212)
+
+ONE SURGICAL ADDITION: Settings › About &
+access › Share diagnostics. Barney's
+direction (25 Dec 23:52–23:54): "Where is
+diagnostics?" — the v205 geometry log
+(DiagLog, files/diag/diag-log.txt) existed
+and was recording, but had no door: the
+old Settings diagnostics page was removed
+in v125, and the only share path was the
+safe-mode screen's "Share crash log",
+which appears only after a crash. Then:
+"Clear the cache if you need but get to
+work again we need it to be done
+perfectly." No cache clearing proved
+necessary; the build ran clean on the
+existing state (one incremental recompile
+after the test surgery below).
+
+WHAT WAS BUILT (the whole build):
+- SettingsTree.kt: NEW leaf
+  ("diagnostics", glyph "about", title
+  "Share diagnostics", plain-sentence
+  subtitle "Share the diagnostics log
+  recorded on this phone.") after Version
+  in About & access; resolveSettingsPath
+  gains "diagnostics" -> about/diagnostics;
+  settingsControlIndex gains the matching
+  search entry. Tree/search parity with
+  every other row.
+- MainActivity.kt (SettingsScreen): the
+  leaf renders a SettingsCard in the
+  section's own pattern — one plain-
+  language line (what the log is, that it
+  stays on the phone) + a Share button.
+  The tap builds the standard ACTION_SEND
+  chooser with subject "Boo(k) Launcher
+  diagnostics" and the text from
+  diagnosticsShareText. The whole handler
+  is wrapped in catch (Throwable) — the
+  never-throw discipline of DiagLog's own
+  contract; diagnostics cannot take
+  Settings down.
+- DiagLog.kt: NEW pure
+  diagnosticsShareText(intro, logTail) —
+  the SAME composition the safe screen
+  already uses (SafeActivity): intro in
+  place of the crash report, then
+  "\n\n--- Diagnostics (v204) ---\n", then
+  the tail verbatim, "(no entries)" when
+  blank. Sharing READS the log; nothing
+  clears or resets it.
+- I18n.kt: the five new tr() strings
+  (leaf title/subtitle, card line, share
+  subject, share intro) with HU + the
+  full 19-column dictionary rows, like
+  every other settings row.
+- Version: build.gradle.kts 211 -> 212 /
+  0.205.0 -> 0.206.0; Changelog.kt
+  CURRENT_VERSION_CODE 212 + the v206
+  entry (EN+HU) at the top; CHANGELOG.md
+  prepended.
+
+HARD LIMITS, and how each was kept:
+(a) HOME FROZEN and capsule/overlay
+    UNTOUCHED — the diff names no
+    Island.kt, IslandOverlay.kt,
+    MotionEngine.kt, CapsuleSurface.kt,
+    CapsuleShell.kt or Island-state file;
+    the capsule code is byte-identical
+    to v205.
+(b) The on-device DiagLog is NOT cleared
+    or reset anywhere in this build
+    (pinned by V206Test
+    buildDoesNotClearTheLog): v206
+    installs over v205, filesDir
+    persists, and the 25 Dec ~23:49
+    geometry entries remain on the
+    phone as the §54 evidence.
+(c) Nothing else changes: no other
+    settings leaf, control, default or
+    string was edited.
+
+TESTS (V206Test, 7 cases, all executing):
+- diagnosticsShareText executed: intro +
+  heading + tail VERBATIM (a two-line
+  23:49-style fixture); blank and
+  whitespace-only tails read
+  "(no entries)".
+- The shipped tree executed:
+  settingsLeaf("about","diagnostics")
+  resolves with the right title/glyph and
+  a non-blank subtitle;
+  resolveSettingsPath("diagnostics") =
+  about/diagnostics; the search index
+  carries the entry.
+- Source pins for the Android-bound part
+  (the chooser cannot execute in the
+  harness): the Settings block composes
+  via diagnosticsShareText +
+  DiagLog.recent, uses ACTION_SEND +
+  createChooser, and is Throwable-
+  guarded; no main source deletes the
+  diag file or names it outside
+  DiagLog.kt.
+
+ONE DELIBERATE TEST SURGERY: V125Test's
+diagnosticsLeafRemoved pinned v125's
+removal of the diagnostics leaf. v206
+supersedes that removal at Barney's
+explicit direction, so the method is
+RE-POINTED (renamed
+diagnosticsLeafRemovedInV125Restored
+ShareOnlyInV206, tombstone comment in
+place, per the v205 Step 5 surgery
+precedent): it now pins the restored
+share-only leaf + the surviving
+version/default leaves. Nothing of the
+old v125-era diagnostics UI returns —
+no log viewer, no ring, no settings of
+its own; the leaf only shares the tail.
+
+GATES:
+- Full suite (manual JUnitCore, the
+  established harness): 729 run / 12
+  failures — the failure SET is
+  byte-for-byte the v205 baseline 12
+  (LogicTest noUntranslatedTrKeysV60,
+  V136ExportTest
+  sourceScanFindsNoUnclassifiedPrefKey,
+  V160Test pairedDeviceLastVerified
+  RoundTrip, V163Test
+  visualWindowNeverTouchable, V164Test
+  dotsWindowed + thresholdAndVersion,
+  V166Test capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185). ZERO new
+  failures. Count reconciles: 722 +
+  7 new V206Test cases = 729 (the
+  re-pointed V125 method still runs,
+  under its new name).
+- Cert verified on the shipped APK:
+  b0421d87…25abc (apksigner), identical
+  to v205; aapt badging confirms
+  versionCode 212 / 0.206.0; direct
+  install-over v205.
+- APK: book-launcher-v206.apk, 6,783,577 B,
+  SHA-256 49b51eba…b3b3.
+- AAB: book-launcher-v206.aab, 6,971,299 B,
+  SHA-256 fb1b1fbd…f40d.
+- Changelog EN+HU in Changelog.kt +
+  CHANGELOG.md; test plan §54 added to
+  the morning test plan (it fills the
+  §54 gap between §53 and §55).
+- DEVICE-UNPROVEN — §54 is the acceptance
+  test: install over v205, share the log
+  from the new row, and the 25 Dec ~23:49
+  entries decide the fork (sanctioned
+  beats only ⇒ below the app layer; an
+  unsanctioned application during a
+  retract ⇒ that beat is the fix target).
+
+---
+
 # Boo(k) Launcher handover - v205 (0.205.0 / 211)
 
 THE OVERLAY REWRITE — all six migration

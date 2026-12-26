@@ -16431,6 +16431,39 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 14.dp))
         }
+        if (section == "about" && sub == "diagnostics")
+            SettingsCard("about", "Share diagnostics") {
+            // v206: the DiagLog tail gets a door.
+            // Until now it could only be shared
+            // from the safe screen (after a crash),
+            // so the v205 geometry evidence could
+            // not actually be sent anywhere.
+            // Sharing READS the log; it never
+            // clears or resets it.
+            Text(tr("Boo(k) records one line whenever the capsule window over other apps changes size. The log stays on this phone — tap below to send a copy to whoever is helping you."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = {
+                // Never-throw: diagnostics must
+                // not be able to take Settings
+                // down (DiagLog's own contract).
+                try {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT,
+                            tr("Boo(k) Launcher diagnostics"))
+                        putExtra(Intent.EXTRA_TEXT,
+                            diagnosticsShareText(
+                                tr("Boo(k) Launcher diagnostics — the on-device log of capsule window changes."),
+                                DiagLog.recent(context)))
+                    }
+                    context.startActivity(Intent.createChooser(
+                        send, tr("Share diagnostics")))
+                } catch (e: Throwable) { }
+            }, shape = RoundedCornerShape(50)) {
+                Text(tr("Share diagnostics")) }
+        }
         // v137: per-section reset at the foot of
         // every leaf that owns portable settings.
         resetUnitForLeaf(section, sub)?.let { unit ->

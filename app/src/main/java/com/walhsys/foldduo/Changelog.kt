@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 211
+const val CURRENT_VERSION_CODE = 212
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.206.0", 212,
+        "Share diagnostics: the capsule log gets a door",
+        "• One addition, and nothing else changed: Settings › About & access now has Share diagnostics. Boo(k) quietly records one line whenever the capsule window over other apps changes size — but until now that log could only be shared from the safe-mode screen, which appears only after a crash, so the evidence for the overlay's closing animation could not actually be sent anywhere. The new row sends the log through the standard Android share sheet. The log itself is untouched — this version does not clear or reset it, so what was recorded under v205 is still there — and the home capsule and the capsule over apps are exactly as v205 left them. Installs straight over v205.",
+        "Diagnosztika megosztása: ajtót kap a kapszulanapló",
+        "• Egyetlen újdonság, és semmi más nem változott: a Beállítások › Névjegy és hozzáférés menüben megjelent a Diagnosztika megosztása. A Boo(k) csendben rögzít egy sort, valahányszor a más appok felett lebegő kapszulaablak mérete megváltozik — eddig azonban ezt a naplót csak a biztonságos mód képernyőjéről lehetett megosztani, amely csak összeomlás után jelenik meg, így a fedő kapszula záró animációjának bizonyítéka valójában sehová sem juthatott el. Az új sor a szokásos androidos megosztóval küldi el a naplót. Maga a napló érintetlen — ez a verzió nem törli és nem állítja vissza, így ami a v205 alatt rögzült, továbbra is megvan —, az otthoni kapszula és a más appok feletti kapszula pedig pontosan olyan, amilyennek a v205 hagyta. Egyenesen a v205-re települ."),
     ChangelogEntry("0.205.0", 211,
         "Capsule over apps: rebuilt on the home capsule's foundations",
         "• The capsule that floats over other apps has been REBUILT underneath — not patched — on exactly the same foundations as the home-screen capsule, which works perfectly. Its window is now driven by one simple rulebook instead of the stack of drivers that grew up around it over months: the window grows once before the opening motion starts and shrinks once, only after the closing motion has fully landed and been seen on screen; nothing may resize it while your finger is on it, so a notification arriving mid-scroll can no longer shrink the card stack under your finger — the fault behind scrolling failing over apps. The extra invisible touch window that used to sit over the capsule all the time is gone except while you are typing a reply, where it is still needed. And if the app updates while the capsule is showing, the capsule now notices and rebuilds itself from the new version instead of quietly showing the old one. The home capsule, its motion, the solid black look, the pancake, categories, sync and everything else are untouched. Installs straight over v204.",

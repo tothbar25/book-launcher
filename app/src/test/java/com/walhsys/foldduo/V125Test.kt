@@ -24,13 +24,20 @@ class V125Test {
    fullDisplayWindowSizePx(1248, 1736))
   assertEquals(0x308, fullDisplayOverlayFlags(0x8))
  }
- // No diagnostics leaf in Settings tree any more,
- // and About still resolves its remaining leaves.
- @Test fun diagnosticsLeafRemoved() {
-  assertNull(settingsLeaf("about", "diagnostics"))
+ // v125 removed the diagnostics leaf; About still
+ // resolves its remaining leaves. v206 SUPERSEDES
+ // the removal half of this pin: at Barney's
+ // direction (25 Dec: "Where is diagnostics?") a
+ // NARROW share-only diagnostics leaf is back —
+ // it surfaces the v204 DiagLog tail and nothing
+ // of the old v125-era diagnostics UI returns.
+ // Re-pointed in v206 with this tombstone, per
+ // the v205 Step 5 test-surgery precedent.
+ @Test fun diagnosticsLeafRemovedInV125RestoredShareOnlyInV206() {
+  assertNotNull(settingsLeaf("about", "diagnostics"))
   assertNotNull(settingsLeaf("about", "version"))
   assertNotNull(settingsLeaf("about", "default"))
-  assertEquals("about" to null,
+  assertEquals("about" to "diagnostics",
    resolveSettingsPath("about/diagnostics"))
  }
 }

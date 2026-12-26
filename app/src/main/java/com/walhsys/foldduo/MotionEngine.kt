@@ -675,21 +675,29 @@ class CapsuleWindowApplier {
  *    regardless of the sheet bit;
  *  - a change to Hidden: nothing is presented,
  *    so nothing can travel;
- *  - v211 C1: the Expanded -> Mini shrink on a
+ *  - v212 C2: the Expanded -> Mini shrink on a
  *    settle-class beat (the overlay collapse's
- *    landing). The rebuild executor's teardown
- *    at that beat WAS the filmed vanish +
- *    absent frames + drop-in (capsule-
- *    collapse-vanish trace Q6): it removes the
- *    presenting window before its replacement
- *    has presented a frame. The pill's screen
- *    rect is invariant across this resize by
- *    the v199 A design, so the in-place shrink
- *    discards only transparent area around an
- *    unmoving pill and the squash's own
- *    composition becomes the Mini window's
- *    content. Same-kind settle rebuilds are
- *    unchanged;
+ *    landing) REBUILDS again — v211's C1
+ *    in-place carve-out for this one command is
+ *    SUPERSEDED. C1 was log-proven live and its
+ *    premise (the pill's screen rect invariant
+ *    across the resize, so nothing travels) was
+ *    falsified on device by Barney's v211 film
+ *    (capsule-v211-sidejump trace): the vanish
+ *    persisted with a LONGER gap, plus a slide
+ *    v210 never had — the platform's
+ *    presentation of an in-place full-screen ->
+ *    small resize, whose remapped object is the
+ *    whole buffer, not the pill (the v207 S1
+ *    class, in its most exposed form). The
+ *    rebuild returns for this journey, with its
+ *    own v210 fault (removeView before the
+ *    replacement presented) answered by the
+ *    executor's present-before-remove deferral
+ *    (CapsulePresentBeforeRemove, below): the
+ *    sheet stays up until the new window's
+ *    first frame has presented. Same-kind
+ *    settle rebuilds are unchanged;
  *  - via raise / rebuild: the window was just
  *    born at the applied geometry in this same
  *    beat — the executor never births twice in
@@ -708,47 +716,38 @@ fun capsuleGeometryNeedsRebuild(
         return false
     if (via == "settle" || via == "landing" ||
             via == "touch-end") {
-        // v211 C1 (capsule-collapse-vanish
-        // trace Q6): the Expanded -> Mini
-        // shrink is the ONE settle-class
-        // command that must NOT rebuild. The
-        // rebuild births a new window at the
-        // Mini rect and removes the sheet —
-        // the only surface presenting pixels
-        // — in the same beat, before the new
-        // window has presented a frame: the
-        // vanish Barney filmed, the absent
-        // frames (the fresh composition's
-        // first-frame latency) and the
-        // re-born mini's drop-in. In place
-        // instead: the pill's screen rect is
-        // invariant across this resize by
-        // the v199 A design (in the sheet it
-        // sits on the anchor line — padding
-        // = anchor in a y = 0 window; at the
-        // Mini rect, padding = slack in a
-        // window at y = anchor - slack), so
-        // the resize discards only
-        // transparent area around an
-        // unmoving pill and there is nothing
-        // for the platform's resize
-        // rendering to travel. The
-        // composition that ran the squash
-        // becomes the Mini window's content:
-        // no birth, no removal, no gap —
-        // the overlay's collapse becomes
-        // home's, one continuous in-place
-        // squash. Settle ownership and the
-        // landing gate are untouched; only
-        // the executor changes. Same-kind
-        // settle rebuilds (anchor steps,
-        // the Pancake settle) are not this
-        // journey and keep the rebuild.
-        if (oldKey.kind ==
-                    CapsuleWindowKind.Expanded &&
-                newKey.kind ==
-                    CapsuleWindowKind.Mini)
-            return false
+        // v212 C2 (capsule-v211-sidejump
+        // trace Q5): the Expanded -> Mini
+        // shrink routes to the REBUILD
+        // executor again — v211's C1
+        // carve-out here (this one command
+        // returning false) is superseded.
+        // C1 executed exactly as designed
+        // (log-proven: apply via=landing,
+        // no birth line), and the device
+        // film falsified its premise: the
+        // in-place full-screen -> small
+        // resize is presented by the
+        // platform as a vanish, a gap LONGER
+        // than the rebuild's, and a slide —
+        // the remapped object is the whole
+        // full-screen buffer whose only
+        // visible object is the pill, so the
+        // pill leaves the presented slice
+        // (the v207 S1 finding, which C1
+        // re-exposed on exactly one beat).
+        // The rebuild's own fault (v210:
+        // the sheet removed before the
+        // replacement presented) is answered
+        // in the executor, not here: the
+        // host defers the old window's
+        // removal until the new window's
+        // first frame has presented
+        // (CapsulePresentBeforeRemove). The
+        // routing table is otherwise exactly
+        // v211's: same-kind settle rebuilds
+        // (anchor steps, the Pancake settle)
+        // rebuild, as they always have.
         return true
     }
     if (oldKey.kind != newKey.kind) return false
@@ -757,6 +756,110 @@ fun capsuleGeometryNeedsRebuild(
     if (oldKey.sheet != newKey.sheet) return false
     return true
 }
+
+/** v212 C2: the present-before-remove
+ *  decision — the temporal half of the
+ *  rebuild executor's deferral for the
+ *  Expanded -> Mini journey, pure. The host
+ *  arms it at the C2 birth (the new Mini
+ *  window born, the old sheet still up and
+ *  presenting the landed pill); the removal
+ *  of the old window may be issued by
+ *  EXACTLY ONE beat afterwards:
+ *  - onPresented(): the new window's
+ *    presented signal (its minimised branch
+ *    laid out + the frame beat that presents
+ *    that layout, the v203 idiom the host
+ *    wires) — the normal path; or
+ *  - flush(): a superseding beat (a new
+ *    geometry command, a window rebuild, the
+ *    service's teardown) that cannot leave
+ *    a second capsule window standing.
+ *  Whichever fires first issues the removal
+ *  and disarms; every later call is a
+ *  no-op, and a presented signal that
+ *  arrives before any arm issues nothing.
+ *  The host owns the view identity checks
+ *  (the signal must come from the armed
+ *  pair's NEW window, with a non-empty
+ *  branch rect); this core owns only the
+ *  ordering — removal never before the
+ *  presented signal on the normal path,
+ *  never twice. */
+class CapsulePresentBeforeRemove {
+    private var armed = false
+    private var issued = false
+
+    val isArmed: Boolean
+        get() = armed
+
+    /** A C2 birth: a new window stands in
+     *  front of an old one whose removal is
+     *  now owed to a future beat. Re-arming
+     *  starts a fresh cycle. */
+    fun arm() {
+        armed = true
+        issued = false
+    }
+
+    /** The new window's presented signal.
+     *  Returns true for the ONE call that
+     *  may issue the removal. */
+    fun onPresented(): Boolean {
+        if (!armed || issued) return false
+        issued = true
+        armed = false
+        return true
+    }
+
+    /** A superseding beat / teardown.
+     *  Returns true for the ONE call that
+     *  must issue the removal now (armed and
+     *  not already issued by the presented
+     *  signal). */
+    fun flush(): Boolean {
+        if (!armed || issued) return false
+        issued = true
+        armed = false
+        return true
+    }
+}
+
+/** v212: ONE minimised-branch layout
+ *  report, as read INSIDE the surface's
+ *  composition at the branch's own layout
+ *  (SideIsland, via onGloballyPositioned) —
+ *  the payload of the content witness line
+ *  (capsuleContentWitnessDiagLine) and of
+ *  the C2 presented signal. The rect is the
+ *  branch's LAYOUT rect in WINDOW
+ *  coordinates (positionInWindow + size —
+ *  a graphicsLayer transform never feeds
+ *  it); the host adds the reporting
+ *  window's on-screen location to place it
+ *  on the display. The state fields are
+ *  the surface's presentation state at the
+ *  report: shown (capsuleShown — the
+ *  appear driver's visibility input),
+ *  morphTarget / landed / layerEngaged
+ *  (the shared retract intercept's own
+ *  readings), appearArmed (the appear
+ *  driver's arming for this composition —
+ *  animateAppear as the host resolved it;
+ *  armed = a scaleIn enter replays on
+ *  show, not armed = EnterTransition.None).
+ *  Plain data; the composition builds it,
+ *  the host consumes it. */
+data class CapsuleBranchWitness(
+    val windowX: Int,
+    val windowY: Int,
+    val width: Int,
+    val height: Int,
+    val shown: Boolean,
+    val morphTarget: Boolean,
+    val landed: Boolean,
+    val layerEngaged: Boolean,
+    val appearArmed: Boolean)
 
 /** v205 Step 3: the dwell arbiter — the
  *  motion machine's dwell half, re-homed

@@ -48,6 +48,16 @@ import androidx.compose.ui.input.pointer.pointerInput
  *   The overlay host turns it into the presented-
  *   frame signal its sheet shrink waits for
  *   (v203 landing rule); home leaves it a no-op.
+ * - onMinimisedBranchWitness (v212, OPTIONAL —
+ *   null at home): the minimised branch's layout
+ *   report WITH its rect and the surface's
+ *   presentation state (CapsuleBranchWitness,
+ *   passed through from CapsuleRoot). The
+ *   overlay host consumes it for the content
+ *   witness line and for the C2
+ *   present-before-remove presented signal.
+ *   Home passes nothing: its composition is
+ *   unchanged, byte for byte.
  * - onTouchStreamActive(active): a touch stream
  *   is live on the surface. Fed by a NON-CONSUMING
  *   Initial-pass pointer observer on the wrapper:
@@ -81,6 +91,14 @@ fun CapsuleSurface(
         onSquashStart: () -> Unit = {},
         onDriverSettled: (CapsuleSettleSource) -> Unit,
         onLandingFrame: () -> Unit,
+        // v212: the minimised branch's witness
+        // report (rect + presentation state).
+        // Optional: only the overlay host
+        // consumes it; home passes null and
+        // the branch's modifier chain is then
+        // exactly the pre-v212 one.
+        onMinimisedBranchWitness:
+            ((CapsuleBranchWitness) -> Unit)? = null,
         onTouchStreamActive: (Boolean) -> Unit,
         surfaceWidthDp: Int? = null,
         surfaceHeightDp: Int? = null,
@@ -160,6 +178,8 @@ fun CapsuleSurface(
                         CapsuleSettleSource.Morph)
                 morphWasRunning = running },
             onMinimisedBranchLaidOut = onLandingFrame,
+            onMinimisedBranchWitness =
+                onMinimisedBranchWitness,
             surfaceWidthDp = surfaceWidthDp,
             surfaceHeightDp = surfaceHeightDp,
             stackTopDp = stackTopDp,

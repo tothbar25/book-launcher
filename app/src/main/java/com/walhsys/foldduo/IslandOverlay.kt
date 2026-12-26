@@ -1069,6 +1069,59 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // immediate-apply branch; nothing resizes or
     // measures mid-morph any more, so they are
     // gone with it.
+    // v212 C2: the present-before-remove state
+    // for the Expanded -> Mini journey. The
+    // pure core owns the ordering (removal
+    // issued exactly once — by the presented
+    // signal, or by a flush on a superseding
+    // beat); these fields own the views: the
+    // old sheet pair whose removal is deferred,
+    // and the new window whose branch report
+    // is the presented signal. Null outside
+    // the deferral's few frames.
+    private val presentBeforeRemove =
+        CapsulePresentBeforeRemove()
+    private var pendingRemovalView:
+        ComposeView? = null
+    private var pendingRemovalTouch: View? =
+        null
+    private var pendingPresentedView: View? =
+        null
+    // v212 (a): the one-beat measured dock
+    // edge for the Expanded -> Mini journey.
+    // executeGeometry measures the outgoing
+    // SHEET window's own on-screen dock edge
+    // (getLocationOnScreen + width — the
+    // reading v183 trusted) in the landing
+    // beat and arms this override;
+    // exactRectParams consumes it for that
+    // command's derivation (the C2 birth and
+    // the in-place fallback alike) in place
+    // of the dock-edge latch, whose six
+    // acceptance witnesses may never have
+    // written on a given device (the v211
+    // log proved the gravity branch firing
+    // at landing: @0,132 gravity 53 — and
+    // Samsung's gravity inset is
+    // width-dependent, the tree's v151
+    // record). Cleared at the end of the
+    // executing beat; -1 = no override.
+    private var measuredDockEdgePx = -1
+    private var measuredDockEdgeLeft = false
+    // v212: the content witness's store — the
+    // last minimised-branch report (payload,
+    // reporting view, and its on-screen rect
+    // at report time). Read by
+    // emitContentWitness at the apply and
+    // removal beats; written only by
+    // onBranchWitness. Null until the first
+    // branch report in this service's life.
+    private var lastBranchWitness:
+        CapsuleBranchWitness? = null
+    private var lastBranchWitnessView: View? =
+        null
+    private var lastBranchScreenRect:
+        IntArray? = null
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -1249,6 +1302,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
     override fun onDestroy() {
         running = false
         builtVersionCode = -1
+        // v212 C2: teardown flushes a
+        // still-armed present-before-remove —
+        // the deferred sheet is removed with
+        // the rest of the window set, never
+        // left standing behind a dead service.
+        flushPendingRemoval()
         IslandState.onChanged = null
         scope.cancel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -1852,15 +1911,36 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // (animation) and touchable exact
             // window (solid) are kept.
             val left = islandLeft(prefs)
-            if (latchedDockEdgePx >= 0 &&
-                    latchedIslandLeft == left &&
+            // v212 (a): the one-beat measured
+            // edge (the Expanded -> Mini
+            // journey's landing beat — see the
+            // field) takes precedence over the
+            // latch for this derivation: it was
+            // measured from the outgoing sheet
+            // in THIS beat, so it cannot be
+            // stale, side-flipped or unwritten
+            // the way the six-witness latch can
+            // (the v211 log caught the gravity
+            // branch firing at landing for
+            // exactly that reason). The latch
+            // remains the source on every other
+            // beat, unchanged.
+            val pinnedEdgePx =
+                if (measuredDockEdgePx >= 0 &&
+                        measuredDockEdgeLeft == left)
+                    measuredDockEdgePx
+                else if (latchedDockEdgePx >= 0 &&
+                        latchedIslandLeft == left)
+                    latchedDockEdgePx
+                else -1
+            if (pinnedEdgePx >= 0 &&
                     kind != CapsuleWindowKind.Hidden) {
                 // v183: explicit X pinning the
                 // measured dock edge (see
                 // capsuleLatchedDockEdgePx).
                 gravity = Gravity.TOP or Gravity.LEFT
                 x = capsuleExplicitXPx(
-                    latchedDockEdgePx, w, left)
+                    pinnedEdgePx, w, left)
             } else {
                 gravity = capsuleOverlayGravity(left)
                 x = 0
@@ -1963,6 +2043,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  in IslandState, so nothing is lost; appear
      *  is suppressed so no animation replays. */
     private fun rebuildWindows() {
+        // v212 C2: a rebuild supersedes any
+        // still-armed present-before-remove —
+        // flush the deferred sheet before the
+        // window set is rebuilt under it.
+        flushPendingRemoval()
         val old = root
         val oldTouch = touchRoot
         root = null; touchRoot = null
@@ -1990,7 +2075,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private fun buildWindow(
             birthVia: String = "build"): Boolean {
         val prefs = PrefsStore.get(this)
-        val view = ComposeView(this).apply {
+        // v212: the view is a named local BEFORE
+        // the apply block (not its receiver), so
+        // the content lambdas can close over the
+        // window's own view — the witness
+        // callback must be attributable to THIS
+        // window (see onMinimisedBranchWitness
+        // in the content below).
+        val view = ComposeView(this)
+        view.apply {
             // Lifecycle-destroyed, not detach: a
             // transient detach must not dispose the
             // composition. v116 raise disposes the
@@ -2277,6 +2370,24 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                             ?.let { cmd ->
                                                 executeGeometry(
                                                     cmd) } } },
+                                // v212: this window's
+                                // minimised-branch
+                                // witness reports —
+                                // the callback closes
+                                // over THIS window's
+                                // view, so a report is
+                                // attributable to the
+                                // window that produced
+                                // it (the C2 presented
+                                // signal must come
+                                // from the NEW window,
+                                // never the sheet it
+                                // replaces).
+                                onMinimisedBranchWitness =
+                                    { witness ->
+                                        onBranchWitness(
+                                            view,
+                                            witness) },
                                 // v205 Step 2: the
                                 // touch stream gates
                                 // the applier — no
@@ -3046,6 +3157,128 @@ class IslandOverlayService : Service(), LifecycleOwner,
             islandLeft = islandLeft(prefs))
     }
 
+    /** v212: ONE minimised-branch witness
+     *  report, from the composition of the
+     *  window [view] (buildWindow wires each
+     *  window's own view into its callback, so
+     *  a report is attributable to the window
+     *  that produced it). The host converts
+     *  the branch's window-coordinate rect to
+     *  its on-screen rect (the reporting
+     *  window's own on-screen location + the
+     *  branch offset), stores the report for
+     *  the apply/removal beats, leaves the
+     *  witness line, and — when the report is
+     *  the C2 deferral's presented signal
+     *  (armed, from the pair's NEW window,
+     *  non-empty rect) — posts the removal of
+     *  the old sheet to the next frame beat
+     *  of that same window: the v203
+     *  presented-frame idiom (the frame
+     *  carrying this layout has been
+     *  presented by the time the beat fires),
+     *  the closest honest "laid out AND
+     *  drawn" signal this tree offers. Its
+     *  limit, stated: postOnAnimation proves
+     *  a frame beat ran on that window after
+     *  the layout — the same evidence the
+     *  landing gate has trusted since v203 —
+     *  not a SurfaceFlinger commit receipt. */
+    private fun onBranchWitness(
+            view: View,
+            witness: CapsuleBranchWitness) {
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        lastBranchWitness = witness
+        lastBranchWitnessView = view
+        lastBranchScreenRect = intArrayOf(
+            loc[0] + witness.windowX,
+            loc[1] + witness.windowY,
+            witness.width, witness.height)
+        emitContentWitness("branch", view)
+        if (presentBeforeRemove.isArmed &&
+                view === pendingPresentedView &&
+                witness.width > 0 &&
+                witness.height > 0) {
+            view.postOnAnimation {
+                if (presentBeforeRemove
+                        .onPresented())
+                    completePendingRemoval(
+                        "presented") }
+        }
+    }
+
+    /** v212: leave the content-witness line
+     *  (capsuleContentWitnessDiagLine) for
+     *  this beat: the last branch report's
+     *  on-screen rect + state, beside the
+     *  CURRENT root window's own frame rect
+     *  (or [frameView]'s, when a caller names
+     *  the window the beat belongs to — the
+     *  branch beat itself, whose window may
+     *  not be the current root during a C2
+     *  overlap). Instrumentation only: reads
+     *  locations, changes no decision. */
+    private fun emitContentWitness(
+            trigger: String,
+            frameView: View? = null) {
+        val frame = frameView ?: root ?: return
+        val loc = IntArray(2)
+        frame.getLocationOnScreen(loc)
+        val rect = lastBranchScreenRect
+        DiagLog.log(this,
+            capsuleContentWitnessDiagLine(
+                trigger = trigger,
+                contentX = rect?.get(0),
+                contentY = rect?.get(1),
+                contentW = rect?.get(2),
+                contentH = rect?.get(3),
+                windowX = loc[0],
+                windowY = loc[1],
+                windowW = frame.width,
+                windowH = frame.height,
+                sheet = sheetActive,
+                witness = lastBranchWitness))
+    }
+
+    /** v212 C2: issue the deferred removal
+     *  of the old sheet pair (dispose +
+     *  removeView, the rebuild executor's
+     *  own order) and leave the witness line
+     *  for the removal beat. Called ONLY by
+     *  the beats the pure core licenses: the
+     *  presented signal (at=presented) or a
+     *  flush (at=flush). The core has already
+     *  disarmed by the time this runs, so the
+     *  removal issues exactly once. */
+    private fun completePendingRemoval(
+            trigger: String) {
+        val old = pendingRemovalView ?: return
+        val oldTouch = pendingRemovalTouch
+        pendingRemovalView = null
+        pendingRemovalTouch = null
+        pendingPresentedView = null
+        try { old.disposeComposition() }
+        catch (e: Exception) { }
+        try { wm.removeView(old) }
+        catch (e: Exception) { }
+        oldTouch?.let {
+            try { wm.removeView(it) }
+            catch (e: Exception) { } }
+        emitContentWitness(trigger)
+    }
+
+    /** v212 C2: a superseding beat (a new
+     *  geometry command, a window rebuild,
+     *  teardown) cannot leave the deferred
+     *  sheet standing: if the core still
+     *  holds an unissued removal, issue it
+     *  now. No-op when nothing is armed. */
+    private fun flushPendingRemoval() {
+        if (presentBeforeRemove.flush())
+            completePendingRemoval("flush")
+    }
+
     /** Execute ONE applier command: the sheet
      *  flag flips in the same beat as the
      *  window it mirrors (the v199 A rule, now
@@ -3061,6 +3294,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
             cmd: CapsuleGeometryCommand) {
         val view = root ?: return
         val prefs = PrefsStore.get(this)
+        // v212 C2: a new command supersedes a
+        // still-armed present-before-remove —
+        // flush the deferred sheet first, so
+        // no beat ever leaves two capsule
+        // windows standing behind it.
+        flushPendingRemoval()
         sheetActive = cmd.key.sheet
         val previousKey = lastExecutedKey
         // v208 (S2): EVERY executed command
@@ -3128,27 +3367,64 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     lastDeriveWitnessKeys =
                         plan.shownKeys } }
         }
-        if (previousKey != null &&
-                capsuleGeometryNeedsRebuild(
-                    previousKey, cmd.key, cmd.via) &&
-                rebuildWindowForGeometry()) {
-            lastExecutedKey = cmd.key
-            return
+        // v212 (a): the Expanded -> Mini
+        // journey derives its X from the
+        // OUTGOING sheet window's own measured
+        // on-screen dock edge, in this beat —
+        // the sheet is the live window and the
+        // pill has landed in it, so its edge is
+        // the edge the pill landed on. Arm the
+        // one-beat override the params
+        // derivation consumes (the C2 birth,
+        // or the in-place sync if the birth
+        // fails); it is cleared when this
+        // execution completes, whatever path
+        // it took.
+        val collapseJourney =
+            previousKey?.kind ==
+                CapsuleWindowKind.Expanded &&
+            cmd.key.kind ==
+                CapsuleWindowKind.Mini
+        if (collapseJourney) {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            measuredDockEdgeLeft =
+                islandLeft(prefs)
+            measuredDockEdgePx =
+                capsuleLatchedDockEdgePx(
+                    loc[0], view.width,
+                    measuredDockEdgeLeft)
         }
-        syncWindowParams(view,
-            visualWindowParams(cmd.key.kind,
-                overlayPhase, prefs),
-            diagVia = cmd.via,
-            diagTarget = overlayTarget.toString(),
-            diagApplied = cmd.key.kind.toString(),
-            diagSheet = cmd.key.sheet,
-            diagIslandLeft = cmd.key.islandLeft)
-        touchRoot?.let { proxy ->
-            syncWindowParams(proxy,
-                touchProxyParams(cmd.key.kind,
-                    overlayPhase, prefs)) }
-        relatchDimsIfStale()
-        lastExecutedKey = cmd.key
+        try {
+            if (previousKey != null &&
+                    capsuleGeometryNeedsRebuild(
+                        previousKey, cmd.key,
+                        cmd.via) &&
+                    rebuildWindowForGeometry(
+                        deferRemovalUntilPresented =
+                            collapseJourney)) {
+                emitContentWitness("apply")
+                lastExecutedKey = cmd.key
+                return
+            }
+            syncWindowParams(view,
+                visualWindowParams(cmd.key.kind,
+                    overlayPhase, prefs),
+                diagVia = cmd.via,
+                diagTarget = overlayTarget.toString(),
+                diagApplied = cmd.key.kind.toString(),
+                diagSheet = cmd.key.sheet,
+                diagIslandLeft = cmd.key.islandLeft)
+            touchRoot?.let { proxy ->
+                syncWindowParams(proxy,
+                    touchProxyParams(cmd.key.kind,
+                        overlayPhase, prefs)) }
+            relatchDimsIfStale()
+            emitContentWitness("apply")
+            lastExecutedKey = cmd.key
+        } finally {
+            measuredDockEdgePx = -1
+        }
     }
 
     /** v207 S1: the rebuild executor — the
@@ -3179,9 +3455,33 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  false when the birth failed — the caller
      *  falls back to the in-place sync on the
      *  surviving window, so a command is never
-     *  dropped. */
-    private fun rebuildWindowForGeometry():
-            Boolean {
+     *  dropped.
+     *
+     *  v212 C2: with [deferRemovalUntilPresented]
+     *  (the Expanded -> Mini journey ONLY), the
+     *  old window's dispose + remove are NOT
+     *  issued in this beat. The old sheet —
+     *  still presenting the landed pill — stays
+     *  up, and its removal is armed on the
+     *  present-before-remove core: it issues
+     *  when the NEW window's minimised branch
+     *  has laid out and the frame beat
+     *  presenting that layout has run
+     *  (onBranchWitness), or when a
+     *  superseding beat flushes it
+     *  (executeGeometry / rebuildWindows /
+     *  onDestroy). No vanish and no gap have a
+     *  mechanism under the deferral: a capsule
+     *  window presenting the pill exists at
+     *  every frame, and no in-place resize is
+     *  presented at all. What the deferral
+     *  does NOT answer is the re-birth's
+     *  drop-in (capsule-collapse-vanish trace
+     *  Q3: a first-frames property of the
+     *  re-birth itself) — §72 watches for it. */
+    private fun rebuildWindowForGeometry(
+            deferRemovalUntilPresented:
+                Boolean = false): Boolean {
         val old = root ?: return false
         val oldTouch = touchRoot
         suppressAppear = true
@@ -3193,6 +3493,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
             root = old
             touchRoot = oldTouch
             return false
+        }
+        if (deferRemovalUntilPresented) {
+            // Defence in depth: executeGeometry
+            // flushes before every command, so
+            // a still-armed deferral here means
+            // a caller outside that funnel —
+            // never leave its pair standing.
+            flushPendingRemoval()
+            pendingRemovalView = old
+            pendingRemovalTouch = oldTouch
+            pendingPresentedView = root
+            presentBeforeRemove.arm()
+            return true
         }
         try { old.disposeComposition() }
         catch (e: Exception) { }

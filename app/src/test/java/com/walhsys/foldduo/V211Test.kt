@@ -59,7 +59,28 @@ import org.junit.Test
  *  drop are device-judged (§71); the log
  *  signature is checkable from DiagLog
  *  alone (no birth line via=geometry on
- *  the collapse journey). */
+ *  the collapse journey).
+ *
+ *  v212 SUPERSESSION (capsule-v211-
+ *  sidejump trace): C1's routing — the
+ *  three settle-class assertions and the
+ *  two journey routing assertions in this
+ *  file — is SUPERSEDED. Barney's v211
+ *  film falsified the in-place premise on
+ *  device (vanish + longer gap + slide:
+ *  the platform's presentation of the
+ *  in-place full-screen -> small resize),
+ *  so v212 restores the rebuild routing
+ *  for this journey with the
+ *  present-before-remove deferral (C2).
+ *  The flipped assertions below record
+ *  the restoration inline; the journey
+ *  assertions that were NOT about the
+ *  executor (the shrink held through the
+ *  wrong settle, exactly one command,
+ *  applied == Mini) are unchanged and
+ *  still pinned here. V212Test pins the
+ *  full post-C2 table. */
 class V211Test {
 
     private fun key(
@@ -79,24 +100,27 @@ class V211Test {
             surfaceHDp, undoActive, islandLeft)
 
     // ------ C1: the routing table ---------
+    // v212: this section's routing values
+    // are SUPERSEDED (see the file header) —
+    // the assertions below state the
+    // RESTORED (rebuild) routing, with the
+    // C1 values recorded in the comments.
 
-    @Test fun collapseShrinkRoutesInPlaceOnSettleClassVias() {
-        // THE FIX: the Expanded -> Mini shrink
-        // — the overlay collapse's landing —
-        // no longer routes to the rebuild
-        // executor on ANY settle-class beat.
-        // Pre-v211 all three returned true,
-        // and the rebuild's teardown was the
-        // filmed vanish + absent frames +
-        // drop-in.
+    @Test fun collapseShrinkRoutesToRebuildOnSettleClassVias() {
+        // v211 C1 pinned FALSE on all three
+        // (the in-place routing); v212 C2
+        // restores TRUE — the rebuild, now
+        // with the present-before-remove
+        // deferral answering the teardown
+        // fault C1 was built against.
         val expanded = key(
             CapsuleWindowKind.Expanded)
         val mini = key(CapsuleWindowKind.Mini)
-        assertFalse(capsuleGeometryNeedsRebuild(
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "settle"))
-        assertFalse(capsuleGeometryNeedsRebuild(
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "landing"))
-        assertFalse(capsuleGeometryNeedsRebuild(
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "touch-end"))
     }
 
@@ -172,16 +196,23 @@ class V211Test {
 
     // ------ the journey, executed ---------
 
-    @Test fun collapseJourneyShrinkCommandRoutesInPlace() {
+    @Test fun collapseJourneyShrinkCommandRoutesToRebuild() {
         // The V205Test sequence, executed to
         // the journey's ONE shrink command:
         // the grow applies in the flip beat,
         // the shrink is held until Morph
         // settle + the landing frame, and
         // exactly one command carries it.
-        // C1's assertion rides that command:
-        // its executor routing is IN PLACE —
-        // no birth on this journey.
+        // The HOLD assertions are v211's,
+        // unchanged (settle ownership + the
+        // landing gate were never the
+        // fault). The ROUTING assertion is
+        // v212's: v211 pinned this command
+        // in-place (assertFalse); C2 routes
+        // it to the rebuild again — a birth
+        // on this journey, with the removal
+        // deferred (CapsulePresentBefore
+        // Remove, pinned in V212Test).
         val a = CapsuleWindowApplier()
         val first = a.onTarget(key(
             CapsuleWindowKind.Mini), "refresh")
@@ -192,7 +223,7 @@ class V211Test {
         assertNotNull(grown)
         // Retract demanded: the shrink is
         // held (settle ownership + the
-        // landing gate are C1-untouched).
+        // landing gate are untouched).
         assertNull(a.onTarget(key(
             CapsuleWindowKind.Mini), "refresh"))
         assertNull(a.onDriverSettled(
@@ -204,9 +235,9 @@ class V211Test {
         assertEquals("landing", cmd!!.via)
         assertEquals(CapsuleWindowKind.Mini,
             cmd.key.kind)
-        assertFalse(
-            "the collapse shrink must not " +
-                "route to a birth",
+        assertTrue(
+            "the collapse shrink must route " +
+                "to the (deferring) rebuild",
             capsuleGeometryNeedsRebuild(
                 grown!!.key, cmd.key, cmd.via))
         assertEquals(CapsuleWindowKind.Mini,
@@ -214,15 +245,17 @@ class V211Test {
         assertFalse(a.transitioning)
     }
 
-    @Test fun collapseJourneySettleReleasedShrinkRoutesInPlace() {
+    @Test fun collapseJourneySettleReleasedShrinkRoutesToRebuild() {
         // The presented-first order (the
         // V205Test either-order shape): the
         // landing frame alone applies
         // nothing; the Morph settle then
         // releases the shrink in its own
-        // beat, via=settle. The carve-out
-        // covers that beat too — the routing
-        // assertion rides the command.
+        // beat, via=settle. v211 pinned this
+        // beat in-place too; v212 routes it
+        // to the rebuild like the landing
+        // beat — the routing assertion rides
+        // the command.
         val a = CapsuleWindowApplier()
         a.onTarget(key(CapsuleWindowKind.Mini),
             "refresh")
@@ -239,10 +272,10 @@ class V211Test {
         assertEquals("settle", cmd!!.via)
         assertEquals(CapsuleWindowKind.Mini,
             cmd.key.kind)
-        assertFalse(
+        assertTrue(
             "the settle-released collapse " +
-                "shrink must not route to a " +
-                "birth",
+                "shrink must route to the " +
+                "(deferring) rebuild",
             capsuleGeometryNeedsRebuild(
                 grown!!.key, cmd.key, cmd.via))
         assertEquals(CapsuleWindowKind.Mini,

@@ -141,6 +141,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
@@ -4155,6 +4156,17 @@ fun CapsuleRoot(prefs: Prefs,
                 // leaves it a no-op (its window
                 // never shrinks).
                 onMinimisedBranchLaidOut: () -> Unit = {},
+                // v212: the minimised branch's
+                // witness report (its layout rect
+                // + the surface's presentation
+                // state), forwarded to SideIsland.
+                // Optional — only the overlay host
+                // passes it; home passes nothing
+                // and the branch's modifier chain
+                // is then exactly the pre-v212 one.
+                onMinimisedBranchWitness:
+                    ((CapsuleBranchWitness) -> Unit)? =
+                        null,
                 surfaceWidthDp: Int? = null,
                 surfaceHeightDp: Int? = null,
                 // v199 C: the stack's real top on the
@@ -4230,6 +4242,8 @@ fun CapsuleRoot(prefs: Prefs,
                         onMorphRunningChange(running) },
                     onMinimisedBranchLaidOut =
                         onMinimisedBranchLaidOut,
+                    onMinimisedBranchWitness =
+                        onMinimisedBranchWitness,
                     // v128: max stays the expanded
                     // container even while retracting
                     // — dropping it to the mini width
@@ -4271,6 +4285,19 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // frame of exactly this branch. Default
     // no-op; home never shrinks a window.
     onMinimisedBranchLaidOut: () -> Unit = {},
+    // v212: the minimised branch's witness
+    // report — the branch's layout rect (in
+    // window coordinates) plus this
+    // composition's presentation state,
+    // built at the branch's own layout and
+    // consumed ONLY by the overlay host (the
+    // content witness line + the C2
+    // presented signal). Default null; the
+    // branch carries the extra layout
+    // observer ONLY when a host passes it,
+    // so home's modifier chain is untouched.
+    onMinimisedBranchWitness:
+        ((CapsuleBranchWitness) -> Unit)? = null,
     // v145: THE one capsule composable, hosted
     // identically on home and in the overlay
     // window (Barney: copy the launcher animation).
@@ -5182,7 +5209,59 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         retract.recordSize(
                             isExpanded, it)
                         if (!isExpanded)
-                            onMinimisedBranchLaidOut() }) {
+                            onMinimisedBranchLaidOut() }
+                        // v212: the witness
+                        // observer rides the
+                        // MINIMISED branch only,
+                        // and only when a host
+                        // consumes it (the
+                        // overlay): the branch's
+                        // layout rect in window
+                        // coordinates + the
+                        // presentation state
+                        // read at that layout.
+                        // onGloballyPositioned
+                        // fires when the layout
+                        // coordinates change —
+                        // a resting branch
+                        // reports once, a moving
+                        // one reports its travel,
+                        // which is exactly the
+                        // witness's job. Home
+                        // passes no consumer:
+                        // its chain is the
+                        // pre-v212 one, unchanged.
+                        .then(if (!isExpanded &&
+                                onMinimisedBranchWitness !=
+                                    null)
+                            Modifier
+                                .onGloballyPositioned {
+                                    coords ->
+                                    val pos = coords
+                                        .positionInWindow()
+                                    onMinimisedBranchWitness
+                                        ?.invoke(
+                                            CapsuleBranchWitness(
+                                                windowX =
+                                                    pos.x.toInt(),
+                                                windowY =
+                                                    pos.y.toInt(),
+                                                width =
+                                                    coords.size.width,
+                                                height =
+                                                    coords.size.height,
+                                                shown =
+                                                    capsuleShown,
+                                                morphTarget =
+                                                    retract.morphTarget,
+                                                landed =
+                                                    retract.landed,
+                                                layerEngaged =
+                                                    retract.layerEngaged,
+                                                appearArmed =
+                                                    animateAppear))
+                                }
+                            else Modifier)) {
                         capsuleContent(isExpanded) }
                 }
             }

@@ -364,3 +364,71 @@ fun capsuleLatchDiagLine(
         " edge=$edgePx" +
         " left=$islandLeft" +
         " loc=$locationXPx,$locationYPx"
+
+/** v212 (capsule-v211-sidejump trace Q5):
+ *  ONE content-witness line — the witness
+ *  the geometry log structurally lacked.
+ *  Every pre-v212 geometry line records the
+ *  window's OUTER BOX (x, width, gravity);
+ *  nothing recorded where the pill's
+ *  CONTENT sits inside the window, so a
+ *  content-side vanish or slide inside a
+ *  correctly-placed window could neither be
+ *  confirmed nor cleared from the log (the
+ *  v211 film needed a film at all for
+ *  exactly this reason). This line records,
+ *  in one breath: the minimised branch's
+ *  ON-SCREEN rect (content — the last
+ *  branch layout report, converted by the
+ *  host from the reporting window's
+ *  on-screen location + the branch's
+ *  window-coordinate rect; "absent" when no
+ *  branch report exists yet), the current
+ *  window's own frame rect beside it, the
+ *  sheet flag, and the surface's
+ *  presentation state from that same
+ *  report (shown / morph target / landed /
+ *  layer engaged / appear armed; "none"
+ *  before the first report). Written by
+ *  the overlay host at every geometry
+ *  apply (at=apply), at the minimised
+ *  branch's layout (at=branch), and at the
+ *  C2 removal beats (at=presented /
+ *  at=flush). The three fault classes this
+ *  project has confused for each other now
+ *  read apart on the face of the line: a
+ *  vanish = window present, content
+ *  absent/stale while the frame stands; a
+ *  slide = content rect moving while the
+ *  window frame is static; a params step =
+ *  content offset constant inside a moved
+ *  frame. Pure, tested. */
+fun capsuleContentWitnessDiagLine(
+        trigger: String,
+        contentX: Int?, contentY: Int?,
+        contentW: Int?, contentH: Int?,
+        windowX: Int, windowY: Int,
+        windowW: Int, windowH: Int,
+        sheet: Boolean,
+        witness: CapsuleBranchWitness?): String =
+    "capsule-witness" +
+        " at=$trigger" +
+        " content=" +
+            (if (contentX == null ||
+                    contentY == null ||
+                    contentW == null ||
+                    contentH == null) "absent"
+             else "${contentW}x${contentH}" +
+                 "@$contentX,$contentY") +
+        " window=${windowW}x${windowH}" +
+            "@$windowX,$windowY" +
+        " sheet=$sheet" +
+        " state=" +
+            (if (witness == null) "none"
+             else "shown=${witness.shown}" +
+                 ",morph=" +
+                     (if (witness.morphTarget)
+                         "expanded" else "minimised") +
+                 ",landed=${witness.landed}" +
+                 ",layer=${witness.layerEngaged}" +
+                 ",appear=${witness.appearArmed}")

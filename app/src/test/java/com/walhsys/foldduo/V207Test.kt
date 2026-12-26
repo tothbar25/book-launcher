@@ -56,28 +56,43 @@ class V207Test {
         assertTrue(capsuleGeometryNeedsRebuild(
             mini, mini.copy(anchorPx = 140),
             "settle"))
-        // v211 C1 SUPERSEDES the v207 routing
-        // for the Expanded -> Mini shrink (the
-        // overlay collapse's landing): the
-        // rebuild's teardown at that beat was
-        // the filmed vanish + absent frames +
-        // drop-in (capsule-collapse-vanish
-        // trace Q6), so the settle-class vias
-        // now route this ONE kind change IN
-        // PLACE. The full post-fix table is
-        // pinned by execution in V211Test; the
-        // three assertions below record the
-        // change here so this file never
-        // states the old routing.
+        // v212 C2 SUPERSEDES v211's C1
+        // supersession of the v207 routing
+        // for the Expanded -> Mini shrink
+        // (the overlay collapse's landing):
+        // v211 routed this ONE kind change IN
+        // PLACE (the rebuild's teardown at
+        // that beat was the filmed vanish +
+        // absent frames + drop-in, capsule-
+        // collapse-vanish trace Q6), but
+        // Barney's v211 film falsified the
+        // in-place premise on device — the
+        // platform presents the in-place
+        // full-screen -> small resize as a
+        // vanish, a longer gap and a slide
+        // (capsule-v211-sidejump trace). So
+        // the v207 routing is RESTORED for
+        // this journey: the settle-class vias
+        // rebuild again, with the rebuild's
+        // removal deferred until the new
+        // window presents (present-before-
+        // remove — the teardown fault
+        // answered in the executor, not the
+        // routing). The full post-C2 table
+        // is pinned by execution in
+        // V212Test; the three assertions
+        // below record the restoration here
+        // so this file never states the C1
+        // routing.
         val expanded = key(
             CapsuleWindowKind.Expanded)
-        assertFalse(capsuleGeometryNeedsRebuild(
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "settle"))
-        assertFalse(capsuleGeometryNeedsRebuild(
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "landing"))
         // A touch-end flush of an earned
-        // settle: same carve-out.
-        assertFalse(capsuleGeometryNeedsRebuild(
+        // settle: same restoration.
+        assertTrue(capsuleGeometryNeedsRebuild(
             expanded, mini, "touch-end"))
     }
 
@@ -174,15 +189,18 @@ class V207Test {
         // byte v206's (the decisions did not
         // change); only the EXECUTION of each
         // command routes differently: the grow
-        // stays in-place (driver cover), and —
-        // v211 C1 supersedes the v207 routing
-        // for this one command — the landing
-        // release executes IN PLACE too: the
-        // rebuild's teardown at that beat was
-        // the collapse vanish + absent frames
-        // + drop-in (capsule-collapse-vanish
-        // trace Q6). V211Test pins the routing
-        // table and this journey's assertion.
+        // stays in-place (driver cover), and
+        // the landing release REBUILDS — the
+        // v207 routing, restored by v212 C2
+        // after v211's one-build in-place
+        // detour (C1) was falsified on device
+        // (capsule-v211-sidejump trace); the
+        // rebuild's removal is deferred until
+        // the new window presents, which is
+        // executor behaviour, invisible to
+        // this routing pin. V212Test pins the
+        // routing table and this journey's
+        // assertion.
         val a = CapsuleWindowApplier()
         val routed = mutableListOf<String>()
         var prev: CapsuleGeometryKey? = null
@@ -211,7 +229,7 @@ class V207Test {
         assertEquals(listOf(
             "refresh:in-place",
             "refresh:in-place",
-            "landing:in-place"), routed)
+            "landing:rebuild"), routed)
     }
 
     // ---------- S2: latch acceptance ---------

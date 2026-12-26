@@ -825,6 +825,208 @@ class CapsulePresentBeforeRemove {
     }
 }
 
+/** v213: WHICH window presents a geometry
+ *  kind — the standing-window design's
+ *  presenter table, pure. The overlay host
+ *  owns TWO windows from this build on:
+ *  the SHEET window (the pre-v213 root —
+ *  the full-screen sheet span and every
+ *  state it has ever served) and the
+ *  STANDING window (born once at overlay
+ *  start, kept alive and composed for the
+ *  overlay's lifetime, serving the small
+ *  capsule kinds). Expanded is the sheet
+ *  window's, by the v199 A design; Mini
+ *  and Pancake are the standing window's;
+ *  Hidden is presented by neither. The
+ *  host's fallback (the standing window
+ *  unavailable) is expressed by the
+ *  ROUTE below, not by this table: this
+ *  function states the design's intent,
+ *  the route states what this command
+ *  does about it. */
+enum class CapsuleWindowPresenter {
+    Sheet, Standing, None }
+
+/** v213: the presenter of [kind] in the
+ *  standing-window design (see the enum).
+ *  Pure. */
+fun capsuleWindowPresenterFor(
+        kind: CapsuleWindowKind):
+        CapsuleWindowPresenter = when (kind) {
+    CapsuleWindowKind.Expanded ->
+        CapsuleWindowPresenter.Sheet
+    CapsuleWindowKind.Mini,
+    CapsuleWindowKind.Pancake ->
+        CapsuleWindowPresenter.Standing
+    CapsuleWindowKind.Hidden ->
+        CapsuleWindowPresenter.None
+}
+
+/** v213: HOW one applier command is
+ *  executed across the two windows — the
+ *  journey routing the host consumes,
+ *  pure. Decided from the PREVIOUS
+ *  executed latch's ACTUAL presenter and
+ *  the new latch's INTENDED presenter:
+ *  - SheetPath: the pre-v213 executor
+ *    path on the sheet window, verbatim
+ *    (capsuleGeometryNeedsRebuild routes
+ *    between its rebuild and in-place
+ *    executors). Every journey the
+ *    standing window cannot serve —
+ *    because it was never born, or
+ *    because it is not the window
+ *    presenting the previous kind — takes
+ *    this path, so the v212 behaviour
+ *    (C2 included) survives intact as
+ *    the fallback, journey for journey.
+ *  - StandingSync: both kinds are the
+ *    standing window's and it is already
+ *    presenting — an in-place params
+ *    sync on the standing window (the
+ *    Mini <-> Pancake size step, badge /
+ *    anchor / undo steps at rest). No
+ *    birth, no rebuild: the standing
+ *    window is never reborn by geometry.
+ *  - LandingHandoff: the sheet window
+ *    presents the previous kind, the
+ *    standing window takes the new one
+ *    (Expanded -> Mini, Expanded ->
+ *    Pancake): the standing window is
+ *    handed the span ONLY at a landing
+ *    (the previous kind is Expanded).
+ *    A fallback span's small-kind
+ *    journeys (a sheet window presenting
+ *    Mini -> Pancake, a badge step at a
+ *    sheet-presented Mini) stay on the
+ *    sheet window's SheetPath until the
+ *    next landing hands the span over —
+ *    a mid-span swap would replace the
+ *    pancake's in-composition squash
+ *    with a window swap for no landing
+ *    reason. (V213Test caught the
+ *    un-gated table handing Mini ->
+ *    Pancake over mid-span; the gate is
+ *    this build's own test doing its
+ *    job.) The standing window is
+ *    positioned at the new kind's exact
+ *    rect while still hidden and SHOWN;
+ *    the sheet window retires (hidden)
+ *    only on the standing window's
+ *    presented signal, through the
+ *    CapsulePresentBeforeRemove core —
+ *    REUSED for this second consumer,
+ *    deliberately: the temporal contract
+ *    (a retirement owed to a future beat,
+ *    issued exactly once, by the signal
+ *    or by a flush) is identical to
+ *    C2's, and one core owns it.
+ *  - ExpansionHandoff: the standing
+ *    window presents the previous kind,
+ *    the sheet window takes the new one
+ *    (Mini/Pancake -> Expanded): the
+ *    sheet window is synced to the sheet
+ *    geometry while still hidden and
+ *    SHOWN; the standing window retires
+ *    on the sheet's presented signal
+ *    (the same core; the host adds a
+ *    two-frame-beat fallback for this
+ *    direction only — the incoming
+ *    branch is inside a running morph,
+ *    the one witness whose firing the
+ *    tree cannot promise).
+ *  - RetireStanding: the standing
+ *    window presents the previous kind
+ *    and the new kind is Hidden: the
+ *    standing window simply hides. (A
+ *    sheet window presenting into
+ *    Hidden keeps the SheetPath — the
+ *    pre-v213 in-place Hidden sync,
+ *    whose content gate closes in the
+ *    same beat.)
+ *  - ShowStanding: nothing presented
+ *    the previous kind and the standing
+ *    window takes the new one (Hidden
+ *    -> Mini/Pancake): the standing
+ *    window is positioned while hidden
+ *    and shown; the appear is the
+ *    composition's own, as before. */
+enum class CapsuleWindowRoute {
+    SheetPath, StandingSync, LandingHandoff,
+    ExpansionHandoff, RetireStanding,
+    ShowStanding }
+
+/** v213: the route for one command.
+ *  [standingAlive] — a standing window
+ *  exists (born at overlay start and not
+ *  since destroyed); it decides the new
+ *  kind's INTENDED presenter (a small
+ *  kind intends the standing window only
+ *  if there is one). [standingPresents]
+ *  — the standing window is the window
+ *  actually presenting the small kinds
+ *  right now; it decides the PREVIOUS
+ *  kind's ACTUAL presenter (after a
+ *  fallback landing the sheet window
+ *  presents Mini, and the journeys that
+ *  follow are its SheetPath until a
+ *  landing hands the small kinds over).
+ *  Pure; executed by V213Test over the
+ *  full table and over scripted episodes. */
+fun capsuleWindowRoute(
+        previousKey: CapsuleGeometryKey?,
+        newKey: CapsuleGeometryKey,
+        standingAlive: Boolean,
+        standingPresents: Boolean):
+        CapsuleWindowRoute {
+    fun presenter(kind: CapsuleWindowKind,
+            smallIsStanding: Boolean):
+            CapsuleWindowPresenter =
+        when (kind) {
+            CapsuleWindowKind.Expanded ->
+                CapsuleWindowPresenter.Sheet
+            CapsuleWindowKind.Mini,
+            CapsuleWindowKind.Pancake ->
+                if (smallIsStanding)
+                    CapsuleWindowPresenter
+                        .Standing
+                else CapsuleWindowPresenter
+                    .Sheet
+            CapsuleWindowKind.Hidden ->
+                CapsuleWindowPresenter.None
+        }
+    val from = if (previousKey == null)
+        CapsuleWindowPresenter.None
+    else presenter(previousKey.kind,
+        standingPresents)
+    val to = presenter(newKey.kind,
+        standingAlive)
+    return when {
+        from == CapsuleWindowPresenter.Standing &&
+            to == CapsuleWindowPresenter
+                .Standing ->
+            CapsuleWindowRoute.StandingSync
+        from == CapsuleWindowPresenter.Sheet &&
+            to == CapsuleWindowPresenter
+                .Standing &&
+            previousKey?.kind ==
+                CapsuleWindowKind.Expanded ->
+            CapsuleWindowRoute.LandingHandoff
+        from == CapsuleWindowPresenter.Standing &&
+            to == CapsuleWindowPresenter.Sheet ->
+            CapsuleWindowRoute.ExpansionHandoff
+        from == CapsuleWindowPresenter.Standing &&
+            to == CapsuleWindowPresenter.None ->
+            CapsuleWindowRoute.RetireStanding
+        from == CapsuleWindowPresenter.None &&
+            to == CapsuleWindowPresenter
+                .Standing ->
+            CapsuleWindowRoute.ShowStanding
+        else -> CapsuleWindowRoute.SheetPath
+    }
+}
+
 /** v212: ONE minimised-branch layout
  *  report, as read INSIDE the surface's
  *  composition at the branch's own layout

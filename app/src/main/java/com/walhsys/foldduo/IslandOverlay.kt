@@ -1122,6 +1122,80 @@ class IslandOverlayService : Service(), LifecycleOwner,
         null
     private var lastBranchScreenRect:
         IntArray? = null
+    // v213: THE STANDING WINDOW — a second
+    // visual window serving the small kinds
+    // (Mini / Pancake), born ONCE when the
+    // overlay's windows are built (onCreate,
+    // and again only with the window set's
+    // own rebuilds: rebuildWindows, the
+    // taskbar raise) and kept alive, warm
+    // and composed for the overlay's whole
+    // lifetime. It is never born, destroyed
+    // or resized at a landing beat: the
+    // Expanded -> Mini landing is a HANDOFF
+    // between this window and the sheet
+    // window, both of which already exist
+    // (see capsuleWindowRoute, MotionEngine).
+    // Null only when its birth failed at
+    // overlay start — every journey then
+    // takes the pre-v213 SheetPath and the
+    // build behaves as v212, C2 included.
+    private var miniRoot: ComposeView? = null
+    // v213: the standing window is the
+    // window actually presenting the small
+    // kinds right now (set at a landing
+    // handoff's completion and at a
+    // Hidden -> small-kind show; cleared
+    // when an expansion handoff completes,
+    // when the standing window retires to
+    // Hidden, and whenever the window set
+    // is rebuilt — a fresh sheet window is
+    // born at the applied geometry and
+    // presents whatever it is, as pre-v213).
+    // The route's ACTUAL-presenter input.
+    private var standingPresents = false
+    // v213: a pending handoff's pair — the
+    // window that must RETIRE (hide, never
+    // remove: it stays alive for its next
+    // span) when the incoming window's
+    // presented signal arrives, and the
+    // incoming window whose branch witness
+    // is that signal. The ordering is the
+    // CapsulePresentBeforeRemove core's —
+    // REUSED from C2, deliberately (see the
+    // route's KDoc): one core owns the
+    // temporal contract for both of its
+    // consumers, and the two can never be
+    // armed at once (every geometry beat
+    // flushes before it arms). Null outside
+    // a handoff's few frames.
+    private var handoffRetireView: View? =
+        null
+    private var handoffPresentedView: View? =
+        null
+    // v213: the standing window's own
+    // witness store (the v212 store above
+    // is the sheet window's) — a witness
+    // line's content rect is read from the
+    // store of the window the line is
+    // about, so the two windows' reports
+    // can never be confused for each other.
+    private var lastMiniBranchWitness:
+        CapsuleBranchWitness? = null
+    private var lastMiniBranchScreenRect:
+        IntArray? = null
+    // v213: which window's surface opened
+    // the touch stream the applier is
+    // currently gated on. Two surfaces are
+    // alive from this build on; a stream's
+    // closing report must reach the applier
+    // even if its window stopped being the
+    // presenter mid-stream, or the gate
+    // would wedge shut. Cleared when a
+    // window set rebuild disposes the
+    // source (the reset forwards the close).
+    private var touchStreamSource: View? =
+        null
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -1140,6 +1214,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
         startAsForeground()
         FoldPostureTracker.start(this)
         if (!buildWindow()) { stopSelf(); return }
+        // v213: the standing window is born
+        // with the window set, once. Its
+        // failure is NOT fatal (unlike the
+        // sheet window's): every journey
+        // falls back to the pre-v213
+        // SheetPath and the overlay behaves
+        // as v212 — the absence is a line,
+        // so a device log can say which
+        // design the overlay ran.
+        if (!buildMiniWindow())
+            DiagLog.log(this,
+                "capsule-standing birth" +
+                    " failed at overlay start" +
+                    " — SheetPath fallback")
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         IslandState.onChanged = { scope.launch { refresh() } }
@@ -1307,7 +1395,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // the deferred sheet is removed with
         // the rest of the window set, never
         // left standing behind a dead service.
-        flushPendingRemoval()
+        // v213: the one flush now completes
+        // whichever retirement is armed —
+        // C2's deferred removal or a
+        // handoff's deferred retirement —
+        // before the windows come down.
+        flushPendingRetirements()
         IslandState.onChanged = null
         scope.cancel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -1317,6 +1410,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
         touchRoot = null
         root?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         root = null
+        // v213: the standing window comes
+        // down with the set — no ghost pill
+        // and no leaked window behind a
+        // dead service, ever.
+        miniRoot?.let {
+            try { it.disposeComposition() }
+            catch (e: Exception) { }
+            try { wm.removeView(it) }
+            catch (e: Exception) { } }
+        miniRoot = null
+        standingPresents = false
+        touchStreamSource = null
         viewModelStore.clear()
         super.onDestroy()
     }
@@ -1981,6 +2086,42 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
     }
 
+    /** v213: the STANDING window's params —
+     *  the exact capsule rect for a small
+     *  kind (Mini / Pancake), derived from
+     *  exactRectParams exactly as the sheet
+     *  window's non-sheet span derives its
+     *  own (visualWindowParams' exact-rect
+     *  branch), then given the VISUAL
+     *  window's flags: touchable, full alpha,
+     *  no window animation. The standing
+     *  window is a visual window in every
+     *  respect — it is the capsule the user
+     *  sees and touches at the small kinds —
+     *  it simply never serves the sheet
+     *  span, so it never takes the sheet
+     *  params. Its rect consumes the same
+     *  published plan and the same pinned-
+     *  edge machinery (latch, or the landing
+     *  beat's measured edge) as every other
+     *  derivation, so its Mini rect coincides
+     *  with the sheet's landed pill rect by
+     *  construction. */
+    private fun standingWindowParams(
+            kind: CapsuleWindowKind,
+            phase: Int,
+            prefs: Prefs):
+            WindowManager.LayoutParams {
+        val params = exactRectParams(kind,
+            phase, prefs)
+        params.flags =
+            capsuleVisualWindowFlags(false)
+        params.softInputMode =
+            WindowManager.LayoutParams
+                .SOFT_INPUT_STATE_UNSPECIFIED
+        return params
+    }
+
     /** v116 (Barney: capsule peeked through the
      *  taskbar, should be above it as a layer):
      *  raise above the just-added taskbar window
@@ -2011,6 +2152,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
             pendingRaise = true
             return
         }
+        // v213: while the STANDING window is
+        // the presenter, it is the window the
+        // taskbar must not cover — and the
+        // sheet window has to end up above
+        // the taskbar too, or the next
+        // expansion would show it underneath.
+        // The set rebuild is the one beat
+        // that re-adds BOTH windows above
+        // everything current, in order; the
+        // raise is a rare beat and the
+        // rebuild's cost is the honest one.
+        if (standingPresents) {
+            rebuildWindows()
+            return
+        }
         // No appear replay on the fresh composition.
         suppressAppear = true
         // v143: hide the old window BEFORE adding
@@ -2034,6 +2190,32 @@ class IslandOverlayService : Service(), LifecycleOwner,
         try { wm.removeView(old) } catch (e: Exception) { }
         oldTouch?.let {
             try { wm.removeView(it) } catch (e: Exception) { } }
+        resetTouchStreamFrom(old)
+        // v213: the fresh sheet window was
+        // just added ABOVE the standing
+        // window. Re-add the standing window
+        // above it (it is retired — the swap
+        // presents nothing), so the set's
+        // order survives the raise: sheet
+        // below, standing above, both above
+        // the taskbar. A failed re-add keeps
+        // the old standing window (below the
+        // new sheet, still alive — the
+        // handoffs degrade to covered
+        // overlaps, never to a missing pill).
+        val oldMini = miniRoot
+        if (oldMini != null) {
+            miniRoot = null
+            if (buildMiniWindow()) {
+                try { oldMini.disposeComposition() }
+                catch (e: Exception) { }
+                try { wm.removeView(oldMini) }
+                catch (e: Exception) { }
+                resetTouchStreamFrom(oldMini)
+            } else {
+                miniRoot = oldMini
+            }
+        }
     }
 
     /** v176: force-restart the overlay windows in
@@ -2047,18 +2229,52 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // still-armed present-before-remove —
         // flush the deferred sheet before the
         // window set is rebuilt under it.
-        flushPendingRemoval()
+        // v213: the one flush completes
+        // whichever retirement is armed (C2's
+        // removal or a handoff's retirement).
+        flushPendingRetirements()
         val old = root
         val oldTouch = touchRoot
+        val oldMini = miniRoot
+        val priorStanding = standingPresents
         root = null; touchRoot = null
         suppressAppear = true
         windowDimsStale = true
         builtVersionCode = CURRENT_VERSION_CODE
+        // v213: the fresh sheet window is
+        // born at the applied geometry and
+        // presents it (the pre-v213 shape) —
+        // the standing window stands by
+        // again, and the small kinds are the
+        // sheet window's until the next
+        // landing hands them over.
+        standingPresents = false
         if (!buildWindow("rebuild")) {
             // Fresh build failed: restore old windows
             // rather than leave no capsule at all.
             root = old; touchRoot = oldTouch
+            standingPresents = priorStanding
             return
+        }
+        // v213: the standing window is
+        // rebuilt with the set (a fresh one
+        // above the fresh sheet window) —
+        // and a rebuild is also the retry
+        // point for a birth that failed at
+        // overlay start. A failed rebirth
+        // keeps the old one: the set is
+        // never left without a standing
+        // window it had before.
+        miniRoot = null
+        if (buildMiniWindow()) {
+            oldMini?.let {
+                try { it.disposeComposition() }
+                catch (e: Exception) { }
+                try { wm.removeView(it) }
+                catch (e: Exception) { } }
+            resetTouchStreamFrom(oldMini)
+        } else {
+            miniRoot = oldMini
         }
         applyTarget(overlayTarget, "rebuild")
         old?.let {
@@ -2069,6 +2285,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         oldTouch?.let {
             try { wm.removeView(it) }
             catch (e: Exception) { } }
+        resetTouchStreamFrom(old)
         refresh()
     }
 
@@ -2337,7 +2554,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // settle sources through
                                 // the one output.
                                 onDriverSettled = { source ->
-                                    onDriverSettled(source) },
+                                    // v213: attributed
+                                    // to THIS window —
+                                    // two surfaces are
+                                    // alive now, and
+                                    // only the
+                                    // presenting one
+                                    // (or a handoff
+                                    // participant) may
+                                    // drive the
+                                    // applier.
+                                    onSurfaceDriverSettled(
+                                        view, source) },
                                 // v203 (Q1): the
                                 // minimised branch
                                 // laid out in the
@@ -2399,12 +2627,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 // stream end.
                                 onTouchStreamActive =
                                     { active ->
-                                    windowApplier
-                                        .onTouchStreamActive(
-                                            active)
-                                        ?.let { cmd ->
-                                            executeGeometry(
-                                                cmd) } },
+                                    // v213: attributed
+                                    // to THIS window
+                                    // (see the settle
+                                    // report above).
+                                    onSurfaceTouchStream(
+                                        view, active) },
                                 // Window geometry is
                                 // owned solely by the
                                 // window applier.
@@ -2573,6 +2801,232 @@ class IslandOverlayService : Service(), LifecycleOwner,
         } catch (e: Exception) { false }
     }
 
+    /** v213: build the STANDING window — the
+     *  second visual window, born once per
+     *  window-set generation (overlay start;
+     *  again only inside rebuildWindows and
+     *  the taskbar raise, with the set) and
+     *  NEVER at a geometry beat. It composes
+     *  the identical CapsuleSurface with the
+     *  small-kind inputs fixed: expanded is
+     *  always false (the sheet span is the
+     *  other window's), pancaked follows the
+     *  target, the top padding is the exact-
+     *  rect slack constant (its window is
+     *  always the exact rect), and its host
+     *  contract is home's shape — the landing
+     *  frame is a NO-OP (the v203 gate is fed
+     *  only by the sheet window's surface,
+     *  where the branch layout it waits for
+     *  happens; this window's branch is laid
+     *  out permanently and must never feed
+     *  it), while its settle and touch-stream
+     *  reports are attributed to its own view
+     *  and reach the applier only while it
+     *  presents (or hands off). Its branch
+     *  witness feeds its own store and the
+     *  handoff's presented signal.
+     *  The window is born GONE: it presents
+     *  nothing until a route or a refresh
+     *  makes it the presenter. While hidden
+     *  it still composes (the gate is the
+     *  sheet window's own), so at a landing
+     *  it is warm — composed, measured, its
+     *  minimised branch settled — and only
+     *  its first PRESENTED frame is new.
+     *  Assigns miniRoot only on success;
+     *  returns false (field untouched) when
+     *  the add fails, so a caller swapping
+     *  windows can restore the old one. */
+    private fun buildMiniWindow(): Boolean {
+        val prefs = PrefsStore.get(this)
+        val view = ComposeView(this)
+        view.apply {
+            setViewCompositionStrategy(
+                ViewCompositionStrategy
+                    .DisposeOnLifecycleDestroyed(
+                        this@IslandOverlayService.lifecycle))
+            setViewTreeLifecycleOwner(this@IslandOverlayService)
+            setViewTreeViewModelStoreOwner(this@IslandOverlayService)
+            setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
+            // Born retired: a route or a
+            // refresh shows it when it
+            // becomes the presenter.
+            visibility = View.GONE
+            alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            setContent {
+                val theme = remember(prefs.colourScheme,
+                    prefs.elementDarkness, prefs.materialYouPalette,
+                    prefs.materialYouMode, prefs.backgroundTint) {
+                    duoTheme(prefs.colourScheme,
+                        resolveMaterialYouScheme(
+                            this@IslandOverlayService,
+                            prefs.materialYouPalette,
+                            prefs.materialYouMode),
+                        prefs.elementDarkness,
+                        prefs.materialYouPalette,
+                        materialYouDark(prefs.materialYouMode,
+                            systemDark(this@IslandOverlayService)),
+                        systemDark(this@IslandOverlayService),
+                        backgroundTint = prefs.backgroundTint) }
+                MaterialTheme(colorScheme = duoColorScheme(theme),
+                    shapes = expressiveShapes(),
+                    typography = expressiveTypography()) {
+                    CompositionLocalProvider(LocalDuoTheme provides theme,
+                        LocalIconScope provides prefs.iconScope,
+                        LocalIconShape provides prefs.iconShape,
+                        LocalNotificationDotStyle provides prefs.notificationDotStyle,
+                        androidx.compose.ui.platform.LocalLayoutDirection provides
+                            if (I18nState.isRtl)
+                                androidx.compose.ui.unit.LayoutDirection.Rtl
+                            else androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                        // The same recompose
+                        // trigger as the sheet
+                        // window's (fold/rotate
+                        // re-derives side/anchor
+                        // in the same
+                        // composition).
+                        val surface = surfaceTick
+                        @Suppress("UNUSED_EXPRESSION") surface
+                        // NO CapsuleIntentProbe
+                        // here: the probe is the
+                        // sheet window's (one
+                        // derivation, one
+                        // writer); this surface
+                        // only READS the state
+                        // it publishes, through
+                        // the gate below.
+                        if (overlayTarget !=
+                                CapsuleWindowKind.Hidden &&
+                            (IslandState.events.value.isNotEmpty() ||
+                                CapsuleIntentState.shown ||
+                                IslandState.undoDismissActive(
+                                    System.currentTimeMillis())) &&
+                            !IslandState.launcherForeground.value &&
+                            !IslandState.settingsForeground.value &&
+                            !IslandState.vaultForeground.value) {
+                            val islandLeft = islandLeft(prefs)
+                            val surfaceDp =
+                                physicalSurfaceDp()
+                            val density = resources
+                                .displayMetrics.density
+                            val miniPlan =
+                                currentMiniPlan()
+                            CapsuleSurface(prefs,
+                                islandLeft = islandLeft,
+                                // The standing
+                                // window never
+                                // serves the sheet
+                                // span: its surface
+                                // is the small
+                                // capsule, always.
+                                expanded = false,
+                                pancaked =
+                                    overlayTarget ==
+                                        CapsuleWindowKind
+                                            .Pancake,
+                                miniWidthDp = miniPlan
+                                    .layout.containerWidthDp,
+                                hostMiniPlan = miniPlan,
+                                // Always the exact
+                                // rect: the padding
+                                // is the constant
+                                // slack and the
+                                // content rests on
+                                // the anchor line
+                                // (v162/v180).
+                                topPaddingDp =
+                                    CAPSULE_OVERLAY_TOP_PADDING_DP,
+                                stackTopDp =
+                                    capsuleAnchorPx(prefs)
+                                        .toFloat() / density,
+                                animateAppear =
+                                    capsuleAppearAnimated(
+                                        homeSurface = false,
+                                        pancaked =
+                                            overlayTarget ==
+                                                CapsuleWindowKind
+                                                    .Pancake,
+                                        overlayAppear =
+                                            IslandState
+                                                .overlayAppearAnimated
+                                                .value,
+                                        suppressAppear =
+                                            suppressAppear),
+                                homeSurface = false,
+                                onSummon = {
+                                    leaveLauncherAtMs = 0L
+                                    applyPhase(1, "summon")
+                                    IslandState
+                                        .summonOverlay() },
+                                onSquashStart = { },
+                                onDriverSettled = { source ->
+                                    onSurfaceDriverSettled(
+                                        view, source) },
+                                // NO-OP, deliberately:
+                                // the landing gate
+                                // is fed ONLY by
+                                // the sheet window's
+                                // surface (the
+                                // branch layout in
+                                // sheet geometry it
+                                // exists to wait
+                                // for). This
+                                // window's branch
+                                // is laid out
+                                // permanently; its
+                                // reports would
+                                // complete the gate
+                                // on the wrong
+                                // window's frame.
+                                onLandingFrame = { },
+                                onMinimisedBranchWitness =
+                                    { witness ->
+                                        onBranchWitness(
+                                            view,
+                                            witness) },
+                                onTouchStreamActive =
+                                    { active ->
+                                    onSurfaceTouchStream(
+                                        view, active) },
+                                onExpandedChange = { },
+                                surfaceWidthDp =
+                                    surfaceDp.first,
+                                surfaceHeightDp =
+                                    surfaceDp.second,
+                                rootModifier = Modifier,
+                                capsuleWrapperModifier =
+                                    Modifier)
+                        }
+                    }
+                }
+            }
+        }
+        val applied = windowApplier.applied
+        val birthKind = if (applied ==
+                CapsuleWindowKind.Mini ||
+                applied ==
+                    CapsuleWindowKind.Pancake)
+            applied else CapsuleWindowKind.Mini
+        val birthParams = standingWindowParams(
+            birthKind, overlayPhase, prefs)
+        return try {
+            wm.addView(view, birthParams)
+            DiagLog.log(this,
+                overlayGeometryBirthDiagLine(
+                    via = "standing",
+                    width = birthParams.width,
+                    height = birthParams.height,
+                    x = birthParams.x,
+                    y = birthParams.y,
+                    gravity = birthParams.gravity,
+                    applied = birthKind.toString()))
+            miniRoot = view
+            true
+        } catch (e: Exception) { false }
+    }
+
     /** v205 Step 4: build the reply-typing
      *  span's touch proxy. The listener is the
      *  v163/v110 one, unchanged — for the span
@@ -2731,6 +3185,24 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  already uses; removing it is a plain
      *  removeView. */
     private fun syncProxyPresence() {
+        // v213: the proxy is the SHEET
+        // window's reply-typing span, and
+        // only that window's. While the
+        // standing window presents, no proxy
+        // may exist (a reply span cannot
+        // begin at a small kind — it is
+        // entered from the expanded card);
+        // if one somehow outlives its span
+        // into a standing span, remove it.
+        if (standingPresents) {
+            val proxy = touchRoot
+            if (proxy != null) {
+                touchRoot = null
+                try { wm.removeView(proxy) }
+                catch (e: Exception) { }
+            }
+            return
+        }
         val replying = IslandState
             .replyEditing.value
         if (replying && touchRoot == null) {
@@ -2814,6 +3286,133 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // v205 Step 2: kindOf is DELETED — the
     // applier works in window kinds end to end;
     // no machine state remains to translate.
+
+    /** v213: the presenter of the applier's
+     *  APPLIED kind, as the windows actually
+     *  stand: Expanded is the sheet window's;
+     *  a small kind is the standing window's
+     *  only while it actually presents
+     *  (standingPresents) — after a fallback
+     *  landing the sheet window presents
+     *  Mini, and this reading must say so;
+     *  Hidden is nobody's. */
+    private fun appliedPresenter():
+            CapsuleWindowPresenter =
+        when (windowApplier.applied) {
+            CapsuleWindowKind.Expanded ->
+                CapsuleWindowPresenter.Sheet
+            CapsuleWindowKind.Mini,
+            CapsuleWindowKind.Pancake ->
+                if (standingPresents)
+                    CapsuleWindowPresenter
+                        .Standing
+                else CapsuleWindowPresenter
+                    .Sheet
+            CapsuleWindowKind.Hidden ->
+                CapsuleWindowPresenter.None
+        }
+
+    /** v213: the view currently presenting
+     *  the applied kind, or null at Hidden. */
+    private fun presentingView(): View? =
+        when (appliedPresenter()) {
+            CapsuleWindowPresenter.Sheet -> root
+            CapsuleWindowPresenter.Standing ->
+                miniRoot
+            CapsuleWindowPresenter.None -> null
+        }
+
+    /** v213: may [view]'s surface drive the
+     *  applier (settle / touch-stream
+     *  reports)? Two surfaces are alive from
+     *  this build on, composing the same
+     *  state; the applier's bookkeeping is
+     *  single-surface (one accepted settle
+     *  per episode, one landing gate), so
+     *  exactly one surface may feed it at a
+     *  time: the presenting window's — plus,
+     *  during a handoff's overlap, BOTH
+     *  participants' (the incoming window's
+     *  drivers start in the show beat; its
+     *  reports in the overlap frames are
+     *  the presenter's own motion arriving,
+     *  and the applier's duplicate rule
+     *  no-ops any double report). A retired
+     *  window's surface is idle by
+     *  construction (its drivers' inputs
+     *  are static), so the gate costs
+     *  nothing and closes the one channel
+     *  by which a hidden composition could
+     *  release a shrink on the wrong
+     *  window's evidence. */
+    private fun surfaceMayDrive(
+            view: View): Boolean {
+        if (view === handoffPresentedView ||
+                view === handoffRetireView)
+            return true
+        return view === presentingView()
+    }
+
+    /** v213: a surface's driver-settle
+     *  report, attributed to its window.
+     *  Dropped unless the window may drive
+     *  (above); forwarded untouched
+     *  otherwise — the applier's ownership
+     *  and duplicate rules are unchanged. */
+    private fun onSurfaceDriverSettled(
+            view: View,
+            source: CapsuleSettleSource) {
+        if (!surfaceMayDrive(view)) return
+        onDriverSettled(source)
+    }
+
+    /** v213: a surface's touch-stream
+     *  report, attributed to its window.
+     *  The OPENING report is gated like a
+     *  settle's; the CLOSING report is
+     *  accepted from whichever window
+     *  opened the stream the applier is
+     *  gated on (touchStreamSource), even
+     *  if that window stopped presenting
+     *  mid-stream — a swallowed close
+     *  would wedge the applier's gate
+     *  shut. Forwards to the applier
+     *  exactly as the pre-v213 lambda did. */
+    private fun onSurfaceTouchStream(
+            view: View, active: Boolean) {
+        if (active) {
+            if (!surfaceMayDrive(view)) return
+            touchStreamSource = view
+        } else {
+            if (touchStreamSource !== view)
+                return
+            touchStreamSource = null
+        }
+        windowApplier.onTouchStreamActive(
+            active)?.let { cmd ->
+                executeGeometry(cmd) }
+    }
+
+    /** v213: a window set rebuild is about
+     *  to dispose [view] (or the service is
+     *  being torn down): if the applier's
+     *  touch gate is held by a stream from
+     *  that window, the stream's close can
+     *  never arrive — forward it now, so
+     *  the gate cannot wedge shut behind a
+     *  dead surface. Called only at beats
+     *  where a geometry flush is safe (a
+     *  fresh window already stands). */
+    private fun resetTouchStreamFrom(
+            view: View?) {
+        if (view == null ||
+                touchStreamSource !== view)
+            return
+        touchStreamSource = null
+        windowApplier.onTouchStreamActive(
+            false)?.let { cmd ->
+                executeGeometry(cmd) }
+    }
 
     /** v205 Step 2: driver completion report
      *  from the surface (its onDriverSettled
@@ -3077,11 +3676,40 @@ class IslandOverlayService : Service(), LifecycleOwner,
             IslandState.launcherForeground.value,
             IslandState.settingsForeground.value,
             IslandState.vaultForeground.value)
-        view.visibility = if (visible)
-            View.VISIBLE else View.GONE
-        touchRoot?.let { proxy ->
-            proxy.visibility = if (visible)
+        // v213: visibility follows the
+        // PRESENTER of the applied kind —
+        // the sheet window shows only on
+        // its own span, the standing window
+        // only on its own, and at Hidden
+        // neither does. While a retirement
+        // is armed (a C2 deferral or a
+        // handoff overlap) the two windows'
+        // visibility is the retirement's
+        // own business — both are up by
+        // design — and this sync stands
+        // aside until it completes; the
+        // composition gate inside each
+        // window still closes over the
+        // launcher / Settings / Vault, so
+        // nothing can render there in the
+        // overlap's frames either.
+        if (!presentBeforeRemove.isArmed) {
+            val presenter = appliedPresenter()
+            view.visibility = if (visible &&
+                    presenter ==
+                        CapsuleWindowPresenter
+                            .Sheet)
                 View.VISIBLE else View.GONE
+            miniRoot?.let { mini ->
+                mini.visibility = if (visible &&
+                        presenter ==
+                            CapsuleWindowPresenter
+                                .Standing)
+                    View.VISIBLE else View.GONE
+            }
+            touchRoot?.let { proxy ->
+                proxy.visibility = view.visibility
+            }
         }
         // Anchor moved (home recorded a new top /
         // posture clamp): recompose the padding.
@@ -3113,6 +3741,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             .density
                 else
                     CAPSULE_OVERLAY_TOP_SLACK_DP) }
+        // v213: the standing window takes
+        // the touches at the small kinds —
+        // its gesture exclusion is its own
+        // (the exact-rect slack reading,
+        // always: its content top inside the
+        // window is the slack by design).
+        miniRoot?.let { mini ->
+            if (standingPresents)
+                mini.post {
+                    applyCapsuleExclusion(mini,
+                        overlayPhase) } }
         armDwell(target)
     }
 
@@ -3189,12 +3828,28 @@ class IslandOverlayService : Service(), LifecycleOwner,
             witness: CapsuleBranchWitness) {
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
-        lastBranchWitness = witness
-        lastBranchWitnessView = view
-        lastBranchScreenRect = intArrayOf(
-            loc[0] + witness.windowX,
-            loc[1] + witness.windowY,
-            witness.width, witness.height)
+        // v213: the report is stored against
+        // the window that produced it — the
+        // sheet window's store (the v212
+        // fields) or the standing window's
+        // own — so a witness line about one
+        // window can never carry the other
+        // window's content rect.
+        if (view === miniRoot) {
+            lastMiniBranchWitness = witness
+            lastMiniBranchScreenRect =
+                intArrayOf(
+                    loc[0] + witness.windowX,
+                    loc[1] + witness.windowY,
+                    witness.width, witness.height)
+        } else {
+            lastBranchWitness = witness
+            lastBranchWitnessView = view
+            lastBranchScreenRect = intArrayOf(
+                loc[0] + witness.windowX,
+                loc[1] + witness.windowY,
+                witness.width, witness.height)
+        }
         emitContentWitness("branch", view)
         if (presentBeforeRemove.isArmed &&
                 view === pendingPresentedView &&
@@ -3204,6 +3859,33 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 if (presentBeforeRemove
                         .onPresented())
                     completePendingRemoval(
+                        "presented") }
+        } else if (presentBeforeRemove
+                .isArmed &&
+                view === handoffPresentedView &&
+                witness.width > 0 &&
+                witness.height > 0) {
+            // v213: the HANDOFF's presented
+            // signal — the same definition
+            // as C2's (the incoming window's
+            // minimised branch laid out,
+            // then one frame beat on that
+            // window), sourced from the
+            // window that was just shown:
+            // for a landing that is the
+            // standing window (warm — its
+            // branch has been laid out in
+            // composition all along, and the
+            // layout at its first presented
+            // frame is the report that
+            // matters); for an expansion it
+            // is the sheet window, whose
+            // morph composes the minimised
+            // branch at the pill's bounds.
+            view.postOnAnimation {
+                if (presentBeforeRemove
+                        .onPresented())
+                    completeHandoff(
                         "presented") }
         }
     }
@@ -3225,7 +3907,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val frame = frameView ?: root ?: return
         val loc = IntArray(2)
         frame.getLocationOnScreen(loc)
-        val rect = lastBranchScreenRect
+        // v213: the content rect and state
+        // are the FRAME window's own last
+        // branch report (its store — see
+        // onBranchWitness), never the other
+        // window's.
+        val isMini = frame === miniRoot
+        val rect = if (isMini)
+            lastMiniBranchScreenRect
+        else lastBranchScreenRect
         DiagLog.log(this,
             capsuleContentWitnessDiagLine(
                 trigger = trigger,
@@ -3238,7 +3928,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 windowW = frame.width,
                 windowH = frame.height,
                 sheet = sheetActive,
-                witness = lastBranchWitness))
+                witness = if (isMini)
+                    lastMiniBranchWitness
+                else lastBranchWitness))
     }
 
     /** v212 C2: issue the deferred removal
@@ -3268,15 +3960,71 @@ class IslandOverlayService : Service(), LifecycleOwner,
         emitContentWitness(trigger)
     }
 
+    /** v213: complete a HANDOFF: the
+     *  outgoing window RETIRES — hidden,
+     *  never removed (it stays alive, warm,
+     *  for its next span) — and the
+     *  presenter bookkeeping flips to the
+     *  incoming window. Called ONLY by the
+     *  beats the pure core licenses: the
+     *  incoming window's presented signal
+     *  (at=presented), the expansion's
+     *  frame-beat fallback (at=framebeat),
+     *  or a flush (at=flush). The core has
+     *  already disarmed by the time this
+     *  runs, so the retirement issues
+     *  exactly once. The witness line for
+     *  the beat is framed on the INCOMING
+     *  window: its content rect is the one
+     *  that must read continuous across
+     *  the handoff. */
+    private fun completeHandoff(
+            trigger: String) {
+        val retiring = handoffRetireView
+            ?: return
+        val incoming = handoffPresentedView
+        handoffRetireView = null
+        handoffPresentedView = null
+        retiring.visibility = View.GONE
+        // The sheet span ends when the
+        // sheet window retires (its
+        // composition's padding input
+        // follows — the flip is deferred
+        // to this beat on a landing, so
+        // the overlap's frames kept the
+        // landed pill on the anchor line).
+        if (retiring === root)
+            sheetActive = false
+        if (incoming === miniRoot)
+            standingPresents = true
+        if (retiring === miniRoot)
+            standingPresents = false
+        emitContentWitness(trigger, incoming)
+    }
+
     /** v212 C2: a superseding beat (a new
      *  geometry command, a window rebuild,
      *  teardown) cannot leave the deferred
      *  sheet standing: if the core still
      *  holds an unissued removal, issue it
-     *  now. No-op when nothing is armed. */
-    private fun flushPendingRemoval() {
-        if (presentBeforeRemove.flush())
+     *  now. No-op when nothing is armed.
+     *  v213: THE one flush for the shared
+     *  core — it completes whichever
+     *  retirement the core currently holds:
+     *  C2's deferred REMOVAL (the fallback
+     *  path's) or a handoff's deferred
+     *  RETIREMENT. One core, one flush,
+     *  every superseding beat: the two
+     *  consumers can never be armed at
+     *  once, and no beat can consume the
+     *  flush on the wrong one's behalf. */
+    private fun flushPendingRetirements() {
+        if (!presentBeforeRemove.flush())
+            return
+        if (pendingRemovalView != null)
             completePendingRemoval("flush")
+        else if (handoffRetireView != null)
+            completeHandoff("flush")
     }
 
     /** Execute ONE applier command: the sheet
@@ -3289,7 +4037,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  at the new geometry, or the in-place
      *  sync. This remains the ONLY caller of
      *  syncWindowParams — the only path from
-     *  this host to updateViewLayout. */
+     *  this host to updateViewLayout.
+     *  v213: BEFORE those executors, the pure
+     *  route (capsuleWindowRoute) decides
+     *  WHICH window the command belongs to.
+     *  A route the standing window serves is
+     *  executed on it (a handoff between the
+     *  windows, an in-place sync inside its
+     *  span, a show, a retire); the SheetPath
+     *  — every journey the standing window
+     *  cannot serve — falls through to the
+     *  v212 body below, verbatim. On the one
+     *  route where the sheet flag's flip is
+     *  deferred (the landing handoff: the
+     *  sheet window still presents its span
+     *  until it retires), completeHandoff
+     *  flips it at the retirement beat. */
     private fun executeGeometry(
             cmd: CapsuleGeometryCommand) {
         val view = root ?: return
@@ -3299,8 +4062,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // flush the deferred sheet first, so
         // no beat ever leaves two capsule
         // windows standing behind it.
-        flushPendingRemoval()
-        sheetActive = cmd.key.sheet
+        // v213: the flush completes whichever
+        // retirement is armed (C2's removal
+        // or a handoff's retirement) — see
+        // flushPendingRetirements.
+        flushPendingRetirements()
         val previousKey = lastExecutedKey
         // v208 (S2): EVERY executed command
         // leaves this line, whichever executor
@@ -3367,6 +4133,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     lastDeriveWitnessKeys =
                         plan.shownKeys } }
         }
+        // v213: the ROUTE for this command —
+        // which window takes it, and by
+        // which executor (capsuleWindowRoute,
+        // the pure table). Decided before
+        // any window is touched, from the
+        // last executed latch and the
+        // standing window's actual state.
+        val route = capsuleWindowRoute(
+            previousKey, cmd.key,
+            standingAlive = miniRoot != null,
+            standingPresents =
+                standingPresents)
         // v212 (a): the Expanded -> Mini
         // journey derives its X from the
         // OUTGOING sheet window's own measured
@@ -3380,12 +4158,23 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // fails); it is cleared when this
         // execution completes, whatever path
         // it took.
+        // v213: the same measured edge arms
+        // for the LANDING HANDOFF (the route
+        // this build takes the journey by,
+        // Expanded -> Pancake included): the
+        // standing window's positioning
+        // consumes it in this beat, so the
+        // pill it shows sits on the very
+        // edge the pill landed on in the
+        // sheet.
         val collapseJourney =
             previousKey?.kind ==
                 CapsuleWindowKind.Expanded &&
             cmd.key.kind ==
                 CapsuleWindowKind.Mini
-        if (collapseJourney) {
+        if (collapseJourney ||
+                route == CapsuleWindowRoute
+                    .LandingHandoff) {
             val loc = IntArray(2)
             view.getLocationOnScreen(loc)
             measuredDockEdgeLeft =
@@ -3396,6 +4185,53 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     measuredDockEdgeLeft)
         }
         try {
+            var handled = true
+            when (route) {
+                CapsuleWindowRoute
+                    .LandingHandoff ->
+                    handled =
+                        executeLandingHandoff(
+                            cmd)
+                CapsuleWindowRoute
+                    .ExpansionHandoff ->
+                    handled =
+                        executeExpansionHandoff(
+                            cmd)
+                CapsuleWindowRoute
+                    .StandingSync -> {
+                    sheetActive = cmd.key.sheet
+                    syncStandingWindow(cmd)
+                }
+                CapsuleWindowRoute
+                    .RetireStanding -> {
+                    sheetActive = cmd.key.sheet
+                    retireStandingWindow(cmd)
+                }
+                CapsuleWindowRoute
+                    .ShowStanding -> {
+                    sheetActive = cmd.key.sheet
+                    showStandingWindow(cmd)
+                }
+                CapsuleWindowRoute.SheetPath ->
+                    handled = false
+            }
+            if (handled) {
+                lastExecutedKey = cmd.key
+                return
+            }
+            // The pre-v213 executor path on
+            // the sheet window, VERBATIM —
+            // the fallback for every journey
+            // the standing window cannot
+            // serve (capsuleWindowRoute's
+            // SheetPath), and for a handoff
+            // that declined (its window gone
+            // mid-beat). capsuleGeometryNeeds-
+            // Rebuild routes between the
+            // rebuild and in-place executors
+            // exactly as v212 left them, C2's
+            // deferral included.
+            sheetActive = cmd.key.sheet
             if (previousKey != null &&
                     capsuleGeometryNeedsRebuild(
                         previousKey, cmd.key,
@@ -3425,6 +4261,245 @@ class IslandOverlayService : Service(), LifecycleOwner,
         } finally {
             measuredDockEdgePx = -1
         }
+    }
+
+    /** v213: THE LANDING HANDOFF — the
+     *  Expanded -> Mini (or -> Pancake)
+     *  shrink, executed as a handoff between
+     *  the two windows that already exist.
+     *  Nothing is born, nothing is resized,
+     *  nothing is removed in this beat:
+     *  1. the STANDING window is taken to
+     *     the command's exact rect by a
+     *     params sync while it is still
+     *     HIDDEN — an invisible window's
+     *     move/resize presents nothing, so
+     *     the platform's resize presentation
+     *     (the v211 conviction) has no
+     *     audience; its size has tracked
+     *     the plan at rest all along, so
+     *     the sync is normally a no-op —
+     *     and it consumes the measured
+     *     dock edge armed for this beat, so
+     *     its rect coincides with the
+     *     sheet's landed pill rect by the
+     *     (a) construction;
+     *  2. the standing window is SHOWN.
+     *     Its composition is warm — it has
+     *     composed the minimised branch
+     *     through the whole episode — so
+     *     the frame it presents is a
+     *     settled pill at the landed
+     *     pill's own rect, identical
+     *     content over the sheet's landed
+     *     pill beneath it: the overlap is
+     *     invisible by construction;
+     *  3. the SHEET window's retirement is
+     *     armed on the shared present-
+     *     before-remove core: it hides
+     *     only when the standing window's
+     *     presented signal arrives (its
+     *     branch witness + the frame beat,
+     *     onBranchWitness), or when a
+     *     superseding beat flushes it.
+     *  sheetActive is NOT flipped in this
+     *  beat: the sheet window still
+     *  presents the sheet span until it
+     *  retires, and its composition's
+     *  padding must keep the landed pill
+     *  on the anchor line for exactly
+     *  that long — completeHandoff flips
+     *  it at the retirement.
+     *  Returns false only if the standing
+     *  window vanished mid-beat (it cannot
+     *  — routes require it alive and no
+     *  beat disposes it — but the caller
+     *  falls back to the v212 executor
+     *  rather than drop a command). */
+    private fun executeLandingHandoff(
+            cmd: CapsuleGeometryCommand):
+            Boolean {
+        val mini = miniRoot ?: return false
+        val prefs = PrefsStore.get(this)
+        syncWindowParams(mini,
+            standingWindowParams(cmd.key.kind,
+                overlayPhase, prefs),
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = false,
+            diagIslandLeft = cmd.key.islandLeft)
+        mini.visibility = View.VISIBLE
+        mini.post {
+            applyCapsuleExclusion(mini,
+                overlayPhase) }
+        handoffRetireView = root
+        handoffPresentedView = mini
+        presentBeforeRemove.arm()
+        emitContentWitness("apply", mini)
+        return true
+    }
+
+    /** v213: THE EXPANSION HANDOFF — the
+     *  Mini/Pancake -> Expanded growth,
+     *  executed as the reverse handoff.
+     *  The expansion's COMPOSITION path is
+     *  untouched: the flip already flipped
+     *  the sheet window's surface inputs
+     *  (overlayTarget == Expanded), and
+     *  the morph runs in that window's own
+     *  continuing composition — the same
+     *  composition that ran the previous
+     *  episode's squash, warm through the
+     *  small-kind span (it composed the
+     *  minimised branch, retired). Only
+     *  the window's PRESENTATION changes
+     *  hands:
+     *  1. the SHEET window is synced to
+     *     the sheet geometry while still
+     *     HIDDEN (an invisible sync — the
+     *     growth itself is never presented
+     *     as a window operation at all);
+     *  2. the sheet window is SHOWN — its
+     *     first presented frame is the
+     *     morph's first frame, the pill at
+     *     the anchor, underneath the
+     *     standing window's identical pill;
+     *  3. the STANDING window retires on
+     *     the sheet's presented signal
+     *     (its branch witness + frame
+     *     beat). For THIS direction the
+     *     host adds a fallback the landing
+     *     does not need: two frame beats
+     *     on the sheet complete the
+     *     handoff (at=framebeat) if the
+     *     branch witness has not fired —
+     *     the incoming branch here lives
+     *     inside a RUNNING morph, the one
+     *     witness whose firing the tree
+     *     cannot promise, and a standing
+     *     window left up would sit over
+     *     the growing card. The witness
+     *     line records which trigger
+     *     completed the handoff, so the
+     *     device log says which path ran. */
+    private fun executeExpansionHandoff(
+            cmd: CapsuleGeometryCommand):
+            Boolean {
+        val sheet = root ?: return false
+        if (miniRoot == null) return false
+        val prefs = PrefsStore.get(this)
+        sheetActive = cmd.key.sheet
+        syncWindowParams(sheet,
+            visualWindowParams(cmd.key.kind,
+                overlayPhase, prefs),
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = cmd.key.sheet,
+            diagIslandLeft = cmd.key.islandLeft)
+        touchRoot?.let { proxy ->
+            syncWindowParams(proxy,
+                touchProxyParams(cmd.key.kind,
+                    overlayPhase, prefs)) }
+        relatchDimsIfStale()
+        sheet.visibility = View.VISIBLE
+        handoffRetireView = miniRoot
+        handoffPresentedView = sheet
+        presentBeforeRemove.arm()
+        sheet.postOnAnimation {
+            sheet.postOnAnimation {
+                if (presentBeforeRemove
+                        .isArmed &&
+                        handoffPresentedView ===
+                            sheet &&
+                        presentBeforeRemove
+                            .onPresented())
+                    completeHandoff(
+                        "framebeat") } }
+        emitContentWitness("apply", sheet)
+        return true
+    }
+
+    /** v213: a journey INSIDE the standing
+     *  window's span (Mini <-> Pancake, and
+     *  the at-rest steps at a small kind:
+     *  badge width, anchor, undo span) —
+     *  an in-place params sync on the
+     *  standing window. The Mini -> Pancake
+     *  step is a small -> small resize at
+     *  the squash's settle beat: the class
+     *  the traces convicted is the
+     *  full-screen -> small resize at a
+     *  landing (v211) and births at settle
+     *  beats (v207 S1) — this window's
+     *  content is the pill itself, its
+     *  rect steps between two small rects
+     *  on the same anchor line, and the
+     *  alternative (a second window for
+     *  Pancake, or a rebuild of this one)
+     *  would put a birth or a handoff on
+     *  the capsule's most frequent small
+     *  journey. The standing window is
+     *  never rebuilt by geometry. */
+    private fun syncStandingWindow(
+            cmd: CapsuleGeometryCommand) {
+        val mini = miniRoot ?: return
+        val prefs = PrefsStore.get(this)
+        syncWindowParams(mini,
+            standingWindowParams(cmd.key.kind,
+                overlayPhase, prefs),
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = false,
+            diagIslandLeft = cmd.key.islandLeft)
+        emitContentWitness("apply", mini)
+    }
+
+    /** v213: the standing window retires
+     *  to Hidden (its kind was the last
+     *  presented one): a plain hide. Its
+     *  params stay at the small rect it
+     *  last presented; the next show
+     *  re-derives them while hidden. */
+    private fun retireStandingWindow(
+            cmd: CapsuleGeometryCommand) {
+        val mini = miniRoot ?: return
+        mini.visibility = View.GONE
+        standingPresents = false
+        emitContentWitness("apply", mini)
+    }
+
+    /** v213: the standing window takes
+     *  over from Hidden (a pop-up, a
+     *  summon, the undo pill): positioned
+     *  at the kind's exact rect while
+     *  still hidden (an invisible sync),
+     *  then shown. The appear is the
+     *  composition's own, exactly as the
+     *  pre-v213 window's was — the gate
+     *  opens with the target flip in both
+     *  designs, and the surface's appear
+     *  driver runs in this window. */
+    private fun showStandingWindow(
+            cmd: CapsuleGeometryCommand) {
+        val mini = miniRoot ?: return
+        val prefs = PrefsStore.get(this)
+        syncWindowParams(mini,
+            standingWindowParams(cmd.key.kind,
+                overlayPhase, prefs),
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = false,
+            diagIslandLeft = cmd.key.islandLeft)
+        mini.visibility = View.VISIBLE
+        standingPresents = true
+        mini.post {
+            applyCapsuleExclusion(mini,
+                overlayPhase) }
+        emitContentWitness("apply", mini)
     }
 
     /** v207 S1: the rebuild executor — the
@@ -3500,7 +4575,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // a still-armed deferral here means
             // a caller outside that funnel —
             // never leave its pair standing.
-            flushPendingRemoval()
+            flushPendingRetirements()
             pendingRemovalView = old
             pendingRemovalTouch = oldTouch
             pendingPresentedView = root

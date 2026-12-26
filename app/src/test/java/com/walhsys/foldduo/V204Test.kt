@@ -405,7 +405,24 @@ class V204Test {
             "diagVia = cmd.via"))
         assertEquals(1, overlay.split(
             "wm.updateViewLayout").size - 1)
-        assertEquals(3, overlay.split(
+        // v213 SUPERSESSION (recorded here,
+        // per precedent): the count was 3
+        // (the declaration + the one sheet
+        // apply path's view/proxy pair)
+        // while ONE window existed. v213's
+        // standing window applies through
+        // the SAME single choke point —
+        // the wm.updateViewLayout count
+        // above is still 1, which is the
+        // discipline this pin protects —
+        // from its own call sites: the
+        // standing sync, the expansion's
+        // sheet/proxy pair, the show and
+        // the retire. 1 declaration + 2
+        // sheet-path + 2 expansion + 1
+        // standing sync + 1 show + 1
+        // retire = 8.
+        assertEquals(8, overlay.split(
             "syncWindowParams(").size - 1)
         assertTrue(overlay.contains(
             "DiagLog.log(this,"))

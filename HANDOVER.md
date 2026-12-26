@@ -1,3 +1,202 @@
+# Boo(k) Launcher handover - v208 (0.208.0 / 214)
+
+THE SLIDE-DOWN FIX. Barney's device verdict
+on v207 (26 Dec 06:12): "It is much much
+much better, the capsule now does not fly
+but it still just very quickly slides down
+from the top in place." Flying stays
+device-confirmed FIXED — this build answers
+only the residual. The trace
+(audits/capsule-slide-down-2026-12-26.md)
+convicted the platform's default window
+ENTER ANIMATION (suspect 1): v207 S1 made
+every settle/landing a window BIRTH, and
+the capsule's birth params never set
+windowAnimations, so each fresh window
+played the default enter animation — on a
+top-anchored (gravity TOP|dock-side) window
+that presents as a quick slide DOWN, in
+place, with no horizontal travel: Barney's
+sentence word for word. Every app-side
+motion at a settle birth is provably
+suppressed (suppressAppear at rebuild
+births; the squash/morph drivers have
+already settled when the executor fires),
+so the window's own animation was the only
+channel left. S1 zeroes the field in the
+two constructors every birth derives from;
+S2 is the trace's suspect-2 settling
+evidence, folded as instrumentation.
+HOME IS FROZEN by construction — the home
+capsule is a composable in the activity
+window, no LayoutParams exist for it, and
+this build touches no home code (pinned in
+V208Test). The applier, the geometry
+executors, the squash/morph specs and
+syncWindowParams are untouched. Commits:
+190add3 (S1+S2), eea807f (version /
+changelog), this HANDOVER.
+
+## SECTION S1 — windowAnimations = 0 in
+## both birth params constructors
+
+IslandOverlay.kt: exactRectParams and
+sheetWindowParams now set
+`windowAnimations = 0` inside their apply
+blocks, with the lesson recorded at each
+site (the v208 note in exactRectParams
+names the trace, Barney's sentence and the
+Taskbar's v106 record; the sheet's note
+cross-references it). Every visual-window
+birth — vias build / raise / rebuild /
+geometry — funnels through buildWindow ->
+visualWindowParams, which returns
+sheetWindowParams (Expanded sheet) or
+params derived from exactRectParams;
+touchProxyParams also delegates to
+exactRectParams, so the reply-span proxy
+is covered by the same line. One rule: no
+capsule-host window animates on
+add/remove. The Taskbar pattern is
+mirrored exactly (Taskbar.kt: `params
+.windowAnimations = 0` under its v106
+comment: "no window animation on
+add/remove either, so the dock never
+squashes or slides when the Library opens
+beside it" — the same
+TYPE_APPLICATION_OVERLAY window type,
+device-proven). NOT touched, per trace
+§1.7: syncWindowParams (a relayout never
+consumes the field; adding it to the copy
+list would be dead weight — pinned),
+the applier, executeGeometry's branch
+logic, rebuildWindowForGeometry, the
+squash/morph specs.
+
+VERDICT: code-complete; the feel is
+device-unproven until §63. If the slide
+vanishes with this change and nothing
+else changed, suspect 1 is device-proven;
+if it persists, the trace's named fallback
+is the new-before-old overlap itself.
+
+TESTS (honest shape, per trace §1.7): the
+constructors are Android-framework
+constructions on a Service and CANNOT
+execute in this JVM harness — probed on
+this build: a scratch test constructing a
+real WindowManager.LayoutParams fails
+with RuntimeException("Stub!") from
+ViewGroup$LayoutParams.<init> in the stub
+android.jar (the probe was deleted after
+recording this). So S1 carries structural
+pins, LABELLED AS PINS (the v207 S6
+precedent), in V208Test: both constructor
+bodies set the field; exactly two
+`windowAnimations = 0` sites exist in the
+host; syncWindowParams does not carry the
+field; all four birth vias call
+buildWindow, buildWindow births via
+visualWindowParams + addView,
+visualWindowParams reaches both
+constructors, touchProxyParams delegates
+to exactRectParams; Island.kt and
+MainActivity.kt contain no
+windowAnimations (home has no window to
+animate). The executing test for S1 is
+the §63 device pass.
+
+## SECTION S2 — the execute line
+## (INSTRUMENTATION ONLY)
+
+NEW pure overlayGeometryExecuteDiagLine +
+capsuleGeometryKeyDelta (DiagLog.kt).
+executeGeometry writes ONE line for EVERY
+executed applier command, BEFORE the
+executor branch, so rebuild-executed
+commands are recorded too. Pre-v208 only
+the in-place branch left an apply line
+(inside syncWindowParams); a rebuild
+command's only trace was its birth line,
+which carries no key — so two distinct
+commands read as one desynced command in
+the §59 log (the birth 7.3 s after "its"
+apply, 06:11; the born width 325 vs the
+applied 299, 06:06 — trace §2.2). The line
+carries via, the old -> new key delta
+(only the fields that differ, in latch
+declaration order; "first" for a host's
+first command; "none" for an unchanged
+latch), the overlay phase and the visual
+view's visibility in the same beat — the
+phase/visibility pair being the trace §3
+settling evidence for the
+Hidden->Mini->Hidden tail (suspect 3 was
+REFUTED as the slide's cause; its narrow
+invisibility point was still open for
+want of exactly these two fields). NO
+behaviour change: the line is written
+before the branch and feeds no decision.
+V208Test EXECUTES the builders: the delta
+names each latch field alone and all
+combined in order, the kind+sheet settle
+delta, first/none renderings, phase +
+visibility on the line; plus a labelled
+source pin that the line is written
+before the branch in executeGeometry.
+
+VERDICT: shipped; with a §63 log shared
+back, fact (a)'s earning field and fact
+(b)'s channel read off directly.
+
+## Gates
+
+- Full suite (manual JUnitCore): 761 run
+  / 12 failures = the v207 baseline set
+  EXACTLY (LogicTest
+  noUntranslatedTrKeysV60, V136ExportTest
+  sourceScanFindsNoUnclassifiedPrefKey,
+  V160Test pairedDeviceLastVerified
+  RoundTrip, V163Test
+  visualWindowNeverTouchable, V164Test
+  dotsWindowed + thresholdAndVersion,
+  V166Test capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185). ZERO new
+  failures. Count reconciles: 751 + 10
+  new V208Test cases = 761.
+- Cert verified on the shipped APK:
+  b0421d87…25abc (apksigner), identical
+  to v207; aapt badging confirms
+  versionCode 214 / 0.208.0; direct
+  install-over v207.
+- APK: book-launcher-v208.apk, 6,783,577 B,
+  SHA-256 f6bde9b8…758a.
+- AAB: book-launcher-v208.aab, 6,980,618 B,
+  SHA-256 7919368d…5ba3.
+- Changelog EN+HU in Changelog.kt +
+  CHANGELOG.md; device pass §63 appended
+  to the morning test plan (§62 does not
+  exist in the file — reserved by a
+  stopped build, never written, not
+  renumbered into).
+- Build note (environment, not code): the
+  release build ran with
+  -x lintVitalAnalyzeRelease
+  -x lintVitalReportRelease
+  -x lintVitalRelease, following v207's
+  recorded practice — the lint analyser
+  itself crashes on this toolchain (AGP
+  8.7.3 lint vs Kotlin 2.2.20 analysis
+  API). Lint vital does not alter artefact
+  content; the exclusion is on the record,
+  as in v207.
+- NOT pushed to Play.
+
+---
+
 # Boo(k) Launcher handover - v207 (0.207.0 / 213)
 
 THE FLYING CAPSULE + DOUBLE BOUNCE BUILD.

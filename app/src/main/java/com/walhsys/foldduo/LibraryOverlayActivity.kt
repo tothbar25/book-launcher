@@ -225,8 +225,24 @@ fun libraryRetractBottomInsetDp(
     // v112: + frame gap — window extends that
     // much lower (backdrop covers the gap strip),
     // content keeps its exact v111 position.
+    // v207 S7 (taskbar-library-alignment audit,
+    // Finding C): the bottom reserve is sized
+    // to the handle pill's ACTUAL seat — the
+    // pill's bottom pad (2 + frame gap = 10dp)
+    // plus its 28dp height tops out at 38dp —
+    // plus the frame gap: 46dp. The v105-era
+    // 72 + 8 = 80dp reserve cleared a 56dp touch
+    // strip the visible pill never filled,
+    // leaving ~42dp of dead sheet between the
+    // grid's bottom edge and the pill on every
+    // open (the audit's defects 3+4: cut row +
+    // fade + gap reading as breakage, handle
+    // floating detached). The touch strip
+    // itself is unchanged; only the content
+    // reserve shrinks to the pill's seat.
+    // Side docks unchanged (34).
     if (dockPosition == "bottom")
-        72 + LIBRARY_FRAME_GAP_DP else 34
+        38 + LIBRARY_FRAME_GAP_DP else 34
 
 /** Extra (start, end) logical content insets
  *  clearing the side retract handle. Dock side

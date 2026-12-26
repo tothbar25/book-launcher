@@ -93,7 +93,11 @@ class V112Test {
   assertEquals(134, libraryBottomExclusionDp(134))
   assertEquals(8, LIBRARY_FRAME_GAP_DP)
   // Content inset 72+8 keeps tiles at v111 spot.
-  assertEquals(80, libraryRetractBottomInsetDp("bottom"))
+  // v207 S7 RE-POINT (deliberate, Finding C):
+  // the reserve is now the handle pill's real
+  // seat, 38+8 = 46 — see V207Test. The v112
+  // window/backdrop assertions below stand.
+  assertEquals(46, libraryRetractBottomInsetDp("bottom"))
   assertEquals(34, libraryRetractBottomInsetDp("left"))
   assertEquals(34, libraryRetractBottomInsetDp("right"))
   // Handle seat preserved: 2+8 bottom, side 0.

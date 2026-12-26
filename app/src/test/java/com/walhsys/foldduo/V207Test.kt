@@ -516,6 +516,73 @@ class V207Test {
             "loc=700,80"))
     }
 
+    // ---------- S7: taskbar–Library ----------
+
+    @Test fun recordedFramePadOneDecision() {
+        // Finding A's pinning case: a recording
+        // within the tolerant predicate but NOT
+        // exact (a few dp of rounding) must
+        // yield the RECORDED pad for the window
+        // band — the same pad the composition
+        // takes from the same recording — never
+        // the system-bar fallback.
+        assertEquals(24f, taskbarRecordedFramePadDp(
+            recordedTopDp = 24f,
+            recordedWDp = 400, recordedHDp = 800,
+            configWDp = 404, configHDp = 800,
+            recordedBottomDp = 24f,
+            fallbackPadDp = 16f), 0.001f)
+        // An exact recording, trivially.
+        assertEquals(24f, taskbarRecordedFramePadDp(
+            recordedTopDp = 24f,
+            recordedWDp = 400, recordedHDp = 800,
+            configWDp = 400, configHDp = 800,
+            recordedBottomDp = 24f,
+            fallbackPadDp = 16f), 0.001f)
+        // No recording: the fallback, clamped.
+        assertEquals(16f, taskbarRecordedFramePadDp(
+            recordedTopDp = -1f,
+            recordedWDp = 400, recordedHDp = 800,
+            configWDp = 400, configHDp = 800,
+            recordedBottomDp = 24f,
+            fallbackPadDp = 16f), 0.001f)
+        // A far / swapped surface never matches:
+        // fallback again.
+        assertEquals(16f, taskbarRecordedFramePadDp(
+            recordedTopDp = 24f,
+            recordedWDp = 800, recordedHDp = 400,
+            configWDp = 400, configHDp = 800,
+            recordedBottomDp = 24f,
+            fallbackPadDp = 16f), 0.001f)
+        // The window band built on the decision
+        // therefore contains the composition's
+        // frame: band = ceil(110 + pad).
+        assertEquals(134, taskbarBottomBandDp(
+            taskbarRecordedFramePadDp(
+                recordedTopDp = 24f,
+                recordedWDp = 400, recordedHDp = 800,
+                configWDp = 404, configHDp = 800,
+                recordedBottomDp = 24f,
+                fallbackPadDp = 16f)))
+    }
+
+    @Test fun libraryReserveMatchesThePillSeat() {
+        // Finding C: the bottom reserve is the
+        // pill's seat (bottom pad 10 + height
+        // 28 = top at 38) plus the frame gap.
+        assertEquals(10,
+            libraryRetractHandleBottomPadDp(false))
+        assertEquals(38 + LIBRARY_FRAME_GAP_DP,
+            libraryRetractBottomInsetDp("bottom"))
+        assertEquals(46,
+            libraryRetractBottomInsetDp("bottom"))
+        // Side docks unchanged.
+        assertEquals(34,
+            libraryRetractBottomInsetDp("left"))
+        assertEquals(34,
+            libraryRetractBottomInsetDp("right"))
+    }
+
     @Test fun geometryCompletenessSourcePins() {
         // The FAILED line replaces the silent
         // catch; births are logged at the

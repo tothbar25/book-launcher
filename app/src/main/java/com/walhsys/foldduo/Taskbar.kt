@@ -267,6 +267,44 @@ fun taskbarBottomBandDp(bottomPadDp: Float): Int =
     kotlin.math.ceil(BOTTOM_BAND_TOP_DP +
         bottomPadDp.coerceAtLeast(0f)).toInt()
 
+/** v207 S7 (taskbar-library-alignment audit,
+ *  Finding A): THE recorded-frame bottom pad
+ *  decision — ONE decision for both consumers
+ *  of the recorded home dock frame. The rail
+ *  WINDOW's band (via bottomFramePadDp) and
+ *  the composition's internal frame pad (the
+ *  recorded branch beside taskbarPadsDp) must
+ *  agree to the pixel: pre-v207 the window
+ *  path demanded an EXACT screen-dims match
+ *  while the composition trusted the tolerant
+ *  dockSurfaceMatches (v142 — same shape,
+ *  |dW|+|dH| <= 96dp), so a recording inside
+ *  tolerance but not exact (the activity-vs-
+ *  service Configuration rounding
+ *  dockSurfaceMatches exists for) sized the
+ *  window band from the system-bar fallback
+ *  while the composition padded from the
+ *  recording — the frame rode above the
+ *  window's top edge and the platform clipped
+ *  the dock icons' tops in a straight line,
+ *  straddling the Library sheet's bottom edge.
+ *  Both consumers now take the pad from this
+ *  decision: the recorded bottom when the
+ *  recording exists and its surface matches
+ *  (tolerant predicate), else the caller's
+ *  system-bar fallback. Pure, tested. */
+fun taskbarRecordedFramePadDp(
+        recordedTopDp: Float,
+        recordedWDp: Int, recordedHDp: Int,
+        configWDp: Int, configHDp: Int,
+        recordedBottomDp: Float,
+        fallbackPadDp: Float): Float =
+    if (recordedTopDp >= 0f &&
+            dockSurfaceMatches(recordedWDp,
+                recordedHDp, configWDp, configHDp))
+        recordedBottomDp.coerceAtLeast(0f)
+    else fallbackPadDp.coerceAtLeast(0f)
+
 /** v129 ROOT CAUSE (Barney video: taskbar rail
  *  background still too short beside the Library,
  *  dock pill itself fine after v128): v121 gave
@@ -1287,23 +1325,31 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
      *  will apply (recorded home frame for this
      *  screen, else system-bar inset) — the band
      *  window must contain it plus the 110dp
-     *  dock band, or Compose coerces the dock. */
+     *  dock band, or Compose coerces the dock.
+     *  v207 S7: the recorded/fallback choice is
+     *  taskbarRecordedFramePadDp's — the SAME
+     *  decision (and the same tolerant surface
+     *  predicate) the composition's frame pad
+     *  takes, so window band and composition
+     *  frame can never pick different pads
+     *  again (Finding A). */
     private fun bottomFramePadDp(prefs: Prefs): Float {
         val config = resources.configuration
-        if (prefs.dockFrameTopDp >= 0f &&
-                prefs.dockFrameScreenWDp ==
-                    config.screenWidthDp &&
-                prefs.dockFrameScreenHDp ==
-                    config.screenHeightDp)
-            return prefs.dockFrameBottomDp
-                .coerceAtLeast(0f)
         val d = resources.displayMetrics.density
-        return if (Build.VERSION.SDK_INT >= 30)
+        val fallback = if (
+            Build.VERSION.SDK_INT >= 30)
             wm.currentWindowMetrics.windowInsets
                 .getInsetsIgnoringVisibility(
                     android.view.WindowInsets
                         .Type.systemBars()).bottom / d
             else navBarHeightPx() / d
+        return taskbarRecordedFramePadDp(
+            prefs.dockFrameTopDp,
+            prefs.dockFrameScreenWDp,
+            prefs.dockFrameScreenHDp,
+            config.screenWidthDp,
+            config.screenHeightDp,
+            prefs.dockFrameBottomDp, fallback)
     }
 
     /** v106: shown-window selection (see

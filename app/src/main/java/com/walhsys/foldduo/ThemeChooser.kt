@@ -221,23 +221,41 @@ fun ThemeChooser(prefs: Prefs) {
             else -> "glass" })
 
     SettingsGroupTitle("Boo(k)")
+    // v215 (theme parity, merged union): SIX cards —
+    // the Boo(k) scheme (the Browser's book palette)
+    // joins Dark/Darker/Blue/AMOLED/Light; nothing
+    // dropped. Fresh installs default to Dark (duo).
     val bookSchemes = listOf(
-        "duo" to "Dark", "darker" to "Darker",
-        "blue" to "Blue", "amoled" to "AMOLED",
-        "light" to "Light")
+        "book" to "Boo(k)", "duo" to "Dark",
+        "darker" to "Darker", "blue" to "Blue",
+        "amoled" to "AMOLED", "light" to "Light")
     bookSchemes.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (id, label) ->
                 ThemeCard(label,
                     duoTheme(id, systemDark = systemDark,
-                        backgroundTint = prefs.backgroundTint),
+                        backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency),
                     frosted = false, selected = scheme == id,
                     modifier = Modifier.weight(1f)) {
                     prefs.updateColourScheme(id) }
             }
             if (row.size == 1) Spacer(Modifier.weight(1f))
         }
+    }
+    // v215: the Boo(k) scheme's own Appearance control
+    // (System/Light/Dark), as in the Browser — shown
+    // under the Boo(k) group while Boo(k) is selected;
+    // it drives only the book scheme's dark/light.
+    if (scheme == "book") {
+        Text(tr("Appearance"), color = LocalDuoTheme.current
+                .onSheet.copy(alpha = .68f), fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
+        SegmentedChoice(null,
+            listOf("system" to "System", "light" to "Light",
+                "dark" to "Dark"),
+            prefs.themeMode) { prefs.updateThemeMode(it) }
+        Spacer(Modifier.height(8.dp))
     }
 
     SettingsGroupTitle("Material You")
@@ -304,7 +322,7 @@ fun ThemeChooser(prefs: Prefs) {
             "light" -> "glasslight"
             "dark" -> "glassdark"
             else -> "glass" }, systemDark = systemDark,
-            backgroundTint = prefs.backgroundTint),
+            backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency),
         frosted = true, selected = frostedSelected,
         modifier = Modifier.fillMaxWidth()) {
         pickFrosted(frostedVariant) }
@@ -312,6 +330,12 @@ fun ThemeChooser(prefs: Prefs) {
         listOf("system" to "System", "light" to "Light",
             "dark" to "Dark"),
         frostedVariant) { pickFrosted(it) }
+    // v215 (audit E2, canonical wording): the Frosted
+    // Glass explanatory line, identical in every app.
+    Text(tr("Sheets stay near-opaque under Frosted Glass so text never bleeds through the page."),
+        color = LocalDuoTheme.current.onSheet.copy(alpha = .65f),
+        fontSize = 12.sp,
+        modifier = Modifier.padding(top = 6.dp))
 
     BackgroundTintSlider(prefs, systemDark)
 }

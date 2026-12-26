@@ -28,7 +28,14 @@ class V196Test {
     }
 
     @Test fun coreVersionRecorded() {
-        assertEquals("0.1.0",
+        // v215: reconciled to the canonical core —
+        // BookCore.VERSION was bumped 0.1.0 -> 0.2.0
+        // by the Learning Foundation (adopted by the
+        // Browser in v0.9.42, Step 5.2). The Launcher
+        // compiles the same canonical sources; this
+        // assertion now records 0.2.0. Disclosed in
+        // the v215 HANDOVER (baseline 13 -> 12).
+        assertEquals("0.2.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

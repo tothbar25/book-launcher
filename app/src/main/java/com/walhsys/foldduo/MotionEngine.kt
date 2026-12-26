@@ -53,8 +53,16 @@ object BookMotionTokens {
  *  browser's existing over-content alphas,
  *  promoted to shared tokens for later bricks. */
 object MotionPolicy {
+    /** v215 (theme parity): the app-level Reduce
+     *  motion switch (Accessibility, default OFF).
+     *  Set from Prefs at startup and on toggle; when
+     *  ON, every duration that consults this policy
+     *  collapses exactly as with system animations
+     *  off. Default false = settled behaviour. */
+    @Volatile var appReducedMotion: Boolean = false
+
     fun reducedMotion(animatorScale: Float): Boolean =
-        animatorScale <= 0f
+        appReducedMotion || animatorScale <= 0f
 
     /** Tween duration honouring reduced motion.
      *  Compose already multiplies by a non-zero

@@ -295,3 +295,19 @@ fun pinnedCellMoveTarget(col: Int, row: Int,
     return target.takeIf {
         it.first in 0 until cols && it.second in 0 until rows }
 }
+
+/** v215 (theme parity): Large text (Accessibility,
+ *  default OFF) scales the font scale by 1.2 at the
+ *  activity content roots. OFF returns the ambient
+ *  density untouched — byte-identical layout. */
+@Composable
+fun largeTextDensity(largeText: Boolean):
+        androidx.compose.ui.unit.Density {
+    val base = androidx.compose.ui.platform
+        .LocalDensity.current
+    return remember(base, largeText) {
+        if (largeText) androidx.compose.ui.unit.Density(
+            base.density, base.fontScale * 1.2f)
+        else base
+    }
+}

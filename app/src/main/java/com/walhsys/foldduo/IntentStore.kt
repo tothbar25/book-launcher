@@ -233,6 +233,16 @@ object IntentStore {
                     // per launch any more (audit E-E1).
                     markDirtyLocked(appContext, profile)
                 }
+                // v215 (§6 publishing): the launch also
+                // folds the app's concepts into the
+                // shared Contributions ledger at
+                // PASSIVE — folded into decayed
+                // aggregate weights, never stored as
+                // an event. Same gates as the profile
+                // path above (active + generation).
+                if (gen == generation)
+                    LearningStore.foldLaunch(appContext,
+                        app, sensitivity(appContext))
             } catch (e: Exception) {
                 // Learning must never break launching.
             }
@@ -250,13 +260,31 @@ object IntentStore {
         val recency = RecentApps.localPackages
             .withIndex().associate { it.value to it.index }
         val byPackage = apps.groupBy { it.packageName }
+        // v215 (§6 consumption): the fleet concept
+        // profile (own + siblings', incl. the Browser's
+        // concept-weights) enters ranking as a bounded
+        // usage-score bridge — an app whose concepts
+        // the fleet cares about ranks as if moderately
+        // used (max, never additive, so real usage is
+        // never double-counted and always wins). Empty
+        // profile / engine off = the pre-v215 ranking,
+        // byte-identical.
+        val fleetWeights = if (active(context))
+            LearningStore.mergedWeights(context, now)
+            else emptyMap()
         val candidates = byPackage.values.mapNotNull { group ->
             val app = group.firstOrNull() ?: return@mapNotNull null
+            val fleetUsage = if (fleetWeights.isEmpty())
+                0.0 else minOf(30.0,
+                    LearningStore.fleetBoost(context, app,
+                        fleetWeights) * 3.0)
             IntentCandidate(
                 packageName = app.packageName,
                 label = app.label,
                 category = app.category,
-                usageScore = usageScores[app.packageName] ?: 0.0,
+                usageScore = maxOf(
+                    usageScores[app.packageName] ?: 0.0,
+                    fleetUsage),
                 recencyRank = recency[app.packageName]
                     ?: Int.MAX_VALUE)
         }
@@ -321,7 +349,20 @@ object IntentStore {
      *  everything in this store. */
     fun intentTopicWeights(context: Context): Map<String, Double> {
         if (!active(context)) return emptyMap()
-        return topicWeightsCache
+        // v215 (§6 consumption): union the fleet
+        // concept profile into Discover's topic weights
+        // — merged concept weights translated to news
+        // labels (newsWeightsFromConcepts, the shared
+        // table), combined per label by MAX so a topic
+        // either source carries strongly stays strong.
+        // No fleet data = the local cache, unchanged.
+        val fleet = newsWeightsFromConcepts(
+            LearningStore.mergedWeights(context))
+        if (fleet.isEmpty()) return topicWeightsCache
+        val out = topicWeightsCache.toMutableMap()
+        for ((label, w) in fleet)
+            if (w > (out[label] ?: 0.0)) out[label] = w
+        return out
     }
 
     /** Packages the user told us not to suggest (global or
@@ -380,6 +421,14 @@ object IntentStore {
                 intentContext.timeBucket, intentContext.nowMs)
             saveLocked(context, profile)
         }
+        // v215 (§6 publishing): a dismissal also folds
+        // a small NEGATIVE for the app's concepts in
+        // the shared ledger, so the fleet profile
+        // learns "not this" too. Label/category are
+        // unknown on this path; the package-keyed half
+        // of conceptsForApp still applies.
+        LearningStore.foldDismissal(context,
+            packageName, "", "", sensitivity(context))
         SuggestionRefresh.tick++
     }
 
@@ -414,6 +463,11 @@ object IntentStore {
         // v146: describe-it choices are learned
         // data too — forget them with the profile.
         DescribeLearning.clear(context)
+        // v215: the shared concept ledger is learned
+        // data too — wipe L1 forgets it (own ledger
+        // epoch-stamped empty, remote snapshots and
+        // the predictive scoreboard cleared).
+        LearningStore.forgetAll(context)
         synchronized(lock) {
             generation++
             // Seeded marker with an empty profile: reset

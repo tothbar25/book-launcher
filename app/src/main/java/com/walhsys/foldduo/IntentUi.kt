@@ -53,6 +53,25 @@ fun IntentEngineSettings(prefs: Prefs) {
     val theme = LocalDuoTheme.current
     var snapshot by remember {
         mutableStateOf<IntentStore.Snapshot?>(null) }
+    // v215 (§6): the fleet-merged concept profile for
+    // the Learned interests list (top concepts by
+    // effective weight + the dontSuggest set).
+    var fleet by remember { mutableStateOf<Pair<
+        List<Pair<String, Double>>, Set<String>>?>(null) }
+    LaunchedEffect(SuggestionRefresh.tick,
+        prefs.intentEngineEnabled) {
+        fleet = withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val profile = LearningStore.mergedProfile(
+                context, now)
+            val tops = profile.positive.keys
+                .map { it to profile.effectiveWeight(it, now) }
+                .filter { it.second > 0.0 }
+                .sortedByDescending { it.second }
+                .take(8)
+            tops to profile.dontSuggest
+        }
+    }
     var confirmReset by remember { mutableStateOf(false) }
     val paused = prefs.intentPausedUntil >
         System.currentTimeMillis()
@@ -122,6 +141,27 @@ fun IntentEngineSettings(prefs: Prefs) {
             "Explain suggestions where there is room.",
             prefs.intentShowReasons) {
             prefs.updateIntentShowReasons(it) }
+        // v215 (§8 predictive search): the per-app off
+        // switch + the §7 on-device scoreboard.
+        Text(tr("Predictive search"),
+            color = theme.onSheet, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 10.dp))
+        Text(tr("Search suggests apps, settings and topics before you finish typing, ranked by what the Intent Engine has learned across your Boo(k) apps. Predictions are worked out on this phone; what you type is never stored or sent anywhere — only the concepts of a result you actually pick are learned."),
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(bottom = 6.dp))
+        SettingSwitch("Predictive search",
+            "Suggest as you type in Boo(k) Search.",
+            prefs.predictiveSearchEnabled) {
+            prefs.updatePredictiveSearchEnabled(it) }
+        val board = LearningStore.scoreboard(context)
+        Text(tr(predictiveScoreboardText(board.first,
+                board.second, board.third)),
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 4.dp,
+                bottom = 6.dp))
         Text(tr("Learning strength"), color = theme.onSheet,
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
@@ -199,6 +239,71 @@ fun IntentEngineSettings(prefs: Prefs) {
                         IntentFeedback.ALLOW_AGAIN)
                 }) {
                     Text(tr("Allow again"), color = theme.onSheet,
+                        fontSize = 13.sp)
+                }
+            }
+        }
+    }
+    // v215 (§6): Learned interests — the concept
+    // profile the whole fleet shares (this Launcher's
+    // own signals merged with every Boo(k) app's,
+    // incl. the Browser's). Visible, correctable
+    // (Forget = dontSuggest, the hard ban) and erased
+    // by Reset below / Wipe my data (L1).
+    val fleetNow = fleet
+    if (fleetNow != null &&
+            (fleetNow.first.isNotEmpty() ||
+                fleetNow.second.isNotEmpty())) {
+        Spacer(Modifier.height(16.dp))
+        Text(tr("Learned interests (all Boo(k) apps)"),
+            color = theme.onSheet, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold)
+        Text(tr("Topics the Intent Engine has learned from every Boo(k) app together — launches here, reading and searching in the Browser. Only topic weights are kept, never what you typed or read. Forget removes a topic from suggestions everywhere."),
+            color = theme.onSheet.copy(alpha = .68f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 6.dp,
+                bottom = 4.dp))
+        fleetNow.first.forEach { (id, weight) ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 5.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(conceptDisplayName(id),
+                        color = theme.onSheet,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1)
+                    Text(tr("Interest weight") +
+                        " ${"%.1f".format(weight)}",
+                        color = theme.onSheet
+                            .copy(alpha = .65f),
+                        fontSize = 12.sp, maxLines = 1)
+                }
+                TextButton(onClick = {
+                    LearningStore.setDontSuggest(context,
+                        id, true)
+                    SuggestionRefresh.tick++
+                }) {
+                    Text(tr("Forget"), color = theme.onSheet,
+                        fontSize = 13.sp)
+                }
+            }
+        }
+        fleetNow.second.forEach { id ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 5.dp)) {
+                Text(conceptDisplayName(id),
+                    color = theme.onSheet, fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1)
+                TextButton(onClick = {
+                    LearningStore.setDontSuggest(context,
+                        id, false)
+                    SuggestionRefresh.tick++
+                }) {
+                    Text(tr("Allow again"),
+                        color = theme.onSheet,
                         fontSize = 13.sp)
                 }
             }

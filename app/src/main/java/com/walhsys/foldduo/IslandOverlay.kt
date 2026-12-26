@@ -369,6 +369,52 @@ fun capsuleOverlayGravity(islandLeft: Boolean): Int =
     Gravity.TOP or
         if (islandLeft) Gravity.LEFT else Gravity.RIGHT
 
+/** v215 (capsule anchor trace,
+ *  audits/capsule-v215-anchor-representation-
+ *  trace-2026-12-26.md): THE standing windows'
+ *  one anchor form — gravity placement at the
+ *  dock edge (TOP|dock-side, x = 0), the v150
+ *  anchoring every non-landing beat already
+ *  used. CONVICTION (Barney's 19:38 witness
+ *  log): the landing beat wrote the standing
+ *  Mini in the OTHER representation exactRect-
+ *  Params also produces — gravity TOP|LEFT
+ *  (51) with an explicit X from the one-beat
+ *  measured edge — while refresh/sync beats
+ *  derived gravity 53 / x = 0 for the same
+ *  window. Two representations for one window,
+ *  chosen by which edge source happened to be
+ *  available on that beat, and the flipped
+ *  form then persisted through ordinary use
+ *  (a force-stop reset it): the capsule ended
+ *  up wherever the last representation said,
+ *  not at the anchor. The standing windows
+ *  now take THIS form on every beat — birth,
+ *  landing, small handoff, sync, show — from
+ *  the one derivation (standingWindowParams),
+ *  so a beat can never leave the window in a
+ *  form the next beat reinterprets, and a
+ *  window left in the explicit-X form (an
+ *  older build, a disturbed episode) is
+ *  corrected by the next standing sync,
+ *  whose derived want differs from it in
+ *  gravity and x. The sheet and touch-proxy
+ *  paths keep exactRectParams untouched,
+ *  measured-edge pinning included. Pure. */
+data class CapsuleAnchorForm(
+    val gravity: Int, val x: Int)
+
+fun capsuleStandingAnchorForm(
+        islandLeft: Boolean): CapsuleAnchorForm =
+    CapsuleAnchorForm(
+        capsuleOverlayGravity(islandLeft), 0)
+
+fun capsuleAnchorFormIsCanonical(
+        gravity: Int, x: Int,
+        islandLeft: Boolean): Boolean =
+    capsuleStandingAnchorForm(islandLeft) ==
+        CapsuleAnchorForm(gravity, x)
+
 /** Dock-side edge coordinate under v150 gravity
  *  anchoring: the physical display edge for
  *  EVERY window width (36dp pancake, mini rail,
@@ -2213,13 +2259,24 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  sees and touches at the small kinds —
      *  it simply never serves the sheet
      *  span, so it never takes the sheet
-     *  params. Its rect consumes the same
-     *  published plan and the same pinned-
-     *  edge machinery (latch, or the landing
-     *  beat's measured edge) as every other
-     *  derivation, so its Mini rect coincides
-     *  with the sheet's landed pill rect by
-     *  construction. */
+     *  params. Its SIZE and Y consume the
+     *  same published plan and anchor as
+     *  every other derivation. v215: its
+     *  ANCHOR (gravity + x) no longer comes
+     *  from exactRectParams' pinned-edge
+     *  machinery — the anchor trace convicted
+     *  that branch of flipping the standing
+     *  windows between two representations
+     *  (explicit-X at the landing beat,
+     *  gravity on every other beat); the
+     *  standing windows are gravity-anchored
+     *  on every beat instead (see
+     *  capsuleStandingAnchorForm), and the
+     *  gravity edge is the physical display
+     *  edge the sheet's landed pill also
+     *  rests on (the v150 record), so the
+     *  Mini rect still coincides with the
+     *  landed pill rect. */
     private fun standingWindowParams(
             kind: CapsuleWindowKind,
             phase: Int,
@@ -2232,6 +2289,26 @@ class IslandOverlayService : Service(), LifecycleOwner,
         params.softInputMode =
             WindowManager.LayoutParams
                 .SOFT_INPUT_STATE_UNSPECIFIED
+        // v215 (anchor trace): the standing
+        // windows' anchor is canonicalised to
+        // the ONE gravity form (see
+        // capsuleStandingAnchorForm) — whatever
+        // edge source exactRectParams used for
+        // the sheet/proxy derivation (measured
+        // edge at the landing beat, the latch,
+        // or gravity), the standing window
+        // itself is ALWAYS placed by gravity at
+        // the dock edge, x = 0, y as derived.
+        // Every beat — birth, landing, small
+        // handoff, sync, show — derives the
+        // identical representation, so the
+        // sync's equality check compares like
+        // with like and a disturbed window is
+        // corrected by the next beat.
+        val anchorForm = capsuleStandingAnchorForm(
+            islandLeft(prefs))
+        params.gravity = anchorForm.gravity
+        params.x = anchorForm.x
         return params
     }
 
@@ -2478,7 +2555,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             setContent {
                 val theme = remember(prefs.colourScheme,
                     prefs.elementDarkness, prefs.materialYouPalette,
-                    prefs.materialYouMode, prefs.backgroundTint) {
+                    prefs.materialYouMode, prefs.backgroundTint, prefs.themeMode, prefs.reduceTransparency) {
                     duoTheme(prefs.colourScheme,
                         resolveMaterialYouScheme(
                             this@IslandOverlayService,
@@ -2489,7 +2566,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         materialYouDark(prefs.materialYouMode,
                             systemDark(this@IslandOverlayService)),
                         systemDark(this@IslandOverlayService),
-                        backgroundTint = prefs.backgroundTint) }
+                        backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
                 MaterialTheme(colorScheme = duoColorScheme(theme),
                     shapes = expressiveShapes(),
                     typography = expressiveTypography()) {
@@ -3025,7 +3102,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
             setContent {
                 val theme = remember(prefs.colourScheme,
                     prefs.elementDarkness, prefs.materialYouPalette,
-                    prefs.materialYouMode, prefs.backgroundTint) {
+                    prefs.materialYouMode, prefs.backgroundTint, prefs.themeMode, prefs.reduceTransparency) {
                     duoTheme(prefs.colourScheme,
                         resolveMaterialYouScheme(
                             this@IslandOverlayService,
@@ -3036,7 +3113,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         materialYouDark(prefs.materialYouMode,
                             systemDark(this@IslandOverlayService)),
                         systemDark(this@IslandOverlayService),
-                        backgroundTint = prefs.backgroundTint) }
+                        backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
                 MaterialTheme(colorScheme = duoColorScheme(theme),
                     shapes = expressiveShapes(),
                     typography = expressiveTypography()) {

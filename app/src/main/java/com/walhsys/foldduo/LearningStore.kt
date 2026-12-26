@@ -1,0 +1,341 @@
+package com.walhsys.foldduo
+
+import android.content.Context
+import com.walhsys.bookcore.intent.ConceptMerge
+import com.walhsys.bookcore.intent.Contribution
+import com.walhsys.bookcore.intent.ContributionBrain
+import com.walhsys.bookcore.intent.ContributionEvidence
+import com.walhsys.bookcore.intent.ContributionLedger
+import com.walhsys.bookcore.intent.ContributionSnapshot
+import com.walhsys.bookcore.intent.IntentSensitivity
+import com.walhsys.bookcore.intent.MergedConceptProfile
+
+/**
+ * v215 (Learning Programme §6, Launcher row): the
+ * Launcher's concept-learning store — the Android
+ * adapter over the shared Contributions core.
+ *
+ * PUBLISHING (what the Launcher contributes): app
+ * launches fold the launched app's describe-it
+ * concepts at PASSIVE; a describe-it / predictive
+ * pick folds the chosen result's concept IDs at
+ * EXPLICIT; a For now dismissal folds a NEGATIVE for
+ * the dismissed app's concepts. Contributions are
+ * folded into decayed aggregate weights by the core
+ * ledger and DISCARDED — no event, launch or query is
+ * ever stored (spec §1.6 NEVER list: no raw text, no
+ * raw queries, no event logs).
+ *
+ * STORAGE: the own ledger persists as its core
+ * snapshot encoding ("book-contrib\t1", the format the
+ * golden vectors pin); remote origins persist the
+ * same way, newest snapshot per origin only.
+ *
+ * CONSUMPTION: [mergedProfile] merges own + remote
+ * snapshots through ConceptMerge — this is the fleet
+ * profile (including the Browser's concept-weights)
+ * that For now / Continue / Discover / search ranking
+ * and predictive search read.
+ *
+ * SYNC: [ownSyncFields] is the concept-weights record
+ * payload (wire adapter in LearningCore.kt);
+ * [applyRemoteSnapshot] consumes a sibling's.
+ *
+ * All access is serialised on [lock]; the ledger is
+ * restored lazily from its persisted snapshot through
+ * the core's public fold path only.
+ */
+object LearningStore {
+    private const val PREFS = "book_learning"
+    private const val OWN_KEY = "ownSnapshotV215"
+    private const val REMOTE_PREFIX = "remoteSnapshotV215:"
+    private const val ORIGIN_KEY = "originIdV215"
+    private const val SHOWN_KEY = "predictiveShownV215"
+    private const val ACCEPTED_KEY = "predictiveAcceptedV215"
+    private const val DISMISSED_KEY = "predictiveDismissedV215"
+
+    private val lock = Any()
+    @Volatile private var ledger: ContributionLedger? = null
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(
+            PREFS, Context.MODE_PRIVATE)
+
+    /** This device's stable origin id for its own
+     *  ledger (created once, never leaves the device —
+     *  the wire form carries hashes and numbers only;
+     *  a record's origin on the sync log is the sync
+     *  identity's device id, set by the sync layer). */
+    fun ownOrigin(context: Context): String {
+        val sp = prefs(context)
+        sp.getString(ORIGIN_KEY, null)?.let { return it }
+        val id = "dev-" + java.util.UUID.randomUUID()
+            .toString().take(12)
+        sp.edit().putString(ORIGIN_KEY, id).apply()
+        return id
+    }
+
+    private fun ledgerLocked(context: Context):
+            ContributionLedger {
+        ledger?.let { return it }
+        val origin = ownOrigin(context)
+        val text = prefs(context).getString(OWN_KEY, null)
+        val restored = text?.let {
+            parseContributionSnapshot(it) }
+            ?.takeIf { it.originDevice == origin }
+            ?.let { restoreLedgerFromSnapshot(it) }
+        val l = restored ?: ContributionLedger(origin)
+        ledger = l
+        return l
+    }
+
+    private fun persistLocked(context: Context) {
+        val l = ledger ?: return
+        val snap = l.snapshot(ContributionBrain.PERSONAL,
+            System.currentTimeMillis())
+        prefs(context).edit().putString(OWN_KEY,
+            ConceptMerge.encodeSnapshot(snap)).apply()
+    }
+
+    /** The own folded snapshot (for publishing). */
+    fun ownSnapshot(context: Context): ContributionSnapshot =
+        synchronized(lock) {
+            ledgerLocked(context).snapshot(
+                ContributionBrain.PERSONAL,
+                System.currentTimeMillis())
+        }
+
+    /** The concept-weights record fields for the own
+     *  snapshot, or null when there is nothing worth
+     *  publishing yet (no weights, no user state). */
+    fun ownSyncFields(context: Context):
+            Map<String, String>? {
+        val snap = ownSnapshot(context)
+        if (snap.positive.isEmpty() &&
+            snap.negative.isEmpty() &&
+            snap.dontSuggest.isEmpty() &&
+            snap.notNowUntil.isEmpty()) return null
+        return conceptSyncFields(snap)
+    }
+
+    /** Fold one contribution through the core ledger
+     *  and persist. The contribution is consumed and
+     *  discarded; only decayed weights remain. */
+    fun fold(context: Context, c: Contribution,
+             sensitivity: IntentSensitivity) {
+        synchronized(lock) {
+            ledgerLocked(context).fold(c, sensitivity)
+            persistLocked(context)
+        }
+    }
+
+    /** A launch's concepts at PASSIVE (the Launcher's
+     *  natural signal, §6 row). Confidence is the
+     *  mapping's own certainty: a category/label-derived
+     *  concept set is real but coarse, so 0.8. */
+    fun foldLaunch(context: Context, app: AppEntry,
+                   sensitivity: IntentSensitivity) {
+        val now = System.currentTimeMillis()
+        val origin = ownOrigin(context)
+        for (id in conceptsForApp(app.packageName,
+            app.label, app.category)) {
+            fold(context, Contribution(
+                conceptId = id,
+                brain = ContributionBrain.PERSONAL,
+                evidence = ContributionEvidence.PASSIVE,
+                confidence = 0.8, delta = 0.25,
+                sourceApp = "LAUNCHER",
+                originDevice = origin, atMs = now),
+                sensitivity)
+        }
+    }
+
+    /** A chosen search/describe result's concept IDs at
+     *  EXPLICIT (§8: only the CHOSEN result's concept
+     *  IDs ever fold — the typed text never does). */
+    fun foldExplicitPick(context: Context,
+                         conceptIds: Collection<String>,
+                         sensitivity: IntentSensitivity) {
+        val now = System.currentTimeMillis()
+        val origin = ownOrigin(context)
+        for (id in conceptIds) {
+            if (id.isBlank()) continue
+            fold(context, Contribution(
+                conceptId = id,
+                brain = ContributionBrain.PERSONAL,
+                evidence = ContributionEvidence.EXPLICIT,
+                confidence = 0.9, delta = 1.5,
+                sourceApp = "LAUNCHER",
+                originDevice = origin, atMs = now),
+                sensitivity)
+        }
+    }
+
+    /** A dismissed For now suggestion's concepts at
+     *  NEGATIVE (small: a dismissal is about this
+     *  moment, not a ban — dontSuggest stays the only
+     *  hard ban, and it is the user's explicit act).
+     *  Takes raw identity fields: the dismissal path
+     *  often holds only a package name. */
+    fun foldDismissal(context: Context, packageName: String,
+                      label: String, category: String,
+                      sensitivity: IntentSensitivity) {
+        val now = System.currentTimeMillis()
+        val origin = ownOrigin(context)
+        for (id in conceptsForApp(packageName,
+            label, category)) {
+            fold(context, Contribution(
+                conceptId = id,
+                brain = ContributionBrain.PERSONAL,
+                evidence = ContributionEvidence.NEGATIVE,
+                confidence = 0.8, delta = 0.5,
+                sourceApp = "LAUNCHER",
+                originDevice = origin, atMs = now),
+                sensitivity)
+        }
+    }
+
+    /** Explicit user state from the Intent Engine
+     *  settings: dontSuggest a concept (hard ban) or
+     *  lift it again. */
+    fun setDontSuggest(context: Context, conceptId: String,
+                       banned: Boolean) {
+        synchronized(lock) {
+            ledgerLocked(context).setDontSuggest(
+                ContributionBrain.PERSONAL, conceptId, banned)
+            persistLocked(context)
+        }
+    }
+
+    /** Consume a sibling/fleet snapshot (already
+     *  recovered from its wire fields by the caller, or
+     *  parsed from a stored encoding). Newest snapshot
+     *  per origin replaces; snapshots at or before the
+     *  own wipe epoch are rejected (the core's stale
+     *  guard lives in merge/fold — the store keeps the
+     *  newest only, and forgetAll clears the shelf). */
+    fun applyRemoteSnapshot(context: Context,
+                            snap: ContributionSnapshot) {
+        if (snap.originDevice == ownOrigin(context)) return
+        synchronized(lock) {
+            val sp = prefs(context)
+            val key = REMOTE_PREFIX + snap.originDevice
+            val existing = sp.getString(key, null)
+                ?.let { parseContributionSnapshot(it) }
+            if (existing != null && existing.generatedAtMs >=
+                snap.generatedAtMs) return
+            sp.edit().putString(key,
+                ConceptMerge.encodeSnapshot(snap)).apply()
+        }
+    }
+
+    private fun remoteSnapshotsLocked(context: Context):
+            List<ContributionSnapshot> {
+        val sp = prefs(context)
+        return sp.all.keys
+            .filter { it.startsWith(REMOTE_PREFIX) }
+            .mapNotNull { key ->
+                sp.getString(key, null)?.let {
+                    parseContributionSnapshot(it) } }
+    }
+
+    /** The fleet-merged concept profile: own snapshot
+     *  + every remote origin's newest, merged by the
+     *  core at a common clock. This is what the
+     *  Launcher CONSUMES (§6 row) — including the
+     *  Browser's concept-weights. */
+    fun mergedProfile(context: Context,
+                      nowMs: Long =
+                          System.currentTimeMillis()):
+            MergedConceptProfile = synchronized(lock) {
+        val all = mutableListOf<ContributionSnapshot>()
+        all += ledgerLocked(context).snapshot(
+            ContributionBrain.PERSONAL, nowMs)
+        all += remoteSnapshotsLocked(context)
+        ConceptMerge.merge(ContributionBrain.PERSONAL,
+            all, nowMs)
+    }
+
+    /** Merged concept weights as a plain map (positive
+     *  effective weights only) — the shape Discover's
+     *  topic weights and the ranking bridge consume. */
+    fun mergedWeights(context: Context,
+                      nowMs: Long =
+                          System.currentTimeMillis()):
+            Map<String, Double> {
+        val profile = mergedProfile(context, nowMs)
+        val out = mutableMapOf<String, Double>()
+        for (id in profile.positive.keys) {
+            val w = profile.effectiveWeight(id, nowMs)
+            if (w > 0.0) out[id] = w
+        }
+        return out
+    }
+
+    /** Fleet boost for one app: the summed merged
+     *  weight of the app's concepts, on the merged
+     *  profile's own scale. Used as a usage-score
+     *  bridge into the existing ranker (For now /
+     *  Continue / search) — see IntentStore.rankApps. */
+    fun fleetBoost(context: Context, app: AppEntry,
+                   weights: Map<String, Double>): Double {
+        var sum = 0.0
+        for (id in conceptsForApp(app.packageName,
+            app.label, app.category))
+            sum += weights[id] ?: 0.0
+        return sum
+    }
+
+    // ---- §7 scoreboard (predictive search) ----
+    // Aggregate counts only, on-device, never synced
+    // or exported — the §7 measurement rule.
+
+    fun scoreboard(context: Context):
+            Triple<Long, Long, Long> {
+        val sp = prefs(context)
+        return Triple(sp.getLong(SHOWN_KEY, 0L),
+            sp.getLong(ACCEPTED_KEY, 0L),
+            sp.getLong(DISMISSED_KEY, 0L))
+    }
+
+    fun addScoreboard(context: Context, shown: Long,
+                      accepted: Long, dismissed: Long) {
+        if (shown == 0L && accepted == 0L &&
+            dismissed == 0L) return
+        val sp = prefs(context)
+        sp.edit()
+            .putLong(SHOWN_KEY,
+                sp.getLong(SHOWN_KEY, 0L) + shown)
+            .putLong(ACCEPTED_KEY,
+                sp.getLong(ACCEPTED_KEY, 0L) + accepted)
+            .putLong(DISMISSED_KEY,
+                sp.getLong(DISMISSED_KEY, 0L) + dismissed)
+            .apply()
+    }
+
+    /** Wipe L1 (forget learning): the own ledger is
+     *  replaced by an empty one carrying the new wipe
+     *  epoch (so pre-wipe snapshots arriving later are
+     *  stale-guarded), remote snapshots and the
+     *  scoreboard are cleared. Called from
+     *  IntentStore.reset, which the wipe flow and the
+     *  Reset Intent Engine button both reach. */
+    fun forgetAll(context: Context) {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val fresh = ContributionLedger(
+                ownOrigin(context))
+            fresh.applyWipeEpoch(now)
+            ledger = fresh
+            val sp = prefs(context)
+            val e = sp.edit()
+            for (key in sp.all.keys)
+                if (key.startsWith(REMOTE_PREFIX))
+                    e.remove(key)
+            e.remove(SHOWN_KEY).remove(ACCEPTED_KEY)
+                .remove(DISMISSED_KEY)
+            e.apply()
+            persistLocked(context)
+        }
+    }
+}

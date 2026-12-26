@@ -256,6 +256,10 @@ class Prefs(context: Context) {
     init {
         I18nState.applyChoice(
             sp.getString("languageChoiceV58", "system") ?: "system")
+        // v215: restore the app-level Reduce motion
+        // flag before any animation consults it.
+        MotionPolicy.appReducedMotion =
+            sp.getBoolean("reduceMotionV215", false)
         Haptics.init(context)
         Haptics.enabled = sp.getBoolean("hapticFeedback", true)
         Haptics.intensity = sp.getString("hapticIntensity", "medium") ?: "medium"
@@ -976,12 +980,94 @@ class Prefs(context: Context) {
         sp.edit().putString("appLockGraceV58", v).apply()
         AppLockGate.relockAll()
     }
+    // v215 (Addendum S — search-provider shared
+    // default, Browser v0.9.43 definition adopted
+    // verbatim): with NO explicit choice, the
+    // effective provider is the sibling-published
+    // default (adoptedSearchProvider) when one has
+    // arrived, else Google. An explicit choice
+    // (searchProviderV58 present) is NEVER
+    // overwritten by adoption.
+    var adoptedSearchProvider by mutableStateOf(
+        sp.getString("adoptedSearchProviderV215", null)); private set
+    var adoptedSearchProviderFrom by mutableStateOf(
+        sp.getString("adoptedSearchProviderFromV215", "")
+            ?: ""); private set
     var searchProvider by mutableStateOf(
-        sp.getString("searchProviderV58", "google")
-            ?: "google"); private set
+        if (sp.contains("searchProviderV58"))
+            sp.getString("searchProviderV58", "google")
+                ?: "google"
+        else sp.getString("adoptedSearchProviderV215",
+            null) ?: "google"); private set
+    /** True when the user has made their own explicit
+     *  provider choice (the v213/v0.9.43 rule: the
+     *  presence of the key IS the explicit choice). */
+    fun hasExplicitSearchProvider(): Boolean =
+        sp.contains("searchProviderV58")
     fun updateSearchProvider(v: String) {
         searchProvider = v
-        sp.edit().putString("searchProviderV58", v).apply()
+        sp.edit().putString("searchProviderV58", v)
+            .putLong("searchProviderPublishedAtV215",
+                System.currentTimeMillis()).apply()
+    }
+    /** Adoption entry point (ProviderAdoptionCore
+     *  policy already applied by the caller): store
+     *  the sibling default + provenance, and refresh
+     *  the effective provider when no explicit choice
+     *  exists. Never touches searchProviderV58. */
+    fun adoptSearchProvider(id: String, fromApp: String) {
+        adoptedSearchProvider = id
+        adoptedSearchProviderFrom = fromApp
+        sp.edit()
+            .putString("adoptedSearchProviderV215", id)
+            .putString("adoptedSearchProviderFromV215",
+                fromApp).apply()
+        if (!hasExplicitSearchProvider())
+            searchProvider = id
+    }
+    // v215 (theme parity, merged union): the Boo(k)
+    // scheme's Appearance control (System/Light/Dark),
+    // mirroring the Browser. Only the book scheme
+    // reads it; every other scheme is unaffected.
+    var themeMode by mutableStateOf(
+        sp.getString("themeModeV215", "system")
+            ?: "system"); private set
+    fun updateThemeMode(v: String) {
+        themeMode = v
+        sp.edit().putString("themeModeV215", v).apply()
+    }
+    // v215 (theme parity): the Browser's Accessibility
+    // switches, all default OFF (= settled behaviour).
+    var largeText by mutableStateOf(
+        sp.getBoolean("largeTextV215", false)); private set
+    fun updateLargeText(v: Boolean) {
+        largeText = v
+        sp.edit().putBoolean("largeTextV215", v).apply()
+    }
+    var reduceMotion by mutableStateOf(
+        sp.getBoolean("reduceMotionV215", false)); private set
+    fun updateReduceMotion(v: Boolean) {
+        reduceMotion = v
+        sp.edit().putBoolean("reduceMotionV215", v).apply()
+        MotionPolicy.appReducedMotion = v
+    }
+    var reduceTransparency by mutableStateOf(
+        sp.getBoolean("reduceTransparencyV215", false)); private set
+    fun updateReduceTransparency(v: Boolean) {
+        reduceTransparency = v
+        sp.edit().putBoolean("reduceTransparencyV215", v)
+            .apply()
+    }
+    // v215 (§8 predictive search): the per-app off
+    // switch under the Intent Engine menu. Default ON
+    // (the feature is inert until the profile has
+    // signals — the core's cold-start contract).
+    var predictiveSearchEnabled by mutableStateOf(
+        sp.getBoolean("predictiveSearchV215", true)); private set
+    fun updatePredictiveSearchEnabled(v: Boolean) {
+        predictiveSearchEnabled = v
+        sp.edit().putBoolean("predictiveSearchV215", v)
+            .apply()
     }
     fun hideApp(app: AppEntry) {
         hiddenApps = hiddenApps + appKey(app)
@@ -2812,14 +2898,26 @@ fun duoTheme(id: String, dynamic: ColorScheme? = null,
              materialYouPalette: String = "system",
              materialYouDark: Boolean = true,
              systemDark: Boolean = true,
-             backgroundTint: Float? = null): DuoTheme {
+             backgroundTint: Float? = null,
+             themeMode: String = "system",
+             reduceTransparency: Boolean = false): DuoTheme {
     // v55: "glass" follows the system light/dark setting.
     // v70: v69 Light Clear ids map onto their base scheme;
     // Prefs migration turns them into tint 0.
+    // v215 (theme parity, merged union): "book" is the
+    // Browser's Boo(k) scheme, adopted by the Launcher —
+    // its dark/light follows the Appearance control
+    // (themeMode: system / light / dark), exactly as in
+    // the Browser.
     val resolvedId = when (id) {
         "glass" -> if (systemDark) "glassdark" else "glasslight"
         "lightclear" -> "light"
         "glasslightclear" -> "glasslight"
+        "book" -> when (themeMode) {
+            "light" -> "booklight"
+            "dark" -> "bookdark"
+            else -> if (systemDark) "bookdark"
+                else "booklight" }
         else -> id }
     // v54: dot colour always follows the Material You palette in
     // force, whatever the launcher scheme — the dot style option
@@ -2834,8 +2932,31 @@ fun duoTheme(id: String, dynamic: ColorScheme? = null,
     }
     val base = duoThemeBase(resolvedId, dynamic)
         .copy(materialYouDot = dot)
+    // v215 (theme parity): Reduce transparency
+    // (Accessibility, default off) raises the
+    // over-content surfaces to near-opaque so text
+    // never sits on a see-through surface. The
+    // capsule island is already forced opaque below
+    // and is not touched here.
+    val opaqued = if (reduceTransparency) base.copy(
+        sheet = base.sheet.copy(alpha =
+            base.sheet.alpha.coerceAtLeast(0.97f)),
+        dockBg = base.dockBg.copy(alpha =
+            base.dockBg.alpha.coerceAtLeast(0.97f)),
+        searchBarBg = base.searchBarBg.copy(alpha =
+            base.searchBarBg.alpha.coerceAtLeast(0.97f)),
+        chipBg = base.chipBg.copy(alpha =
+            base.chipBg.alpha.coerceAtLeast(0.97f)),
+        tileBg = base.tileBg.copy(alpha =
+            base.tileBg.alpha.coerceAtLeast(0.97f)),
+        tileCellBg = base.tileCellBg.copy(alpha =
+            base.tileCellBg.alpha.coerceAtLeast(0.97f)),
+        iconBg = base.iconBg.copy(alpha =
+            base.iconBg.alpha.coerceAtLeast(0.97f)))
+        else base
     val tinted = if (backgroundTint != null)
-        applyBackgroundTint(base, backgroundTint) else base
+        applyBackgroundTint(opaqued, backgroundTint)
+        else opaqued
     // v175 (Barney: make it solid background): the
     // capsule OVERRIDES theme transparency. Every
     // scheme's islandBg is translucent by design
@@ -2994,6 +3115,44 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         scrimMid = Color.White.copy(alpha = .28f),
         scrimBottom = Color.White.copy(alpha = .52f),
         glass = true, glassLight = true)
+    id == "bookdark" -> DuoTheme( // v215: the Browser's Boo(k) scheme, dark
+        // (palette from the Browser's book scheme: bg
+        // #0D0F1A, surface #171A2B, surfaceVariant
+        // #1F2338, primary #A2A8FF, onPrimary #16182B,
+        // primaryContainer #2D338A, onSurface #E0E3FF).
+        sheet = Color(0xFF171A2B).copy(alpha = .97f), sheetSolid = Color(0xFF171A2B),
+        onSheet = Color(0xFFE0E3FF),
+        accent = Color(0xFFA2A8FF), onAccent = Color(0xFF16182B), link = Color(0xFFA2A8FF),
+        dockBg = Color(0xFF1F2338).copy(alpha = .92f), islandBg = Color(0xFF0D0F1A).copy(alpha = .97f),
+        onIsland = Color(0xFFE0E3FF),
+        searchBarBg = Color(0xFF171A2B).copy(alpha = .97f), chipBg = Color(0xFF1F2338),
+        chipSelectedBg = Color(0xFF2D338A), chipSelectedFg = Color(0xFFE0E3FF),
+        border = Color(0xFFA2A8FF).copy(alpha = .25f),
+        gradientTop = Color(0xFF141828), gradientBottom = Color(0xFF0D0F1A),
+        tileBg = Color(0xFF1F2338).copy(alpha = .92f), tileCellBg = Color(0xFF171A2B).copy(alpha = .94f),
+        iconBg = Color(0xFF1F2338).copy(alpha = .88f),
+        scrimTop = Color(0xFF0D0F1A).copy(alpha = .40f), scrimMid = Color(0xFF0D0F1A).copy(alpha = .22f),
+        scrimBottom = Color(0xFF0D0F1A).copy(alpha = .50f))
+    id == "booklight" -> DuoTheme( // v215: the Browser's Boo(k) scheme, light
+        // (bg #F6F7FB, surface #FFFFFF, surfaceVariant
+        // #EEF0F7, primary #474ED1).
+        sheet = Color.White.copy(alpha = .94f), sheetSolid = Color.White,
+        onSheet = Color(0xFF1B1E2E),
+        accent = Color(0xFF474ED1), onAccent = Color.White, link = Color(0xFF474ED1),
+        dockBg = Color.White.copy(alpha = .92f), islandBg = Color.White.copy(alpha = .96f),
+        onIsland = Color(0xFF1B1E2E),
+        searchBarBg = Color.White.copy(alpha = .97f), chipBg = Color(0xFFEEF0F7),
+        chipSelectedBg = Color(0xFF474ED1), chipSelectedFg = Color.White,
+        border = Color(0xFF474ED1).copy(alpha = .22f),
+        gradientTop = Color(0xFFEEF0F7), gradientBottom = Color(0xFFF6F7FB), isLight = true,
+        homeText = Color(0xFF1B1E2E),
+        homeDim = Color(0xFF1B1E2E).copy(alpha = .66f),
+        tileText = Color(0xFF1B1E2E),
+        tileBg = Color.White.copy(alpha = .90f), tileCellBg = Color(0xFFEEF0F7).copy(alpha = .94f),
+        iconBg = Color(0xFFEEF0F7).copy(alpha = .88f),
+        scrimTop = Color.White.copy(alpha = .40f),
+        scrimMid = Color.White.copy(alpha = .22f),
+        scrimBottom = Color.White.copy(alpha = .48f))
     else -> DuoTheme( // "duo" default: original TRANSLUCENT Boo(k) Dark
         // (v16: v15's more-opaque surfaces made the dock/Library look
         // near-black over a dark wallpaper without Barney choosing it)
@@ -3064,12 +3223,10 @@ fun duoColorScheme(t: DuoTheme) = if (t.isLight) lightColorScheme(
     onSurfaceVariant = t.onSheet.copy(alpha = .72f), background = t.gradientBottom,
     onBackground = t.onSheet, outline = t.border
 )
-val colourSchemeOptions = listOf(
-    "duo" to "Boo(k) Dark", "darker" to "Boo(k) Darker", "materialyou" to "Material You",
-    "glass" to "Frosted Glass", "glasslight" to "Frosted Glass Light",
-    "glassdark" to "Frosted Glass Dark",
-    "amoled" to "AMOLED Black", "light" to "One UI Light",
-    "blue" to "Boo(k) Blue")
+// v215 (theme parity audit L1): the legacy
+// colourSchemeOptions list was removed — it had no
+// call sites and its names/order contradicted the
+// ThemeChooser cards, which are the single source.
 
 class MainActivity : ComponentActivity() {
     /** v13 cover portrait-only; v120 (David slab):
@@ -3157,13 +3314,14 @@ class MainActivity : ComponentActivity() {
                 this, prefs.materialYouPalette, prefs.materialYouMode)
             val theme = remember(prefs.colourScheme, dynamicScheme,
                 prefs.elementDarkness, prefs.materialYouPalette,
-                    prefs.backgroundTint,
+                    prefs.backgroundTint, prefs.themeMode,
+                    prefs.reduceTransparency,
                 prefs.materialYouMode, systemDarkTheme) {
                 duoTheme(prefs.colourScheme, dynamicScheme,
                     prefs.elementDarkness, prefs.materialYouPalette,
                     materialYouDark(prefs.materialYouMode,
                         systemDarkTheme), systemDarkTheme,
-                    backgroundTint = prefs.backgroundTint) }
+                    backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
             // v55 Frosted Glass backdrop blur (no-op otherwise).
             LaunchedEffect(theme.glass) {
                 applyFrostedWindowBlur(window, theme.glass) }
@@ -3172,6 +3330,7 @@ class MainActivity : ComponentActivity() {
                 shapes = expressiveShapes(),
                 typography = expressiveTypography()) {
                 CompositionLocalProvider(LocalDuoTheme provides theme,
+                        androidx.compose.ui.platform.LocalDensity provides largeTextDensity(prefs.largeText),
                         LocalIconScope provides prefs.iconScope,
                         LocalIconShape provides prefs.iconShape,
                         LocalNotificationDotStyle provides prefs.notificationDotStyle,
@@ -14582,9 +14741,147 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                             predictiveTextMatch(it.first, q) ||
                             it.third in describeIds }
                             .map { it.first to it.second }
+                        // v215 (§8 predictive search):
+                        // the shared core's ranked list
+                        // for this surface — catalogue
+                        // built once per app set, the
+                        // core re-run per keystroke.
+                        // Typed prefix is used for
+                        // matching only, never stored.
+                        val prefs = PrefsStore.get(context)
+                        val predictiveCatalogue = remember(
+                            apps, SuggestionRefresh.tick) {
+                            val counts = RecentApps.counts(
+                                context, "launchCounts")
+                            val pinnedKeys =
+                                (prefs.dockKeys
+                                    ?: emptyList()).toSet() +
+                                    prefs.pinnedApps.map {
+                                        it.key }
+                            val pinnedPkgs = apps.filter {
+                                appKey(it) in pinnedKeys }
+                                .map { it.packageName }
+                                .toSet()
+                            predictiveCandidates(apps,
+                                counts, pinnedPkgs) }
+                        val predictions = remember(query,
+                            predictiveCatalogue,
+                            SuggestionRefresh.tick) {
+                            launcherPredict(context, prefs,
+                                query, predictiveCatalogue) }
+                        val predictiveTracker = remember {
+                            PredictiveSessionTracker() }
+                        LaunchedEffect(predictions) {
+                            predictiveTracker.noteShown(
+                                predictions.map {
+                                    it.candidateId }) }
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                val dismissed =
+                                    predictiveTracker
+                                        .endSession()
+                                LearningStore.addScoreboard(
+                                    context,
+                                    predictiveTracker
+                                        .shownTotal,
+                                    predictiveTracker
+                                        .acceptedTotal,
+                                    dismissed) } }
+                        fun onPredictionPick(
+                                p: com.walhsys.bookcore
+                                    .search.Prediction) {
+                            predictiveTracker.noteAccepted()
+                            // §8: only the CHOSEN result's
+                            // concept IDs fold, at
+                            // EXPLICIT — the typed text
+                            // never does.
+                            if (prefs.learningConsented &&
+                                prefs.learnFromSearch)
+                                LearningStore.foldExplicitPick(
+                                    context,
+                                    p.matchedConceptIds,
+                                    IntentStore.sensitivity(
+                                        context))
+                            when {
+                                p.candidateId.startsWith(
+                                    "app:") -> {
+                                    val target = apps
+                                        .firstOrNull {
+                                            it.packageName ==
+                                                p.candidateId
+                                                    .removePrefix(
+                                                        "app:") }
+                                    if (target != null) {
+                                        onDismiss()
+                                        launchApp(context,
+                                            target)
+                                    } }
+                                p.candidateId.startsWith(
+                                    "setting:") -> {
+                                    val sid = p.candidateId
+                                        .removePrefix(
+                                            "setting:")
+                                    val st =
+                                        (androidDeepSettings +
+                                            bookDeepSettings())
+                                            .firstOrNull {
+                                                it.id == sid }
+                                    if (st != null) {
+                                        onDismiss()
+                                        if (st.route != null)
+                                            SettingsLaunchRequest
+                                                .pendingSection =
+                                                st.route
+                                        else try {
+                                            context.startActivity(
+                                                Intent(
+                                                    st.androidAction)
+                                                    .addFlags(
+                                                        Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        } catch (e: Exception) {
+                                            try {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_SETTINGS)
+                                                        .addFlags(
+                                                            Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            } catch (e2: Exception) { }
+                                        }
+                                    } }
+                                p.candidateId.startsWith(
+                                    "concept:") -> {
+                                    val cid = p.candidateId
+                                        .removePrefix(
+                                            "concept:")
+                                    query =
+                                        describeConcepts
+                                            .firstOrNull {
+                                                it.id == cid }
+                                            ?.targetWords
+                                            ?.firstOrNull()
+                                            ?: com.walhsys
+                                                .bookcore.search
+                                                .ContentTopics
+                                                .byId(cid)
+                                                ?.keywords
+                                                ?.firstOrNull()
+                                            ?: p.label
+                                }
+                                p.candidateId.startsWith(
+                                    "compl:") ->
+                                    query = p.candidateId
+                                        .removePrefix("compl:")
+                            }
+                        }
                         Column(Modifier.heightIn(max = contentMaxDp)
                             .verticalScrollWithEdgeFade()) {
                             if (q.isEmpty() && categoryFilter == null) {
+                                // v215 (§8): zero-query
+                                // predictions, inside the
+                                // search UI only.
+                                PredictivePredictionsSection(
+                                    "Likely right now",
+                                    predictions, apps,
+                                    ::onPredictionPick)
                                 // Suggested: ONE row by default, chevron
                                 // expands to the full grid (tasteful,
                                 // easy to revert — Barnabas was unsure).
@@ -14682,6 +14979,16 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     }
                                 }
                             } else {
+                                // v215 (§8): the core's
+                                // ranked predictions for
+                                // what he is typing, above
+                                // the describe-it matches —
+                                // one list, his pick folds
+                                // its concept IDs only.
+                                PredictivePredictionsSection(
+                                    "Predicted for you",
+                                    predictions, apps,
+                                    ::onPredictionPick)
                                 // v146 describe-it best matches:
                                 // explained, tap learns the
                                 // choice on-device (concept
@@ -15983,7 +16290,14 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             }
             if (sub == "icons") IconStyleSettings(prefs)
             if (sub == "theme") {
-            SettingSectionTitle("Dock & search darkness")
+            // v215 (audit L3): one name everywhere —
+            // "Element darkness" (the leaf subtitle and
+            // the pref already used it).
+            SettingSectionTitle("Element darkness")
+            Text(tr("Darkens the dock, search bar, tiles and capsule."),
+                color = theme.onSheet.copy(alpha = .6f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(bottom = 4.dp))
             
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Slider(value = prefs.elementDarkness,
@@ -16030,6 +16344,40 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     Box(Modifier.weight(1f).height(8.dp)
                         .clip(RoundedCornerShape(50))
                         .background(theme.onSheet.copy(alpha = .35f)))
+                }
+            }
+            }
+            if (sub == "theme") {
+            // v215 (theme parity L4): the Browser's
+            // Accessibility switches live with Theme in
+            // the merged Appearance group. All default
+            // off = the settled behaviour.
+            SettingSectionTitle("Accessibility")
+            SettingSwitch("Large text",
+                "Makes text in Boo(k) bigger.",
+                prefs.largeText) {
+                prefs.updateLargeText(it) }
+            SettingSwitch("Reduce motion",
+                "Collapses animations to instant, like turning system animations off.",
+                prefs.reduceMotion) {
+                prefs.updateReduceMotion(it) }
+            SettingSwitch("Reduce transparency",
+                "Makes sheets, the dock and the search bar near-opaque.",
+                prefs.reduceTransparency) {
+                prefs.updateReduceTransparency(it) }
+            // Page text size (the Browser's web-page
+            // control) named openly: it does not apply
+            // to the Launcher, which follows the system
+            // font size and Large text above.
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Page text size"),
+                        color = theme.onSheet, fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(tr("For web pages — set it in the Boo(k) Browser. The Launcher follows your system font size and Large text above."),
+                        color = theme.onSheet.copy(alpha = .68f),
+                        fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
             }

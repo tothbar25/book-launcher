@@ -11,7 +11,7 @@ class V137SafetyTest {
 
     @Test fun unitsPartitionExportKeysExactlyOnce() {
         val all = ResetUnit.values().flatMap { it.keys }
-        assertEquals(105, all.size)
+        assertEquals(110, all.size) // +5 v215 (theme parity x4 in THEME, predictive switch in LANGUAGE_LEARNING)
         assertEquals(all.size, all.toSet().size)
         assertEquals(BACKUP_EXPORT_KEYS.keys, all.toSet())
         // No secret/learned/geometry/device key in

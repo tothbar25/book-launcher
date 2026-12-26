@@ -1,9 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- v59 Material You themed icon: ghost + book silhouette. -->
-    <path android:fillColor="#000000"
-        android:pathData="M54,29c-11.6,0 -20,9 -20,21v17.2l6.7,-5.2 6.6,5.2 6.7,-5.2 6.6,5.2 6.7,-5.2 6.7,5.2V50c0,-12 -8.4,-21 -20,-21z"/>
-    <path android:fillColor="#000000"
-        android:pathData="M54,68c-5.5,-3.4 -12,-4.6 -20,-3.6v14.4c8,-1 14.5,0.2 20,3.6 5.5,-3.4 12,-4.6 20,-3.6V64.4c-8,-1 -14.5,0.2 -20,3.6z"/>
+    <!-- v59 Material You themed icon: ghost + book silhouette.
+         Variant C (Barney, 26 Dec): eyes + smile knocked out of the
+         ghost and the book's centre spine knocked out of the book,
+         all as evenOdd holes so the tint shows through. The smile is
+         the foreground ghost's smile arc (2.3 stroke there, 2.6 in
+         the approved preview) expressed as a filled band subpath —
+         a stroked path cannot erase in a vector drawable. -->
+    <path android:fillColor="#000000" android:fillType="evenOdd"
+        android:pathData="M54,29c-11.6,0 -20,9 -20,21v17.2l6.7,-5.2 6.6,5.2 6.7,-5.2 6.6,5.2 6.7,-5.2 6.7,5.2V50c0,-12 -8.4,-21 -20,-21zM43.4,47.5a3.1,4.2 0,1 0,6.2 0a3.1,4.2 0,1 0,-6.2 0zM58.4,47.5a3.1,4.2 0,1 0,6.2 0a3.1,4.2 0,1 0,-6.2 0zM48.50,54.33 L48.80,54.68 L49.10,55.00 L49.42,55.31 L49.74,55.60 L50.07,55.86 L50.41,56.11 L50.75,56.33 L51.09,56.53 L51.45,56.71 L51.80,56.86 L52.16,57.00 L52.53,57.10 L52.89,57.19 L53.26,57.25 L53.63,57.29 L54.00,57.30 L54.37,57.29 L54.74,57.25 L55.11,57.19 L55.47,57.10 L55.84,57.00 L56.20,56.86 L56.55,56.71 L56.91,56.53 L57.25,56.33 L57.59,56.11 L57.93,55.86 L58.26,55.60 L58.58,55.31 L58.90,55.00 L59.20,54.68 L59.50,54.33 L59.78,53.71 L59.72,53.04 L59.33,52.50 L58.71,52.22 L58.04,52.28 L57.50,52.67 L57.27,52.94 L57.04,53.19 L56.81,53.41 L56.58,53.62 L56.35,53.80 L56.12,53.97 L55.89,54.11 L55.67,54.24 L55.45,54.36 L55.23,54.45 L55.02,54.53 L54.81,54.59 L54.60,54.64 L54.40,54.67 L54.20,54.69 L54.00,54.70 L53.80,54.69 L53.60,54.67 L53.40,54.64 L53.19,54.59 L52.98,54.53 L52.77,54.45 L52.55,54.36 L52.33,54.24 L52.11,54.11 L51.88,53.97 L51.65,53.80 L51.42,53.62 L51.19,53.41 L50.96,53.19 L50.73,52.94 L50.50,52.67 L49.96,52.28 L49.29,52.22 L48.67,52.50 L48.28,53.04 L48.22,53.71z"/>
+    <path android:fillColor="#000000" android:fillType="evenOdd"
+        android:pathData="M54,68c-5.5,-3.4 -12,-4.6 -20,-3.6v14.4c8,-1 14.5,0.2 20,3.6 5.5,-3.4 12,-4.6 20,-3.6V64.4c-8,-1 -14.5,0.2 -20,3.6zM52.85,70.4 L55.15,70.4 L55.15,80.4 L52.85,80.4z"/>
 </vector>

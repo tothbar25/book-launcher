@@ -1751,8 +1751,34 @@ fun publishSyncToBrowser(ctx: Context,
         return null
     val peers = autoAppPeers(store)
     if (peers.isEmpty()) return null
+    // v215: two more records ride this package.
+    // (1) The concept-weights record (§6 publishing):
+    // this device's folded concept snapshot in the
+    // shared wire form (hashes + numbers only),
+    // category shared.intent.concepts, id
+    // "concept-weights" — the exact record the
+    // Browser publishes beside describe-concepts.
+    // (2) The portable-settings record (Addendum S):
+    // ONLY the searchProviderId field, and only when
+    // the user has an explicit provider choice to
+    // publish — the Launcher never publishes Browser
+    // settings it does not own. Both ride the
+    // existing package and its toggles.
+    val extra = mutableListOf<SyncRecord>()
+    val nowMs = System.currentTimeMillis()
+    if (IntentStore.learningConsented(ctx))
+        LearningStore.ownSyncFields(ctx)?.let { fields ->
+            extra += SyncRecord(SyncCategory.INTENT.id,
+                "concept-weights", nowMs, fields = fields)
+        }
+    val syncPrefs = PrefsStore.get(ctx)
+    if (syncPrefs.hasExplicitSearchProvider())
+        extra += SyncRecord(SyncCategory.SETTINGS.id,
+            "portable-settings", nowMs,
+            fields = mapOf("searchProviderId" to
+                syncPrefs.searchProvider))
     val records = filterSyncRecords(
-        launcherSuggestionRecords(ctx))
+        launcherSuggestionRecords(ctx) + extra)
     val hash = syncSha256Hex(serialiseSyncRecords(records)
         .toByteArray(Charsets.UTF_8))
     if (hash == store.lastPublishHash) return null
@@ -1764,7 +1790,9 @@ fun publishSyncToBrowser(ctx: Context,
     val log = SyncLog(updates)
     val text = encryptSyncPayload(
         serialiseSyncPayload(updates, log.haveVector()),
-        listOf(SyncCategory.LAUNCHER_SUGGESTIONS.id),
+        listOf(SyncCategory.LAUNCHER_SUGGESTIONS.id,
+            SyncCategory.INTENT.id,
+            SyncCategory.SETTINGS.id),
         own, sign = { keystoreSign(it) },
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
@@ -1942,6 +1970,59 @@ fun consumeSyncFromApp(ctx: Context,
                             { keystoreAgree(it) })
                     if (next != current)
                         storeIntentProfile(store, next)
+                }
+                // v215 (§6 consumption): a sibling's
+                // concept-weights record becomes a
+                // remote snapshot in LearningStore —
+                // newest per origin only, recovered
+                // against the local vocabulary (hashes
+                // that name nothing here are dropped by
+                // the adapter). The origin is the
+                // update's own device id, so the merge
+                // dedupes per device exactly as the
+                // core specifies. Learning consent gates
+                // it: no consent, no fleet profile.
+                if (!paused &&
+                        IntentStore.learningConsented(ctx)) {
+                    for (u in verifiedUpdates) {
+                        val r = u.record
+                        if (r.category ==
+                                SyncCategory.INTENT.id &&
+                            r.id == "concept-weights" &&
+                            !r.deleted)
+                            LearningStore.applyRemoteSnapshot(
+                                ctx, snapshotFromConceptFields(
+                                    u.originDeviceId, r.fields,
+                                    r.updatedAt,
+                                    knownConceptIds()))
+                    }
+                }
+                // v215 (Addendum S): a sibling's
+                // portable-settings record may carry a
+                // searchProviderId — adopted as this
+                // app's DEFAULT only when the user has
+                // no explicit choice here (the
+                // Browser-landed policy, verbatim).
+                if (!paused) {
+                    val prefs = PrefsStore.get(ctx)
+                    val providerRecord = fresh.firstOrNull {
+                        it.category ==
+                            SyncCategory.SETTINGS.id &&
+                            it.id == "portable-settings" &&
+                            !it.deleted }
+                    if (providerRecord != null) {
+                        val adopted = adoptProvider(
+                            prefs.searchProvider,
+                            prefs.hasExplicitSearchProvider(),
+                            providerRecord.fields[
+                                "searchProviderId"],
+                            searchProviders.map { it.id }
+                                .toSet())
+                        if (adopted != null)
+                            prefs.adoptSearchProvider(adopted,
+                                siblingAppDisplayName(
+                                    sender.appPackage))
+                    }
                 }
                 store.lastAt = System.currentTimeMillis()
                 store.lastStatus = if (epochs.isNotEmpty())

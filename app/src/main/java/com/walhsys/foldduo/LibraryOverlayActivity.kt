@@ -417,13 +417,13 @@ class LibraryOverlayActivity : ComponentActivity() {
                 dynamicScheme, prefs.elementDarkness,
                 prefs.materialYouPalette,
                 prefs.materialYouMode, systemDarkTheme,
-                prefs.backgroundTint) {
+                prefs.backgroundTint, prefs.themeMode, prefs.reduceTransparency) {
                 duoTheme(prefs.colourScheme, dynamicScheme,
                     prefs.elementDarkness,
                     prefs.materialYouPalette,
                     materialYouDark(prefs.materialYouMode,
                         systemDarkTheme), systemDarkTheme,
-                    backgroundTint = prefs.backgroundTint) }
+                    backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
             LaunchedEffect(theme.glass) {
                 applyFrostedWindowBlur(window, theme.glass) }
             MaterialTheme(
@@ -432,6 +432,7 @@ class LibraryOverlayActivity : ComponentActivity() {
                 typography = expressiveTypography()) {
                 CompositionLocalProvider(
                     LocalDuoTheme provides theme,
+                        androidx.compose.ui.platform.LocalDensity provides largeTextDensity(prefs.largeText),
                     LocalIconScope provides prefs.iconScope,
                     LocalIconShape provides prefs.iconShape,
                     LocalNotificationDotStyle provides

@@ -93,12 +93,12 @@ class SettingsActivity : ComponentActivity() {
             val theme = remember(prefs.colourScheme, dynamicScheme,
                 prefs.elementDarkness, prefs.materialYouPalette,
                 prefs.materialYouMode, systemDarkTheme,
-                prefs.backgroundTint) {
+                prefs.backgroundTint, prefs.themeMode, prefs.reduceTransparency) {
                 duoTheme(prefs.colourScheme, dynamicScheme,
                     prefs.elementDarkness, prefs.materialYouPalette,
                     materialYouDark(prefs.materialYouMode,
                         systemDarkTheme), systemDarkTheme,
-                    backgroundTint = prefs.backgroundTint) }
+                    backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
             // v55 Frosted Glass backdrop blur (no-op otherwise).
             LaunchedEffect(theme.glass) {
                 applyFrostedWindowBlur(window, theme.glass) }
@@ -106,6 +106,7 @@ class SettingsActivity : ComponentActivity() {
                 shapes = expressiveShapes(),
                 typography = expressiveTypography()) {
                 CompositionLocalProvider(LocalDuoTheme provides theme,
+                        androidx.compose.ui.platform.LocalDensity provides largeTextDensity(prefs.largeText),
                         LocalIconScope provides prefs.iconScope,
                         LocalIconShape provides prefs.iconShape,
                         LocalNotificationDotStyle provides prefs.notificationDotStyle,

@@ -143,6 +143,11 @@ val BACKUP_EXPORT_KEYS: Map<String, BackupSection> =
     "clockStyle" to BackupSection.APPEARANCE,
     "colourSchemeV10" to BackupSection.APPEARANCE,
     "elementDarkness" to BackupSection.APPEARANCE,
+    // v215 theme parity (Appearance › Theme).
+    "themeModeV215" to BackupSection.APPEARANCE,
+    "largeTextV215" to BackupSection.APPEARANCE,
+    "reduceMotionV215" to BackupSection.APPEARANCE,
+    "reduceTransparencyV215" to BackupSection.APPEARANCE,
     "iconPackPackageV54" to BackupSection.APPEARANCE,
     "iconScopeV55" to BackupSection.APPEARANCE,
     "iconShapeV58" to BackupSection.APPEARANCE,
@@ -285,7 +290,11 @@ val BACKUP_EXPORT_KEYS: Map<String, BackupSection> =
         BackupSection.LANGUAGE_LEARNING,
     "learnFromSearch" to
         BackupSection.LANGUAGE_LEARNING,
-    "learnFromUsage" to BackupSection.LANGUAGE_LEARNING)
+    "learnFromUsage" to BackupSection.LANGUAGE_LEARNING,
+    // v215 predictive search switch (the choice
+    // travels; predictions and the profile do not).
+    "predictiveSearchV215" to
+        BackupSection.LANGUAGE_LEARNING)
 
 val BACKUP_LEARNED_KEYS = setOf(
     "launchCounts", "launchHours", "recent",
@@ -296,7 +305,15 @@ val BACKUP_LEARNED_KEYS = setOf(
     "mixEntertainmentScore",
     // Intent Engine learned profile/feedback and its
     // transient pause (explicit choices above travel).
-    "intentProfileV132", "intentPausedUntil")
+    "intentProfileV132", "intentPausedUntil",
+    // v215 shared-core learning (book_learning
+    // prefs): the contribution snapshot and the
+    // predictive scoreboard are learned state —
+    // they travel via the Intent Network, never
+    // via a settings backup.
+    "ownSnapshotV215", "predictiveShownV215",
+    "predictiveAcceptedV215",
+    "predictiveDismissedV215")
 
 val BACKUP_SECRET_KEYS = setOf(
     "hiddenPinHash", "hiddenPinSalt", "hiddenPinFails",
@@ -361,7 +378,14 @@ val BACKUP_DEVICE_KEYS = setOf(
     // v157 gesture stats (gesture_stats prefs):
     // opt-in aggregate counts, on-device only,
     // never exported or synced.
-    "optIn", "counts")
+    "optIn", "counts",
+    // v215: the learning origin id (book_learning
+    // prefs) and the adopted search-provider
+    // default + publish stamp (per-device
+    // derivations, never exported).
+    "originIdV215", "adoptedSearchProviderV215",
+    "adoptedSearchProviderFromV215",
+    "searchProviderPublishedAtV215")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

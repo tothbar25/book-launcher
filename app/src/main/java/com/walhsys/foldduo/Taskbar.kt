@@ -1917,7 +1917,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             setContent {
                 val theme = remember(prefs.colourScheme,
                     prefs.elementDarkness, prefs.materialYouPalette,
-                    prefs.materialYouMode, prefs.backgroundTint) {
+                    prefs.materialYouMode, prefs.backgroundTint, prefs.themeMode, prefs.reduceTransparency) {
                     duoTheme(prefs.colourScheme,
                         resolveMaterialYouScheme(
                             this@TaskbarOverlayService,
@@ -1928,7 +1928,7 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
                         materialYouDark(prefs.materialYouMode,
                             systemDark(this@TaskbarOverlayService)),
                         systemDark(this@TaskbarOverlayService),
-                        backgroundTint = prefs.backgroundTint) }
+                        backgroundTint = prefs.backgroundTint, themeMode = prefs.themeMode, reduceTransparency = prefs.reduceTransparency) }
                 MaterialTheme(colorScheme = duoColorScheme(theme),
                     shapes = expressiveShapes(),
                     typography = expressiveTypography()) {

@@ -150,6 +150,19 @@ fun SearchProviderSettings(prefs: Prefs) {
             SearchProviderPreview(searchProviderOf(id)) }) {
         prefs.updateSearchProvider(it)
     }
+    // v215 (Addendum S): the provenance line — shown
+    // only while the effective provider is a sibling's
+    // adopted default (no explicit choice here yet).
+    if (!prefs.hasExplicitSearchProvider()) {
+        val line = providerProvenanceLine(
+            prefs.adoptedSearchProviderFrom,
+            searchProviderOf(prefs.searchProvider).name)
+        if (line.isNotEmpty())
+            Text(tr(line),
+                color = theme.onSheet.copy(alpha = .65f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp))
+    }
     Text(tr("Searches and suggestions go to the chosen provider."),
         color = theme.onSheet.copy(alpha = .65f),
         fontSize = 12.sp,

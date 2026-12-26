@@ -77,7 +77,10 @@ enum class ResetUnit(val title: String,
         "appearanceExplicitV16", "backgroundTintV70",
         "colourSchemeV10", "elementDarkness",
         "materialYouModeV54", "materialYouPaletteV54",
-        "searchButtonStyle")),
+        "searchButtonStyle",
+        // v215 theme parity.
+        "themeModeV215", "largeTextV215",
+        "reduceMotionV215", "reduceTransparencyV215")),
     WALLPAPER("Wallpaper", "appearance", "wallpaper",
         setOf("useWallpaperV7", "wallpaperTarget")),
     ICONS("Icons", "appearance", "icons", setOf(
@@ -146,7 +149,9 @@ enum class ResetUnit(val title: String,
             "learnFromCalendar", "learnFromInstalled",
             "learnFromLocation",
             "learnFromNotifications", "learnFromSearch",
-            "learnFromUsage"))
+            "learnFromUsage",
+            // v215 predictive search switch.
+            "predictiveSearchV215"))
 }
 
 /** Fresh-install default per EXPORT key; null means
@@ -245,6 +250,12 @@ val RESET_DEFAULTS: Map<String, BackupValue?> = mapOf(
     "islandOverlayV35" to BackupValue.Bool(true),
     "pancakeLongPress" to BackupValue.Str("dismiss"),
     "searchProviderV58" to BackupValue.Str("google"),
+    // v215: theme parity + predictive search.
+    "largeTextV215" to BackupValue.Bool(false),
+    "predictiveSearchV215" to BackupValue.Bool(true),
+    "reduceMotionV215" to BackupValue.Bool(false),
+    "reduceTransparencyV215" to BackupValue.Bool(false),
+    "themeModeV215" to BackupValue.Str("system"),
     "swipeDown" to BackupValue.Str("notifications"),
     "swipeUp" to BackupValue.Str("drawer"),
     "intentEngineEnabled" to BackupValue.Bool(true),

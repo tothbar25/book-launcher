@@ -169,6 +169,63 @@ import java.util.Date
 import java.util.Locale
 
 
+/** v215 (Addendum T, as amended 26 Dec 17:02): the
+ *  drop TAIL decision — what happens when a drop hit
+ *  neither the dock nor a grid. Pure, one decision
+ *  path for every orientation and layout style:
+ *
+ *  - an edge drop towards an EXISTING adjacent page
+ *    goes there (settled behaviour);
+ *  - a drop on the EMPTY trailing half of the last
+ *    book spread (book mode only) opens a NEW page;
+ *  - an edge drop past the LAST page opens a NEW
+ *    page — the icon does not fit the existing pages
+ *    in that direction (the widgets' won't-fit rule,
+ *    universal across orientations and styles);
+ *  - anything else cancels.
+ *
+ *  [canAddPage] is the widgets' own cap (the 8-page
+ *  maximum): at the cap the drop cancels, exactly as
+ *  a full page does. */
+enum class DropTail { ADJACENT, NEW_PAGE, CANCEL }
+
+fun dropTailDecision(edgeDir: Int, fromPage: Int,
+                     pageCount: Int, emptySpread: Boolean,
+                     canAddPage: Boolean): DropTail = when {
+    emptySpread && canAddPage -> DropTail.NEW_PAGE
+    edgeDir > 0 && fromPage < pageCount - 1 ->
+        DropTail.ADJACENT
+    edgeDir < 0 && fromPage > 0 -> DropTail.ADJACENT
+    edgeDir > 0 && fromPage >= pageCount - 1 &&
+        canAddPage -> DropTail.NEW_PAGE
+    else -> DropTail.CANCEL
+}
+
+/** v215 (Addendum T): is this point on the empty
+ *  trailing half of the last book spread? True only
+ *  in book mode with an odd page count (>= 3), when
+ *  exactly one grid — the last page's — is laid out
+ *  and the point sits horizontally beyond it, within
+ *  its vertical span. Pure geometry over the
+ *  registered grid. */
+fun dropOnEmptySpread(bookMode: Boolean,
+                      pageCount: Int,
+                      grids: Collection<DropZones.GridGeom>,
+                      center: Offset): Boolean {
+    if (!bookMode || pageCount < 3 ||
+        pageCount % 2 == 0 || grids.size != 1)
+        return false
+    val g = grids.first()
+    if (g.page != pageCount - 1) return false
+    val right = g.left + g.cellW * g.columns
+    val beyond = center.x > right ||
+        center.x < g.left
+    val bottom = g.top + g.cellH * g.rows
+    val inSpan = center.y >= g.top - g.cellH * 0.35f &&
+        center.y <= bottom + g.cellH * 0.35f
+    return beyond && inSpan
+}
+
 // v38.1: extracted from HomeScreen (VerifyError: method
 // too large / 306 registers). Behaviour unchanged.
 fun handleHomeIconDrop(prefs: Prefs, apps: List<AppEntry>,
@@ -340,26 +397,50 @@ fun handleHomeIconDrop(prefs: Prefs, apps: List<AppEntry>,
         return DropResult.Placed
     }
     // Screen-edge drop: adjacent page, first free cell.
+    // v215 (Addendum T): the tail is ONE decision
+    // (dropTailDecision) — adjacent page, new page
+    // (empty book spread / won't-fit past the last
+    // page), or cancel.
     val widthPx = with(dropDensity) { dropScreenWidthDp.dp.toPx() }
     val edgePx = with(dropDensity) { 30.dp.toPx() }
     val fromPage = if (sourcePage >= 0) sourcePage else currentUserPage()
-    val adjacent = when {
-        center.x > widthPx - edgePx && fromPage < prefs.userPageCount - 1 -> fromPage + 1
-        center.x < edgePx && fromPage > 0 -> fromPage - 1
-        else -> null
+    val edgeDir = when {
+        center.x > widthPx - edgePx -> 1
+        center.x < edgePx -> -1
+        else -> 0
     }
-    if (adjacent != null) {
+    val emptySpread = dropOnEmptySpread(prefs.bookMode,
+        prefs.userPageCount, DropZones.grids.values, center)
+    fun placeOnPage(page: Int) {
         when {
             prefs.pinnedApps.any { it.key == key } ->
-                prefs.movePinnedToPageEnd(app, adjacent)
+                prefs.movePinnedToPageEnd(app, page)
             source == DragSource.Dock -> {
                 prefs.removeKeyFromDockShrink(key, dockKeysNow)
-                prefs.pinKey(key, adjacent)
+                prefs.pinKey(key, page)
             }
-            else -> prefs.pinKey(key, adjacent)
+            else -> prefs.pinKey(key, page)
         }
-        if (adjacent !in DropZones.visiblePages) goToUserPage(adjacent)
-        return DropResult.Placed
     }
-    return DropResult.Cancelled
+    return when (dropTailDecision(edgeDir, fromPage,
+        prefs.userPageCount, emptySpread,
+        canAddPage = prefs.userPageCount < 8)) {
+        DropTail.ADJACENT -> {
+            val adjacent = fromPage + edgeDir
+            placeOnPage(adjacent)
+            if (adjacent !in DropZones.visiblePages)
+                goToUserPage(adjacent)
+            DropResult.Placed
+        }
+        DropTail.NEW_PAGE -> {
+            val np = prefs.overflowPage()
+            if (np == null) DropResult.Cancelled
+            else {
+                placeOnPage(np)
+                goToUserPage(np)
+                DropResult.Placed
+            }
+        }
+        DropTail.CANCEL -> DropResult.Cancelled
+    }
 }

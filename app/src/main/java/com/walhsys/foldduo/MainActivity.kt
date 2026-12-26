@@ -4166,6 +4166,11 @@ fun CapsuleRoot(prefs: Prefs,
                 // bottom run past the screen edge by
                 // the difference. Null = legacy guess.
                 stackTopDp: Float? = null,
+                // v209 (S1): the host's published
+                // mini plan (overlay only — see
+                // CapsuleSurface). Forwarded to
+                // SideIsland; home passes nothing.
+                hostMiniPlan: CapsuleMiniPlan? = null,
                 rootModifier: Modifier = Modifier,
                 capsuleWrapperModifier: Modifier = Modifier) {
     // v203 (divergence audit Q3): the stack
@@ -4244,6 +4249,7 @@ fun CapsuleRoot(prefs: Prefs,
                     // is deleted — see the note at
                     // this root's head).
                     surfaceHeightDp = surfaceHeightDp,
+                    hostMiniPlan = hostMiniPlan,
                     stackTopDp = stackTopDp)
             }
         }
@@ -4287,7 +4293,30 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
     // top (dp) from the host root — the height
     // cap's input (see CapsuleRoot). Null keeps
     // the legacy 72dp guess for any other host.
-    stackTopDp: Float? = null) {
+    stackTopDp: Float? = null,
+    // v209 (S1, capsule-expand-jump trace §6):
+    // the host's published mini plan. The
+    // overlay passes it (its host derives the
+    // mini layout ONCE per beat and publishes
+    // it — IslandOverlay.publishMiniPlan);
+    // home passes nothing and the minimised
+    // branch below keeps its in-composition
+    // derivation byte-for-byte. When present,
+    // the branch consumes the plan — container
+    // width, overflow/badge drop decisions and
+    // the bubble width the wide test judges —
+    // instead of re-deriving them from live
+    // state at composition time: pre-v209 that
+    // third derivation could disagree with
+    // the host latch's by one badge width
+    // (10.56dp) when a shown app's count
+    // crossed 1<->2 between the two readings,
+    // and the morph started from the wrong
+    // width — the expansion jump. The branch
+    // still derives WHAT it renders (shown
+    // events, counts) live; only the width
+    // maths is the plan's.
+    hostMiniPlan: CapsuleMiniPlan? = null) {
     // v28 CLEAN-SHEET capsule UI. All state lives in IslandState
     // (one state machine shared by launcher + overlay); this is a
     // pure rendering of it. Composing/disposing — app switch,
@@ -4558,7 +4587,17 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                             it.callElapsedMs()) }
                     val miniFontScale =
                         LocalDensity.current.fontScale
-                    val miniLayout = miniCapsuleLayout(
+                    // v209 (S1): with a host plan
+                    // (overlay), the layout is the
+                    // plan's — derived once by the
+                    // host from this beat's inputs,
+                    // the same object the window
+                    // latch carries. Without one
+                    // (home), the in-composition
+                    // derivation below runs exactly
+                    // as it always has.
+                    val miniLayout = hostMiniPlan
+                        ?.layout ?: miniCapsuleLayout(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
                         shown.any { it.isMedia },
@@ -4578,7 +4617,15 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                     // Width judged on what will actually
                     // render (dropped overflow/badges on
                     // a capped narrow surface excluded).
-                    val wideMini = miniBubbleWidthDp(
+                    // v209 (S1): the judged width is
+                    // the plan's bubble width when a
+                    // plan is present (judged by the
+                    // host with the plan's own drop
+                    // decisions); home computes it
+                    // here, as before.
+                    val wideMini =
+                        (hostMiniPlan?.bubbleWidthDp
+                            ?: miniBubbleWidthDp(
                         shown.size, appCounts.size,
                         shown.any { it.isCall },
                         shown.any { it.isMedia },
@@ -4587,8 +4634,33 @@ fun SideIsland(prefs: Prefs, islandLeft: Boolean = false, onExpandedChange: (Boo
                         fontScale = miniFontScale,
                         showOverflow =
                             miniLayout.showOverflow,
-                        showBadges = miniLayout.showBadges) >=
+                        showBadges = miniLayout.showBadges)) >=
                         DOCK_SURFACE_WIDTH_DP
+                    // v209 (S3): the composition-side
+                    // witness — at each morph
+                    // transition start (the target
+                    // flip), log the rail this branch
+                    // consumed beside the plan's
+                    // published width. Overlay only:
+                    // no plan, no line — home's
+                    // composition stays silent and
+                    // unchanged. The pair agreeing
+                    // in the log is the S1 acceptance
+                    // made readable; a jump filmed
+                    // while they agree re-opens the
+                    // trace on the morph itself.
+                    if (hostMiniPlan != null) {
+                        val morphTarget =
+                            morphTransition.targetState
+                        LaunchedEffect(morphTarget) {
+                            DiagLog.log(context,
+                                capsuleMiniBranchRailDiagLine(
+                                    railDp,
+                                    hostMiniPlan.layout
+                                        .containerWidthDp,
+                                    morphTarget))
+                        }
+                    }
                     Box(Modifier.width(railDp.dp)
                         .padding(
                             start = if (wideMini && islandLeft)

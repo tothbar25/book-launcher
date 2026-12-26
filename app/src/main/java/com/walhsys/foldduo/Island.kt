@@ -1837,6 +1837,83 @@ fun miniCapsuleLayout(shownCount: Int, total: Int,
     return MiniCapsuleLayout(cap, false, false)
 }
 
+/** v209 (capsule-expand-jump trace §2.4/§6 S1):
+ *  THE mini plan — one derivation's whole output:
+ *  the layout (container width + the overflow/
+ *  badge drop decisions), the bubble width the
+ *  layout was judged on, and the derivation's
+ *  inputs, recorded so the DiagLog witness can
+ *  name them. Pre-v209 the width was a bare
+ *  Float re-derived independently at every
+ *  consumer (host latch, host composition
+ *  parameter, the composition's own derivation
+ *  inside SideIsland) from live state at
+ *  different instants — the morph's start size
+ *  came from the composition's re-derivation
+ *  while the window and the log carried the
+ *  host's, and a shown app's notification count
+ *  crossing 1<->2 between the two readings moved
+ *  the start size by exactly one badge width
+ *  (10.56dp at fontScale 1.08): the filmed
+ *  expansion jump. The overlay host now derives
+ *  this plan ONCE per beat and publishes it;
+ *  every overlay consumer reads the published
+ *  object, so the latch and the morph start are
+ *  the same number because they are the same
+ *  value. Home does not consume the plan — it
+ *  keeps its in-composition derivation. Pure
+ *  data. */
+data class CapsuleMiniPlan(
+    val layout: MiniCapsuleLayout,
+    val bubbleWidthDp: Float,
+    val shownCount: Int,
+    val totalCount: Int,
+    val badgeCounts: List<Int>,
+    val hasCall: Boolean,
+    val hasMedia: Boolean,
+    val timerText: String?,
+    val fontScale: Float)
+
+/** v209: the ONE mini derivation, as a pure
+ *  function of one input snapshot. The host
+ *  reads live state into these inputs once per
+ *  beat and every consumer projects from the
+ *  returned plan; two calls over the same
+ *  snapshot agree by construction, and a badge
+ *  flip BETWEEN snapshots moves the plan whole
+ *  (the S4 agreement tests pin both). The
+ *  bubble width is judged with the layout's
+ *  own drop decisions, exactly as the
+ *  composition's wide test judged it. Pure,
+ *  tested. */
+fun capsuleMiniPlanFor(
+        shownCount: Int, totalCount: Int,
+        hasCall: Boolean, hasMedia: Boolean,
+        badgeCounts: List<Int> = emptyList(),
+        timerText: String? = null,
+        fontScale: Float = 1f,
+        screenWidthDp: Int = 0): CapsuleMiniPlan {
+    val layout = miniCapsuleLayout(
+        shownCount, totalCount, hasCall, hasMedia,
+        badgeCounts, timerText, fontScale,
+        screenWidthDp)
+    val bubbleW = miniBubbleWidthDp(
+        shownCount, totalCount, hasCall, hasMedia,
+        badgeCounts, timerText, fontScale,
+        showOverflow = layout.showOverflow,
+        showBadges = layout.showBadges)
+    return CapsuleMiniPlan(
+        layout = layout,
+        bubbleWidthDp = bubbleW,
+        shownCount = shownCount,
+        totalCount = totalCount,
+        badgeCounts = badgeCounts,
+        hasCall = hasCall,
+        hasMedia = hasMedia,
+        timerText = timerText,
+        fontScale = fontScale)
+}
+
 /** Inward shift so a wider-than-rail bubble keeps the
  *  dock's 7dp edge inset (v83, was 10dp); fitting
  *  bubbles stay centred on the dock column (shift 0).

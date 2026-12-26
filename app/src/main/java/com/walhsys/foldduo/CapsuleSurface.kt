@@ -85,6 +85,18 @@ fun CapsuleSurface(
         surfaceWidthDp: Int? = null,
         surfaceHeightDp: Int? = null,
         stackTopDp: Float? = null,
+        // v209 (S1, capsule-expand-jump trace
+        // §6): the host-derived mini plan, when
+        // the host HAS one derivation to publish
+        // (the overlay). Forwarded untouched to
+        // CapsuleRoot -> SideIsland, whose mini
+        // branch consumes it instead of
+        // re-deriving the width from live state
+        // at composition time. Home passes
+        // nothing (null): its branch keeps its
+        // in-composition derivation, byte-for-
+        // byte the pre-v209 behaviour.
+        hostMiniPlan: CapsuleMiniPlan? = null,
         rootModifier: Modifier = Modifier,
         capsuleWrapperModifier: Modifier = Modifier) {
     // The morph-running falling edge -> the Morph
@@ -151,6 +163,7 @@ fun CapsuleSurface(
             surfaceWidthDp = surfaceWidthDp,
             surfaceHeightDp = surfaceHeightDp,
             stackTopDp = stackTopDp,
+            hostMiniPlan = hostMiniPlan,
             rootModifier = rootModifier,
             capsuleWrapperModifier =
                 capsuleWrapperModifier)

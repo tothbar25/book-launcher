@@ -245,6 +245,73 @@ fun overlayGeometryExecuteDiagLine(
         " phase=$phase" +
         " visible=$visible"
 
+/** v209 (S3, capsule-expand-jump trace §4/§6):
+ *  ONE diagnostics line for the mini-width
+ *  DERIVATION whose plan an executed command
+ *  carries — the witness the v208 log lacked:
+ *  it recorded the two widths (113.12 <->
+ *  123.68) but never the inputs that produced
+ *  them, so the badge term had to be convicted
+ *  by arithmetic after the fact. The line names
+ *  the plan's whole input set (shown/total,
+ *  badge counts, call/media, timer text, font
+ *  scale) and its two outputs (container width,
+ *  the drop decisions), so the next width step
+ *  in a log is attributable on its face. The
+ *  host writes it beside the execute line when
+ *  an executed command's miniW differs from
+ *  the last executed latch's; it reads the
+ *  published plan only — it never derives and
+ *  never rides the geometry path. Pure,
+ *  tested. */
+fun overlayMiniWidthDerivationDiagLine(
+        plan: CapsuleMiniPlan): String =
+    "overlay-miniwidth derive" +
+        " miniW=${plan.layout.containerWidthDp}" +
+        " bubble=${plan.bubbleWidthDp}" +
+        " shown=${plan.shownCount}" +
+        " total=${plan.totalCount}" +
+        " badges=" + plan.badgeCounts.joinToString(
+            ",", "[", "]") +
+        " call=${plan.hasCall}" +
+        " media=${plan.hasMedia}" +
+        " timer=${plan.timerText ?: "-"}" +
+        " fontScale=${plan.fontScale}" +
+        " overflow=${plan.layout.showOverflow}" +
+        " badgesShown=${plan.layout.showBadges}"
+
+/** v209 (S3): ONE diagnostics line for the
+ *  mini branch's CONSUMED rail width at a
+ *  morph transition start — the composition-
+ *  side half of the witness pair. The v208
+ *  trace could settle the window half of the
+ *  jump frame from the paste but not the
+ *  composition's own start size: no line
+ *  recorded the width derivation #3 (the
+ *  branch's own) measured. Post-v209 the
+ *  branch consumes the host's published plan;
+ *  this line records the rail the branch
+ *  actually laid out with AND the plan's
+ *  published container width in the same
+ *  breath — agreement is checkable from the
+ *  log, and a future recording that still
+ *  shows a jump while the two agree re-opens
+ *  the trace with the morph itself as the
+ *  remaining suspect (the trace's own terms).
+ *  Written only on the overlay (the branch
+ *  logs only when a host plan is present);
+ *  home's composition is untouched by it.
+ *  Pure, tested. */
+fun capsuleMiniBranchRailDiagLine(
+        railDp: Float,
+        planWidthDp: Float,
+        targetExpanded: Boolean): String =
+    "capsule-mini-rail" +
+        " rail=$railDp" +
+        " plan=$planWidthDp" +
+        " target=" + (if (targetExpanded)
+            "expanded" else "minimised")
+
 /** v207 (S5): ONE diagnostics line for a
  *  dwell arm or replacement — the witness the
  *  §54 log lacked for its ~70s Mini dwell.

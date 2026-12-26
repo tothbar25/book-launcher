@@ -268,6 +268,66 @@ fun capsuleScalarOnlyDiff(
         a.islandLeft != b.islandLeft
 }
 
+/** v209 (capsule-expand-jump trace §2.3.2/§6
+ *  S2): two latches differ ONLY in the mini
+ *  width. Pre-v209 capsuleScalarOnlyDiff
+ *  excluded miniW by design ("a real event
+ *  with its own beat"), so the one latch field
+ *  sourced from OTHER APPS' notification
+ *  traffic — a shown app's count crossing
+ *  1<->2 toggles its badge in the width maths,
+ *  worth 10.56dp at fontScale 1.08 — executed
+ *  on ONE sighting: at rest over Pancake the
+ *  log shows it rebuilding the window at
+ *  06:52:15 / 06:53:43 / 06:54:03 with no
+ *  touch in between. A miniW-only change now
+ *  joins the stability class (this predicate
+ *  is its membership test) — with the absorb
+ *  rule below carving out the kinds whose
+ *  windows never read the field. Pure. */
+fun capsuleMiniWidthOnlyDiff(
+        a: CapsuleGeometryKey,
+        b: CapsuleGeometryKey): Boolean {
+    if (a.kind != b.kind ||
+            a.sheet != b.sheet ||
+            a.replying != b.replying ||
+            a.anchorPx != b.anchorPx ||
+            a.surfaceWDp != b.surfaceWDp ||
+            a.surfaceHDp != b.surfaceHDp ||
+            a.undoActive != b.undoActive ||
+            a.islandLeft != b.islandLeft)
+        return false
+    return a.miniWidthDp != b.miniWidthDp
+}
+
+/** v209: the applier's stability class — the
+ *  v207 scalar readings OR a miniW-only step.
+ *  A change differing in BOTH (or in anything
+ *  else) is in neither class: a real event
+ *  with its own beat, never delayed. Pure. */
+fun capsuleStabilityClassDiff(
+        a: CapsuleGeometryKey,
+        b: CapsuleGeometryKey): Boolean =
+    capsuleScalarOnlyDiff(a, b) ||
+        capsuleMiniWidthOnlyDiff(a, b)
+
+/** v209 (trace §2.5): does this kind's window
+ *  geometry consume the latch's mini width?
+ *  capsuleExactWindowDimsDp reads miniWidthDp
+ *  for Mini ONLY — Pancake is a fixed 36dp,
+ *  Expanded takes the expanded width, Hidden
+ *  is 1x1. A miniW-only change at a
+ *  non-consuming kind therefore has NO window
+ *  operation to earn: pre-v209 it executed a
+ *  rebuild birth of a window with identical
+ *  params (at Expanded, a fresh composition
+ *  mid-episode — the trace's hazard S-H). The
+ *  applier absorbs such changes into the
+ *  latch instead (see onTarget). Pure. */
+fun capsuleKindConsumesMiniWidth(
+        kind: CapsuleWindowKind): Boolean =
+    kind == CapsuleWindowKind.Mini
+
 /** v205 Step 2: THE window applier — the
  *  overlay host's only path to window
  *  geometry. Geometry is a pure function of
@@ -342,6 +402,15 @@ class CapsuleWindowApplier {
     // bypasses the counter for the next issued
     // command: a real surface change is
     // evidence, not a flap.
+    // v209 (S2): the counter and the gate now
+    // key on the STABILITY class
+    // (capsuleStabilityClassDiff — scalars or
+    // miniW-only), and onTarget absorbs a
+    // miniW-only step at the kinds whose
+    // windows never read the width before it
+    // can reach this counter's gate at all.
+    // The fields keep their scalar-era names:
+    // they hold the one stability counter.
     private var pendingScalarKey:
         CapsuleGeometryKey? = null
     private var pendingScalarSightings = 0
@@ -382,9 +451,12 @@ class CapsuleWindowApplier {
         // filter's memory). A derivation equal
         // to the applied latch, or differing in
         // anything but scalars, clears it.
+        // v209 (S2a): the counted class is the
+        // STABILITY class — a miniW-only step
+        // counts too (capsuleStabilityClassDiff).
         val appliedNow = appliedKey
         if (appliedNow != null &&
-                capsuleScalarOnlyDiff(
+                capsuleStabilityClassDiff(
                     appliedNow, key)) {
             if (key == pendingScalarKey)
                 pendingScalarSightings++
@@ -395,6 +467,39 @@ class CapsuleWindowApplier {
         } else {
             pendingScalarKey = null
             pendingScalarSightings = 0
+        }
+        // v209 (S2b, trace §2.5/§6): ABSORB a
+        // miniW-only change whose kind's window
+        // never reads miniW (Pancake / Expanded
+        // / Hidden): the latch advances, NO
+        // window operation is issued — the
+        // pre-v209 rebuild birth carried
+        // identical params, and at Expanded it
+        // re-birthed the sheet mid-episode
+        // (hazard S-H). Stability is not asked
+        // first: the two-sighting rule exists
+        // to protect window operations, and
+        // where none can result the latch
+        // simply tracks the derivation — a
+        // kind change always derives fresh, so
+        // an absorbed flap can never reach a
+        // window. Never while a touch stream
+        // is active: a latch held by the
+        // stream flushes whole at stream end
+        // (the v205 contract, pinned by
+        // V205Test's repost-storm case). At
+        // Mini the width is real geometry:
+        // no absorb — the stability class
+        // above governs it.
+        if (!touchStreamActive &&
+                appliedNow != null &&
+                key.kind == appliedNow.kind &&
+                capsuleMiniWidthOnlyDiff(
+                    appliedNow, key) &&
+                !capsuleKindConsumesMiniWidth(
+                    key.kind)) {
+            appliedKey = key
+            return null
         }
         return tryApply(via)
     }
@@ -472,11 +577,35 @@ class CapsuleWindowApplier {
             // other same-kind change (sheet,
             // reply span, undo) keeps its v205
             // own-beat application.
+            // v209 (S2a): the gate's class is
+            // the stability class — a miniW-only
+            // step at Mini (the one kind whose
+            // window consumes the width) waits
+            // for its second consecutive
+            // derivation exactly as a scalar
+            // step does. ONE exception, scoped
+            // to the miniW shape: a miniW-only
+            // latch HELD by a touch stream
+            // flushes whole at stream end (via
+            // touch-end) — the v205 contract
+            // ("the current latch flushes as
+            // exactly one command", pinned with
+            // a miniW-carrying latch by
+            // V205Test's repost-storm case); the
+            // gate governs derivations arriving
+            // in their own beat, not the release
+            // of held state. Scalar-only keeps
+            // the v207 gate at every via,
+            // touch-end included.
             val appliedNow = appliedKey
             if (appliedNow != null &&
-                    capsuleScalarOnlyDiff(
+                    capsuleStabilityClassDiff(
                         appliedNow, want)) {
+                val heldFlush = via == "touch-end" &&
+                    capsuleMiniWidthOnlyDiff(
+                        appliedNow, want)
                 val stable = scalarConfigBypass ||
+                    heldFlush ||
                     (pendingScalarKey == want &&
                         pendingScalarSightings >= 2)
                 if (!stable) return null

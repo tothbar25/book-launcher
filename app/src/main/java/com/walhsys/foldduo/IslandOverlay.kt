@@ -932,6 +932,28 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // geometry, never the geometry).
     private var lastExecutedKey:
         CapsuleGeometryKey? = null
+    // v209 (S1, capsule-expand-jump trace
+    // §2.4/§6): THE published mini plan — the
+    // one derivation per beat (deriveMiniPlan,
+    // published by geometryKey inside
+    // applyTarget) that every overlay consumer
+    // reads: the geometry latch, the params
+    // builders, the gesture exclusion and the
+    // composition (through CapsuleSurface's
+    // hostMiniPlan). Pre-v209 each of those
+    // re-derived the width from live state at
+    // its own instant and the composition
+    // derived it a third time inside
+    // SideIsland; a badge flap between two
+    // readings was the expansion jump. A plain
+    // field, main-thread confined like the
+    // rest of the host's beat state: beats
+    // publish, consumers read the last
+    // published value, and the composition
+    // re-reads it on the recompositions the
+    // same state changes already drive.
+    private var publishedMiniPlan:
+        CapsuleMiniPlan? = null
     // v150: no applied-kind compose state — the
     // root fills the gravity-anchored window, so
     // a resize needs no compensating recompose.
@@ -1268,13 +1290,42 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  system fontScale — and cap at the actual
      *  surface width (miniCapsuleLayout drops the
      *  overflow, then badges, before anything wraps;
-     *  the window grows inward from the dock edge). */
-    private fun miniContainerDp(): Float {
+     *  the window grows inward from the dock edge).
+     *  v209 (S1, capsule-expand-jump trace §2.4/§6):
+     *  this derivation is now THE one derivation,
+     *  and it produces the whole plan
+     *  (CapsuleMiniPlan), not the bare width:
+     *  the inputs are read from live state ONCE,
+     *  here, and the pure capsuleMiniPlanFor
+     *  decides everything. The two latent input
+     *  divergences the trace named close by
+     *  construction — the fontScale is the
+     *  service configuration's (the composition
+     *  no longer substitutes LocalDensity's) and
+     *  the surface cap is actualSurfaceDp (the
+     *  composition no longer substitutes the
+     *  physical/host-passed surface). The bare-
+     *  width miniContainerDp() is DELETED: its
+     *  four call sites read the published plan. */
+    private fun deriveMiniPlan(): CapsuleMiniPlan {
         val events = IslandState.events.value
+        val fontScale =
+            resources.configuration.fontScale
         // v148: intent-only pill container/window
         // width agrees with home.
         if (events.isEmpty())
-            return CAPSULE_INTENT_MINI_WIDTH_DP
+            return CapsuleMiniPlan(
+                layout = MiniCapsuleLayout(
+                    CAPSULE_INTENT_MINI_WIDTH_DP,
+                    showOverflow = false,
+                    showBadges = false),
+                bubbleWidthDp =
+                    CAPSULE_INTENT_MINI_WIDTH_DP,
+                shownCount = 0, totalCount = 0,
+                badgeCounts = emptyList(),
+                hasCall = false, hasMedia = false,
+                timerText = null,
+                fontScale = fontScale)
         // v141: one canonical order (Island.kt) —
         // window, container and bubble all size and
         // show the same two slots.
@@ -1286,18 +1337,47 @@ class IslandOverlayService : Service(), LifecycleOwner,
             ordered.map { it.pkg })
         val shown = appCounts.take(2).map { (pkg, _) ->
             ordered.first { it.pkg == pkg } }
-        return miniCapsuleContainerForApps(
-            ordered.map { it.pkg },
-            shown.any { it.isCall },
-            shown.any { it.isMedia },
+        return capsuleMiniPlanFor(
+            shownCount = shown.size,
+            totalCount = appCounts.size,
+            hasCall = shown.any { it.isCall },
+            hasMedia = shown.any { it.isMedia },
             badgeCounts = miniShownBadgeCounts(
                 shown, appCounts),
             timerText = shown.firstOrNull { it.isCall }
                 ?.let { capsuleMiniTimerText(
                     it.callElapsedMs()) },
-            fontScale = resources.configuration.fontScale,
+            fontScale = fontScale,
             screenWidthDp = actualSurfaceDp().first)
     }
+
+    /** v209 (S1): derive this beat's plan and
+     *  publish it as the single value every
+     *  overlay consumer reads. Called by
+     *  geometryKey — once per applyTarget beat,
+     *  before the applier sees the latch — so
+     *  the latch, the params an executor builds
+     *  from it, the exclusion rects and the
+     *  composition all carry the same object. */
+    private fun publishMiniPlan(): CapsuleMiniPlan {
+        val plan = deriveMiniPlan()
+        publishedMiniPlan = plan
+        return plan
+    }
+
+    /** v209 (S1): the last published plan,
+     *  deriving + publishing only when no beat
+     *  has published yet (the first window
+     *  birth can precede the first applyTarget
+     *  on some raise paths; the derivation is
+     *  the same function over the same state,
+     *  and the next beat re-publishes). Never
+     *  re-derives over an existing publication:
+     *  between beats the published value IS
+     *  the settled mini's width, which is the
+     *  whole point of the publication. */
+    private fun currentMiniPlan(): CapsuleMiniPlan =
+        publishedMiniPlan ?: publishMiniPlan()
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -1708,7 +1788,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 kind = kind,
                 anchorTopDp =
                     CAPSULE_OVERLAY_TOP_SLACK_DP,
-                miniWidthDp = miniContainerDp(),
+                // v209 (S1): the published
+                // plan's width — the same value
+                // the latch carries (pre-v209
+                // this re-derived it live).
+                miniWidthDp = currentMiniPlan()
+                    .layout.containerWidthDp,
                 expandedWidthDp =
                     CAPSULE_EXPANDED_CONTAINER_WIDTH_DP
                         .coerceAtMost(
@@ -2072,6 +2157,19 @@ class IslandOverlayService : Service(), LifecycleOwner,
                             // inside the surface; this
                             // host only consumes the
                             // two outputs.
+                            // v209 (S1): the published
+                            // plan, read once for both
+                            // surface inputs — the
+                            // transition's mini width
+                            // and the branch's plan
+                            // are the latch's own
+                            // object (pre-v209 this
+                            // call re-derived the
+                            // width live, and the
+                            // branch derived it a
+                            // third time inside).
+                            val miniPlan =
+                                currentMiniPlan()
                             CapsuleSurface(prefs,
                                 islandLeft = islandLeft,
                                 expanded = overlayTarget ==
@@ -2079,8 +2177,9 @@ class IslandOverlayService : Service(), LifecycleOwner,
                                 pancaked =
                                     overlayTarget ==
                                         CapsuleWindowKind.Pancake,
-                                miniWidthDp =
-                                    miniContainerDp(),
+                                miniWidthDp = miniPlan
+                                    .layout.containerWidthDp,
+                                hostMiniPlan = miniPlan,
                                 // v163: recorded home
                                 // anchor, same line as
                                 // home in every state.
@@ -2588,7 +2687,10 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 windowWidthDp = view.width / density,
                 windowHeightDp = view.height / density,
                 anchorTopDp = anchorTopDp,
-                miniWidthDp = miniContainerDp())
+                // v209 (S1): the published plan,
+                // as at every overlay consumer.
+                miniWidthDp = currentMiniPlan()
+                    .layout.containerWidthDp)
             view.systemGestureExclusionRects = rects.map { r ->
                 android.graphics.Rect(
                     (r.left * density).toInt(),
@@ -2929,7 +3031,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
             sheet = capsuleWindowIsSheet(target) &&
                 !replying,
             replying = replying,
-            miniWidthDp = miniContainerDp(),
+            // v209 (S1): the beat's ONE
+            // derivation, published here — the
+            // latch and every other consumer
+            // of this beat read the same plan.
+            miniWidthDp = publishMiniPlan()
+                .layout.containerWidthDp,
             anchorPx = capsuleAnchorPx(prefs),
             surfaceWDp = surfaceWDp,
             surfaceHDp = surfaceHDp,
@@ -2977,6 +3084,30 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 phase = overlayPhase,
                 visible = view.visibility ==
                     View.VISIBLE))
+        // v209 (S3): when an executed command's
+        // miniW steps from the last EXECUTED
+        // latch's, the derivation that produced
+        // it leaves its inputs beside the
+        // execute line — the v208 log recorded
+        // the two widths but never their
+        // inputs, so the badge term was
+        // convicted by arithmetic after the
+        // fact. Reads the published plan only
+        // (the plan geometryKey published in
+        // the beat that derived this command's
+        // latch): never derives, never touches
+        // the geometry path. Absorbed miniW
+        // steps execute nothing and log
+        // nothing — their absence at Pancake /
+        // Expanded / Hidden IS the S2b signal.
+        if (previousKey == null ||
+                previousKey.miniWidthDp !=
+                    cmd.key.miniWidthDp) {
+            publishedMiniPlan?.let { plan ->
+                DiagLog.log(this,
+                    overlayMiniWidthDerivationDiagLine(
+                        plan)) }
+        }
         if (previousKey != null &&
                 capsuleGeometryNeedsRebuild(
                     previousKey, cmd.key, cmd.via) &&

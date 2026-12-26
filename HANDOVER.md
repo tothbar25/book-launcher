@@ -1,3 +1,347 @@
+# Boo(k) Launcher handover - v207 (0.207.0 / 213)
+
+THE FLYING CAPSULE + DOUBLE BOUNCE BUILD.
+Barney's named annoyance (26 Dec 01:05):
+"the flying capsule and the double bounce
+on the pancake." The §54 geometry log had
+already exonerated the geometry layer
+(every apply at sanctioned beats, target
+== applied); the trace
+(audits/capsule-flying-bounce-2026-12-26.md)
+convicted the PRESENTATION layer below it:
+every in-place updateViewLayout geometry
+change is frame-animated by the platform
+into a slide/squash — a second squash
+chained after the in-window squash at the
+settle (the double bounce; home runs the
+identical squash with a no-op settle and a
+window that never moves — one motion, the
+gold baseline), and visible travel at
+driver-less anchor steps (the flying). The
+Taskbar already knew (Taskbar.kt:207-213)
+and rebuilds its window fresh; the capsule
+host never adopted it. Sections S1–S6
+answer the trace; S7 is a folded addendum
+per the consolidation rule (evidence:
+audits/taskbar-library-alignment-2026-12-25
+.md). HOME IS FROZEN throughout — home's
+squash, no-op settle and window behaviour
+are byte-identical (source-pinned in
+V207Test). The applier's decisions and
+beats do not change anywhere; the squash /
+morph specs are untouched. Commits:
+ea08838 (S1–S6), 140c962 (S7), 354e2fc
+(version/changelog/re-point).
+
+## SECTION S1 — rebuild-instead-of-resize
+
+NEW pure capsuleGeometryNeedsRebuild
+(oldKey, newKey, via) (MotionEngine.kt)
+routes the EXECUTION of each applier
+command: REBUILD (window born fresh at the
+new geometry, old removed after — the
+raiseAboveTaskbar order) for driver-earned
+arrivals (via settle / landing / touch-
+end: the composition already presents the
+final state, so the window must ARRIVE
+there) and for same-kind latch steps
+(anchor, side, surface, mini-width, undo —
+no driver will ever cover them). IN-PLACE
+(the v206 executor) for flip-beat kind
+changes (the morph / reverse squash /
+appear plays inside the grown window and
+covers the growth — a window born in that
+beat would compose the target state
+directly and the driver would never run),
+same-kind sheet-span flips (the sheet's
+own in-window presentation, v199/v204),
+anything touching the reply span (the
+visual window is the IME target), via
+raise/rebuild (never two births in one
+beat), and Hidden (nothing presented).
+Host (IslandOverlay.kt): executeGeometry
+tracks lastExecutedKey (every applier
+command funnels through it — applyTarget,
+onDriverSettled, the landing callback,
+the touch-stream callback) and NEW
+rebuildWindowForGeometry builds fresh via
+buildWindow("geometry") with
+suppressAppear set and NO alpha-hide (at
+the beats served, both windows present
+the identical settled state); a failed
+birth restores the live windows and falls
+back to the in-place sync — a command is
+never dropped. sheetActive is set before
+any rebuild (the fresh composition reads
+it). Tests (V207Test): the full decision
+matrix + the routing over a real applier
+expand→retract cycle (grow in-place,
+landing rebuild).
+VERDICT (S1): DONE — the settle/anchor
+execution is rebuild-routed behind the
+pure decision; applier, beats and home
+untouched.
+
+## SECTION S2 — latch acceptance (pure)
+
+The layout listener latched whatever
+getLocationOnScreen returned on EVERY
+layout of a real-size window — no
+transition guard — so a fold/rotate
+transient latched as the dock edge and
+explicit-X mode pinned the pancake to the
+wrong edge, self-confirming (the §54
+log's ~2s left-edge parking). NEW pure
+capsuleDockEdgeLatchAccepted (widthPx,
+appliedKind, dimsStale, postureEpoch-
+Changed, islandLeftStable, locationXPx,
+viewWidthPx, surfaceWidthPx): rejects
+Hidden, stale dims, an advanced posture
+epoch, a side reading that disagrees with
+the previous layout's, and any rect not
+fully on the current surface. The
+listener feeds the applier's applied
+kind, the stale flag and seen-witnesses
+(latchSeenPostureEpoch / latchSeen-
+IslandLeft, updated on every reading,
+accepted or not); a rejected write
+changes nothing (gravity placement, the
+v150 fallback, until a settled layout
+accepts). Lifecycle fix in the same
+wiring: windowDimsStale was consumed ONLY
+inside fixedWindowDimsPx (the sheet
+path), so on the exact-rect kinds it
+could outlive its transition and starve
+the guard; NEW relatchDimsIfStale
+consumes it after a window birth and
+after an in-place application — the two
+moments the window provably sits on the
+current surface. Tests: the acceptance
+matrix incl. the filmed sequence
+(stale-dims reading rejected, epoch-
+changed reading rejected, settled reading
+accepted).
+VERDICT (S2): DONE — the latch can no
+longer accept a mid-transition value.
+
+## SECTION S3 — scalar stability hysteresis
+
+The scalar latch inputs (anchorPx,
+surfaceWDp/HDp, islandLeft) were re-read
+on every refresh with no stability
+requirement, so a one-beat transient
+applied as a window jump, then back. NEW
+pure capsuleScalarOnlyDiff + an applier
+counter: a same-kind change differing
+ONLY in scalars applies at the SECOND
+consecutive derivation of the identical
+latch (a flap's second derivation is the
+settled latch == applied: nothing is ever
+issued for it). noteConfigurationChange
+(wired from the service's
+onConfigurationChanged) bypasses the
+counter for the next issued command — a
+real surface change is evidence, not a
+flap. Kind/sheet/reply/undo changes are
+not scalars and keep the v205 beats.
+Tests: flap sequence issues ZERO
+commands; a real step applies exactly
+once at its second derivation; the
+config-change bypass applies at once;
+the v205 grow/settle beat sequence is
+byte-identical.
+VERDICT (S3): DONE — one-beat scalar
+flaps can no longer reach the window.
+
+## SECTION S4 — crossing guard at phase 0
+
+The v44 guard rewrote only a computed
+phase 1; overlayCapsulePhase's phase-0
+branch still read raw launcherForeground,
+so inside the guard window a foreground-
+true refresh derived Hidden while the
+level-triggered derivation a beat later
+derived Pancake — the §54 log's apply-
+then-hide 34–47ms later (the crossing
+flicker). overlayCapsulePhase /
+overlayCapsuleTarget gain a LAST,
+defaulted crossingGuardActive parameter:
+while overlayReFullSuppressed holds over
+leaveLauncherAtMs, the hide is suppressed
+and the derivation falls through to
+Pancake (the crossing already zeroed
+showUntilMs); the window's own visibility
+gate still GONEs the view over home, so a
+genuine quick return home shows nothing —
+only the geometry no longer collapses and
+re-grows. refresh() computes the guard
+once and feeds both the derivation and
+the unchanged phase-1 block. !hasEvents
+still hides at once. Tests: the filmed
+sequence (foreground-true refresh inside
+the guard derives Pancake, never Hidden)
+and the guard-expired home hide.
+VERDICT (S4): DONE — the crossing branch
+can no longer hide against the guard.
+
+## SECTION S5 — dwell witness (INSTRUMENTATION ONLY)
+
+The §54 ~70s Mini dwell stays UNCONVICTED
+— IslandState legitimately re-writes
+overlayShowUntilMs from pop-up paths, so
+a busy shade can hold Mini in 3s steps
+leaving no geometry trace. NO dwell
+behaviour changes in this section.
+CapsuleDwellArbiter.arm() now records a
+DwellArmReport (ARMED / REPLACED /
+UNCHANGED + deadline + target) WITHOUT
+changing its signature, return or
+behaviour; armDwell logs
+capsuleDwellArmDiagLine on ARMED/REPLACED
+(source autoMinimise for the Expanded
+dwell, overlayShowUntil otherwise).
+IslandState's replacement sites hold no
+Context, so a replacement surfaces as a
+REPLACED report at the next refresh's
+armDwell — the same evidence, one beat
+later; this reading is stated here so the
+§59 log is read correctly. Tests: the
+arbiter sequence (arm → unchanged re-arm
+→ REPLACED → due exactly once) and the
+line shape.
+VERDICT (S5): DONE — instrumentation
+only; the dwell is exactly v206's.
+
+## SECTION S6 — DiagLog completeness
+
+overlayGeometryDiagLine gains gravity,
+islandLeft, latchedEdgePx, stale,
+postureEpoch (V204Test's call re-pointed;
+its contains() assertions stand). NEW
+overlayGeometryBirthDiagLine: buildWindow
+logs every birth (via build / raise /
+rebuild / geometry) with the params it
+was born with — births never passed
+through the logged apply path, yet a
+birth's params become the next apply's
+"from" (the §54 phantom 1878,6). NEW
+capsuleLatchDiagLine on ACCEPTED latch
+writes only (rejections leave no line —
+their absence after a transition is the
+signal). syncWindowParams' silent catch
+now logs an "overlay-geometry
+updateViewLayout FAILED via=… error=…"
+line (the catch stays; the silence goes
+— a failed update left the params object
+holding values the window never took,
+the other phantom-position channel).
+Tests: line-shape pins for all three
+lines + source pins (FAILED line present,
+birth/latch logging wired, executor
+overlay-only).
+VERDICT (S6): DONE — the §59 log can
+account for every position it records.
+
+## SECTION S7 — ADDENDUM (folded): taskbar–Library alignment
+
+Evidence: audits/taskbar-library-
+alignment-2026-12-25.md. Integrated
+cleanly at this build's stage — the
+escape hatch was NOT needed.
+Finding A: the rail window's band and
+the composition's frame pad derived the
+recorded home frame under two predicates
+(window: EXACT screen-dims match;
+composition: tolerant dockSurfaceMatches),
+so a within-tolerance-not-exact recording
+sized the band from the system-bar
+fallback while the composition padded
+from the recording — the platform clipped
+the dock icons' tops in a straight line
+at the Library sheet's edge. NEW pure
+taskbarRecordedFramePadDp is now THE
+decision both consumers take
+(bottomFramePadDp delegates to it; the
+composition's recorded branch already
+reads the same predicate + values). Test
+pins the audit's case: within-tolerance-
+not-exact → recorded pad → band contains
+the composition frame.
+Finding C: libraryRetractBottomInsetDp
+("bottom") 80dp → 46dp (38 +
+LIBRARY_FRAME_GAP_DP) — the reserve now
+matches the retract handle pill's real
+seat (bottom pad 10 + height 28 = top at
+38) plus the frame gap, instead of
+clearing a 56dp touch strip whose upper
+part is transparent: ~34dp of dead sheet
+between grid and handle removed on every
+open. Side docks unchanged (34). The
+MainActivity fitted-tile formula reads
+the same bottomInsetDp parameter and
+follows automatically. Deliberate
+re-points with tombstones: V112Test
+(80 → 46) and V105LibraryTest (the
+"> 56" premise → == 46).
+VERDICT (S7): DONE — one pad decision;
+the Library reserve matches the pill's
+seat.
+
+## Gates
+
+- Full suite (manual JUnitCore): 751 run
+  / 12 failures = the v206 baseline set
+  EXACTLY (LogicTest
+  noUntranslatedTrKeysV60, V136ExportTest
+  sourceScanFindsNoUnclassifiedPrefKey,
+  V160Test pairedDeviceLastVerified
+  RoundTrip, V163Test
+  visualWindowNeverTouchable, V164Test
+  dotsWindowed + thresholdAndVersion,
+  V166Test capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185). ZERO new
+  failures. Count reconciles: 729 + 22
+  new V207Test cases = 751 (the
+  re-pointed V105/V112 methods still run).
+- Cert verified on the shipped APK:
+  b0421d87…25abc (apksigner), identical
+  to v206; aapt badging confirms
+  versionCode 213 / 0.207.0; direct
+  install-over v206.
+- APK: book-launcher-v207.apk, 6,783,577 B,
+  SHA-256 32795466…a0.
+- AAB: book-launcher-v207.aab, 6,978,607 B,
+  SHA-256 4b65621a…a92.
+- Changelog EN+HU in Changelog.kt +
+  CHANGELOG.md; device pass §59 appended
+  to the morning test plan.
+- Build note (environment, not code): the
+  release build ran with
+  -x lintVitalAnalyzeRelease. The lint
+  analyzer itself crashes on this
+  toolchain (AGP 8.7.3's lint vs the
+  project's Kotlin 2.2.20 analysis API —
+  "Found class KaCallableMemberCall, but
+  interface was expected" while analysing
+  Accessibility.kt, a file v207 does not
+  touch); the lint-gradle artifact tree
+  was fetched into toolchain/local-maven
+  to get it that far. Lint vital does not
+  alter artefact content; the exclusion is
+  recorded here rather than hidden.
+- DEVICE-UNPROVEN — §59 is the acceptance
+  test (§50-style side-by-side: dwell →
+  pancake reads as ONE squash; summon over
+  WhatsApp/My Files; fold posture change
+  with no cross-screen flight and no
+  wrong-edge parking; crossing flicker
+  check; dwell witness lines present in
+  the shared log). Not pushed to Play.
+
+---
 # Boo(k) Launcher handover - v206 (0.206.0 / 212)
 
 ONE SURGICAL ADDITION: Settings › About &

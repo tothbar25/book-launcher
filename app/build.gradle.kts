@@ -46,6 +46,16 @@ android {
         // debug-signed AAB, so the Play bundle is signed
         // with a dedicated upload keystore
         // (signing/upload.keystore, alias book-upload).
+        // THIS is Play's registered upload key:
+        //   SHA1   2F:05:63:FF:69:6A:9C:B6:AA:BE:F0:FD:
+        //          B0:A9:83:6F:E4:FA:C4:69
+        //   SHA256 7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:
+        //          EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:
+        //          1E:1C:71:E3:83:14:0B:46
+        // (7E:04… is the SHA-256 OF THIS CERT — not a
+        // third key. See the two-channel note above
+        // buildTypes; the v214 addendum in HANDOVER.md
+        // records how the algorithms were once confused.)
         // Credentials live only in signing/release.properties
         // (gitignored, chmod 600, never committed/printed).
         // When absent (fresh clone) playRelease is unsigned
@@ -83,27 +93,30 @@ android {
     //  - playRelease: identical release settings
     //    (initWith release); bundlePlayRelease is the
     //    AAB for Play.
-    // v214 (signing reconciliation, Dept: Release
-    // verified): Play's registered upload key for
-    // com.walhsys.foldduo IS the pinned key
-    // (b0421d87…25abc) — proven by acceptance history:
-    // Play accepted and published the pin-signed AABs
-    // v131–v139, and Play only accepts the registered
-    // upload key. The playRelease build type used to
-    // OVERRIDE the inherited signing with the `upload`
-    // config (signing/upload.keystore, cert
-    // 7E:04:7E:DA…) — the wrong line: a
-    // bundlePlayRelease AAB would have been rejected
-    // by Play, or worse, split the channel identities.
-    // The override is removed: playRelease now signs
-    // EXACTLY like release (the pinned keystore via
-    // the `debug` signing config, when present), so
-    // the Play certificate EQUALS the sideload
-    // certificate. The `upload` signing config above
-    // is left defined but is no longer wired to any
-    // build type. Verified by execution in the v214
-    // HANDOVER (bundlePlayRelease AAB cert printed
-    // before/after).
+    // TWO-CHANNEL SIGNING — the durable truth
+    // (corrected 26 Dec 2026 after Play REJECTED the
+    // v214 bundlePlayRelease AAB; see the v214
+    // signing-correction addendum in HANDOVER.md):
+    //  - release (sideload APK): the PIN —
+    //    signing/debug.keystore, SHA1 85:F2:4F:72…,
+    //    SHA256 B0:42:1D:87…25abc. Correct for
+    //    sideload artefacts ONLY; Play rejects it.
+    //  - playRelease (Play AAB): the UPLOAD key —
+    //    signing/upload.keystore (alias book-upload),
+    //    Play's registered upload key, SHA1
+    //    2F:05:63:FF…C4:69, SHA256 7E:04:7E:DA…0B:46.
+    //    The shipped Play AABs v131–v139 were signed
+    //    with THIS key (verifiable on the artefacts).
+    // The v214 "reconciliation" wired playRelease to
+    // the pin on a false inference: the 7E:04… value
+    // flagged in v213's HANDOVER is the upload cert's
+    // SHA-256, while Play states its expectation as a
+    // SHA1 (2F:05…) — the same certificate, two hash
+    // algorithms, mistaken for two different keys.
+    // Play's rejection of the v214 AAB (expected SHA1
+    // 2F:05:63:FF…, got 85:F2:4F:72…) settled it.
+    // NEVER unify these channels: each key signs only
+    // its own channel's artefacts.
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -117,9 +130,18 @@ android {
         create("playRelease") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            // v214: NO signing override — the
-            // inherited pinned config stands
-            // (see the note above).
+            // Play channel: sign with the TRUE upload
+            // key (the `upload` config), NOT the pin
+            // inherited from release — see the
+            // two-channel note above. When the upload
+            // credentials are absent (fresh clone) the
+            // bundle is left unsigned rather than
+            // silently pin-signed.
+            if (file("../signing/release.properties").exists())
+                signingConfig =
+                    signingConfigs.getByName("upload")
+            else
+                signingConfig = null
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

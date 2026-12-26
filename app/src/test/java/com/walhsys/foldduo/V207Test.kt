@@ -47,24 +47,37 @@ class V207Test {
     // ---------- S1: the executor decision ----
 
     @Test fun rebuildDecisionSettleAndLandingRebuild() {
-        // The convicted beat: the settle shrink
-        // (and the landing release of the same
-        // shrink) must ARRIVE at the new
-        // geometry, not travel there — rebuild.
-        val expanded = key(
-            CapsuleWindowKind.Expanded)
-        val mini = key(CapsuleWindowKind.Mini)
-        assertTrue(capsuleGeometryNeedsRebuild(
-            expanded, mini, "settle"))
-        assertTrue(capsuleGeometryNeedsRebuild(
-            expanded, mini, "landing"))
         // A settle that is only a latch step
-        // (same kind) rebuilds too.
+        // (same kind) rebuilds: the composition
+        // already presents the final state, so
+        // the window must ARRIVE there, not
+        // travel there.
+        val mini = key(CapsuleWindowKind.Mini)
         assertTrue(capsuleGeometryNeedsRebuild(
             mini, mini.copy(anchorPx = 140),
             "settle"))
-        // A touch-end flush of an earned settle.
-        assertTrue(capsuleGeometryNeedsRebuild(
+        // v211 C1 SUPERSEDES the v207 routing
+        // for the Expanded -> Mini shrink (the
+        // overlay collapse's landing): the
+        // rebuild's teardown at that beat was
+        // the filmed vanish + absent frames +
+        // drop-in (capsule-collapse-vanish
+        // trace Q6), so the settle-class vias
+        // now route this ONE kind change IN
+        // PLACE. The full post-fix table is
+        // pinned by execution in V211Test; the
+        // three assertions below record the
+        // change here so this file never
+        // states the old routing.
+        val expanded = key(
+            CapsuleWindowKind.Expanded)
+        assertFalse(capsuleGeometryNeedsRebuild(
+            expanded, mini, "settle"))
+        assertFalse(capsuleGeometryNeedsRebuild(
+            expanded, mini, "landing"))
+        // A touch-end flush of an earned
+        // settle: same carve-out.
+        assertFalse(capsuleGeometryNeedsRebuild(
             expanded, mini, "touch-end"))
     }
 
@@ -161,9 +174,15 @@ class V207Test {
         // byte v206's (the decisions did not
         // change); only the EXECUTION of each
         // command routes differently: the grow
-        // stays in-place (driver cover), the
-        // landing release rebuilds (the double
-        // bounce dies here).
+        // stays in-place (driver cover), and —
+        // v211 C1 supersedes the v207 routing
+        // for this one command — the landing
+        // release executes IN PLACE too: the
+        // rebuild's teardown at that beat was
+        // the collapse vanish + absent frames
+        // + drop-in (capsule-collapse-vanish
+        // trace Q6). V211Test pins the routing
+        // table and this journey's assertion.
         val a = CapsuleWindowApplier()
         val routed = mutableListOf<String>()
         var prev: CapsuleGeometryKey? = null
@@ -192,7 +211,7 @@ class V207Test {
         assertEquals(listOf(
             "refresh:in-place",
             "refresh:in-place",
-            "landing:rebuild"), routed)
+            "landing:in-place"), routed)
     }
 
     // ---------- S2: latch acceptance ---------

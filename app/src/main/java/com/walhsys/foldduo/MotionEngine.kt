@@ -675,6 +675,21 @@ class CapsuleWindowApplier {
  *    regardless of the sheet bit;
  *  - a change to Hidden: nothing is presented,
  *    so nothing can travel;
+ *  - v211 C1: the Expanded -> Mini shrink on a
+ *    settle-class beat (the overlay collapse's
+ *    landing). The rebuild executor's teardown
+ *    at that beat WAS the filmed vanish +
+ *    absent frames + drop-in (capsule-
+ *    collapse-vanish trace Q6): it removes the
+ *    presenting window before its replacement
+ *    has presented a frame. The pill's screen
+ *    rect is invariant across this resize by
+ *    the v199 A design, so the in-place shrink
+ *    discards only transparent area around an
+ *    unmoving pill and the squash's own
+ *    composition becomes the Mini window's
+ *    content. Same-kind settle rebuilds are
+ *    unchanged;
  *  - via raise / rebuild: the window was just
  *    born at the applied geometry in this same
  *    beat — the executor never births twice in
@@ -692,7 +707,50 @@ fun capsuleGeometryNeedsRebuild(
     if (via == "raise" || via == "rebuild")
         return false
     if (via == "settle" || via == "landing" ||
-            via == "touch-end") return true
+            via == "touch-end") {
+        // v211 C1 (capsule-collapse-vanish
+        // trace Q6): the Expanded -> Mini
+        // shrink is the ONE settle-class
+        // command that must NOT rebuild. The
+        // rebuild births a new window at the
+        // Mini rect and removes the sheet —
+        // the only surface presenting pixels
+        // — in the same beat, before the new
+        // window has presented a frame: the
+        // vanish Barney filmed, the absent
+        // frames (the fresh composition's
+        // first-frame latency) and the
+        // re-born mini's drop-in. In place
+        // instead: the pill's screen rect is
+        // invariant across this resize by
+        // the v199 A design (in the sheet it
+        // sits on the anchor line — padding
+        // = anchor in a y = 0 window; at the
+        // Mini rect, padding = slack in a
+        // window at y = anchor - slack), so
+        // the resize discards only
+        // transparent area around an
+        // unmoving pill and there is nothing
+        // for the platform's resize
+        // rendering to travel. The
+        // composition that ran the squash
+        // becomes the Mini window's content:
+        // no birth, no removal, no gap —
+        // the overlay's collapse becomes
+        // home's, one continuous in-place
+        // squash. Settle ownership and the
+        // landing gate are untouched; only
+        // the executor changes. Same-kind
+        // settle rebuilds (anchor steps,
+        // the Pancake settle) are not this
+        // journey and keep the rebuild.
+        if (oldKey.kind ==
+                    CapsuleWindowKind.Expanded &&
+                newKey.kind ==
+                    CapsuleWindowKind.Mini)
+            return false
+        return true
+    }
     if (oldKey.kind != newKey.kind) return false
     if (newKey.kind == CapsuleWindowKind.Hidden)
         return false

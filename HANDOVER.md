@@ -1,3 +1,244 @@
+# Boo(k) Launcher handover - v211 (0.211.0 / 217)
+
+THE COLLAPSE FIX (C1 ONLY). Barney's
+slowed v210 clip (26 Dec 13:36, HQ
+frame-measured at 60fps) filmed the
+overlay COLLAPSE — the expanded stack
+over Amazon — and his re-attribution
+(13:40) named it the defect: the v210
+tap/expansion was fine; the "jump" he
+had been reporting IS this journey.
+The clip: the stack squashes smoothly
+for ~43 frames — then in ONE frame the
+entire squashed stack vanishes (24,807
+changed px, exactly the stack's
+footprint), the capsule is absent ~3-4
+frames, and the mini re-appears ABOVE
+its rest place and drops/settles into
+it over ~5 frames, coming to rest with
+icons + counts + a bare "+5". Home's
+retract squashes the card into the pill
+in place — no vanish, no re-birth, no
+drop. The trace (audits/capsule-
+collapse-vanish-2026-12-26.md) convicted
+the executor, not the motion, and this
+build is its Q6 scope verbatim: C1 only.
+F2 (the expansion-side fusion from the
+presentation trace) is EXPLICITLY
+EXCLUDED — the trace's Q4 shows the two
+paths share no function, beat or state,
+and Barney cleared the expansion. C2
+(present-before-remove rebuild) is the
+trace's RESERVE fallback and is NOT
+built; it ships only if C1 smears on
+device. Commits: the C1 code/tests
+commit, the version/changelog commit,
+this HANDOVER.
+
+## THE CONVICTION (one paragraph)
+
+The overlay collapse runs the shared
+retract squash inside the full-screen
+sheet window — the same motion home
+runs — and the applier holds the shrink
+until the Morph settle is in AND the
+landing gate completes (the minimised
+branch laid out in the sheet, a frame
+presented). At that beat, executeGeometry
+routed the shrink through the v207
+REBUILD executor: buildWindow births a
+new window at the exact Mini rect and
+wm.removeView(old) kills the sheet — the
+only surface presenting pixels — in the
+same host beat, before the new window
+has presented a single frame. The
+vanish is the removeView; the absent
+frames are the fresh composition's
+first-frame latency; the drop-in is a
+first-frames property of the re-birth
+(both in-composition candidates —
+appear replay, raised birth anchor —
+refuted in code; home never re-births
+and has no drop). The kind path never
+passes through Hidden; the presentation
+passes through nothing, which is worse.
+
+## SECTION C1 — The shrink executes
+## in place
+
+capsuleGeometryNeedsRebuild
+(MotionEngine.kt): the settle-class
+vias (settle / landing / touch-end) now
+return FALSE for the Expanded -> Mini
+kind change, so executeGeometry falls
+through to syncWindowParams with the
+exact Mini rect on the SURVIVING sheet
+window. The composition that ran the
+squash — whose minimised branch has
+already landed at the pill's bounds —
+simply becomes the Mini window's
+content: no birth, no removal, no gap,
+nothing for a drop to attach to.
+Settle ownership and the landing gate
+are UNTOUCHED — the shrink still waits
+for morph + landing; only its executor
+changes. Why in-place is safe here when
+v207 S1 convicted in-place geometry
+changes as platform-frame-animated
+slides: the convicted cases moved the
+pill's own rect; here the pill's screen
+rect is INVARIANT across the resize by
+the v199 A design (in the sheet it sits
+on the anchor line — padding = anchor,
+window y = 0; at the Mini rect, padding
+= slack, window y = anchor - slack), so
+the resize discards only transparent
+area around an unmoving pill. The
+residual risk — the platform smearing
+the old buffer for a frame during the
+resize — is named in the trace,
+device-judged in §71, and is the
+trigger for C2 if it appears. BLAST
+RADIUS: same-kind settle rebuilds
+(anchor steps, miniW steps at Mini, the
+Pancake settle) KEEP the rebuild
+executor — the carve-out matches the
+Expanded -> Mini kind change only, and
+every other routing in the table is
+exactly v210's (refresh kind changes,
+replying, Hidden, raise/rebuild all
+unchanged; the reverse kind change on
+a settle beat still returns true). The
+applier, the gate, the morph, the
+squash, the landing spec, the sheet and
+home are untouched. Diff surface: the
+one branch in capsuleGeometryNeedsRebuild
+plus its KDoc bullet.
+
+VERDICT: shipped. The routing table and
+the journey are pinned by execution
+(below); the presented frame stream is
+device-judged (§71), as motion always
+is here.
+
+## TESTS (executing rule)
+
+V211Test (NEW, 6 cases, all passing)
+executes the pure routing function
+across its table: (Expanded -> Mini x
+{settle, landing, touch-end}) -> false
+post-fix (all three returned true
+pre-v211 — the rebuild routing itself);
+(Expanded -> Mini x refresh) -> false
+unchanged; same-kind settle rebuilds
+-> true preserved (Mini anchor step via
+settle, Mini miniW step via landing,
+Pancake anchor step via settle and via
+touch-end); the reverse kind change
+(Mini -> Expanded via settle) -> true
+unchanged (the carve-out is
+one-directional); replying -> false and
+Hidden -> false unchanged; raise /
+rebuild -> false. The applier journey
+is executed V205Test-style: grow in the
+flip beat, the shrink held through the
+wrong settle (Squash) and the Morph
+settle alone, the landing frame
+releasing EXACTLY ONE command — with
+the executor-routing assertion ON that
+command (capsuleGeometryNeedsRebuild
+(grown, cmd.key, cmd.via) == false);
+and the presented-first variant, where
+the Morph settle releases the shrink
+via=settle, carries the same assertion.
+PIN MAINTENANCE, disclosed: V207Test's
+rebuildDecisionSettleAndLandingRebuild
+flips its three Expanded -> Mini
+assertions to the post-C1 values (the
+same-kind settle assertion is
+unmodified) and executorRoutingOverA
+FullCycle's expectation becomes
+"landing:in-place" — the property those
+pins guarded (the routing table) is the
+thing C1 deliberately changes; both
+spots record the supersession inline.
+No other existing test was touched.
+
+## EXPECTED LOG SIGNATURE (fixed
+## collapse)
+
+The via=landing (or via=settle) execute
+line for Expanded -> Mini is followed
+by ONE in-place apply line
+(overlayGeometryDiagLine via
+syncWindowParams) showing the sheet
+dims -> the exact Mini rect in one
+application; NO birth line via=geometry
+(overlayGeometryBirthDiagLine) anywhere
+on the journey; rail/plan lines
+continuous; target == applied at Mini
+with no window event between the
+landing and rest. A post-fix birth line
+via=geometry on this journey means C1
+did not take effect — checkable from
+the log alone, before any clip (§71).
+
+## Gates
+
+- Full suite (manual JUnitCore — the
+  Gradle test executor NPEs in this
+  environment, the standing practice):
+  793 run / 12 failures. Count
+  reconciles: 787 (v210 tree, re-measured
+  on this harness pre-build, name-for-
+  name the v210 baseline set) + 6 new
+  V211Test cases = 793. ZERO new
+  failures, ZERO regressions: the 12
+  names are exactly the baseline set —
+  LogicTest noUntranslatedTrKeysV60,
+  V136ExportTest sourceScanFindsNo
+  UnclassifiedPrefKey, V160Test
+  pairedDeviceLastVerifiedRoundTrip,
+  V163Test visualWindowNeverTouchable,
+  V164Test dotsWindowed +
+  thresholdAndVersion, V166Test
+  capsuleFullyOpaque, V168Test
+  solidOpaqueEveryTheme, V170Test
+  solidArgbEveryTheme, V177Test
+  versionIs183, V178Test versionIs184,
+  V179Test versionIs185.
+- Cert verified on BOTH shipped
+  artefacts: b0421d87…25abc (apksigner on
+  the APK, keytool on the AAB),
+  identical to v210; aapt badging
+  confirms versionCode 217 / 0.211.0;
+  direct install-over v210. The shipped
+  AAB is the bundleRelease artefact
+  (pinned key), per the v209/v210
+  practice; the bundlePlayRelease
+  artefact (upload key 7E04…7C1E, for
+  Play) was also built and sits in
+  app/build/outputs/bundle/playRelease/.
+- APK: book-launcher-v211.apk, 6,799,961 B,
+  SHA-256 d17eda52…4176d0.
+  AAB: book-launcher-v211.aab, 6,851,434 B,
+  SHA-256 48d381ce…40f437.
+  (~/workspace/fold-duo-launcher/out/)
+- Release built with the lint-vital
+  exclusions (-x lintVitalAnalyzeRelease
+  -x lintVitalReportRelease -x
+  lintVitalRelease), following the
+  standing practice: the lint analyser
+  itself crashes on this toolchain (AGP
+  8.7.3 lint vs the Kotlin 2.2.20
+  analysis API); lint vital does not
+  alter artefact content. Recorded here
+  the same way.
+- Not pushed to Play. DEVICE-UNPROVEN —
+  §71 is the acceptance pass.
+
+---
+
 # Boo(k) Launcher handover - v210 (0.210.0 / 216)
 
 THE TAP-TIME STEP FIX + ADDENDUM A (the

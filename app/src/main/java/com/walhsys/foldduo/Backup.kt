@@ -265,6 +265,11 @@ val BACKUP_EXPORT_KEYS: Map<String, BackupSection> =
         BackupSection.GESTURES_CAPSULE_SEARCH,
     "searchProviderV58" to
         BackupSection.GESTURES_CAPSULE_SEARCH,
+    // v216: Intent Search fan-out choices.
+    "intentSearchEnabledV216" to
+        BackupSection.GESTURES_CAPSULE_SEARCH,
+    "intentSearchOptInsV216" to
+        BackupSection.GESTURES_CAPSULE_SEARCH,
     "swipeDown" to BackupSection.GESTURES_CAPSULE_SEARCH,
     "swipeUp" to BackupSection.GESTURES_CAPSULE_SEARCH,
     // Language and learning choices (the toggles and
@@ -385,7 +390,20 @@ val BACKUP_DEVICE_KEYS = setOf(
     // derivations, never exported).
     "originIdV215", "adoptedSearchProviderV215",
     "adoptedSearchProviderFromV215",
-    "searchProviderPublishedAtV215")
+    "searchProviderPublishedAtV215",
+    // v216: the crash-time ring (book_crash prefs)
+    // and the §15 / rule-10 sync state (book_sync
+    // prefs): per-origin contact, pending epochs,
+    // the wipe status record, applied/declined/
+    // undone epoch ids, the fleet recovery id and
+    // the undo copy — all per-device state, never
+    // exported.
+    "orbitCrashTimes",
+    "syncLastContactByOrigin", "syncPendingWipeEpochs",
+    "syncWipeEvents", "syncAppliedWipeEpochs",
+    "syncDeclinedWipeEpochs", "syncUndoneWipeEpochs",
+    "syncFleetRecoveryId", "syncUndoCopyRecord",
+    "syncUndoCopyHolder", "syncUndoCopyLandedAt")
 
 /** Every exact key this build knows about. */
 val BACKUP_KNOWN_KEYS: Set<String> =

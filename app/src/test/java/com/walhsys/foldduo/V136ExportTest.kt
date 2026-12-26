@@ -17,12 +17,12 @@ import org.junit.Test
 class V136ExportTest {
 
     @Test fun everyKnownKeyIsClassified() {
-        assertEquals(110, BACKUP_EXPORT_KEYS.size) // +5 v215 (theme parity x4, predictive switch)
+        assertEquals(112, BACKUP_EXPORT_KEYS.size) // +5 v215 (theme parity x4, predictive switch), +2 v216 (Intent Search choices)
         assertEquals(19, BACKUP_LEARNED_KEYS.size) // +4 v215 learning snapshot + predictive scoreboard
         assertEquals(5, BACKUP_SECRET_KEYS.size) // +1 v159 profile key alias
         assertEquals(13, BACKUP_GEOMETRY_KEYS.size)
-        assertEquals(55, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats, +5 v159 profile/link/revocation, +1 v160 link version, +4 v215 learning origin + adopted provider
-        assertEquals(202, BACKUP_KNOWN_KEYS.size) // +13 v215
+        assertEquals(66, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats, +5 v159 profile/link/revocation, +1 v160 link version, +4 v215 learning origin + adopted provider, +11 v216 crash ring + §15/undo sync state
+        assertEquals(215, BACKUP_KNOWN_KEYS.size) // +13 v215, +13 v216
         // Classes are disjoint (sizes add up).
         assertEquals(BACKUP_KNOWN_KEYS.size,
             BACKUP_EXPORT_KEYS.size +

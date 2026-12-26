@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 221; versionName = "0.215.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 222; versionName = "0.216.0" }
     // v196 (Step 5.1): the shared core is compiled INTO this
     // app from its single home outside this repo
     // (~/workspace/ecosystem/shared-core/kotlin — modules
@@ -18,7 +18,13 @@ android {
         getByName("main") {
             kotlin.srcDirs(
                 "../../ecosystem/shared-core/kotlin/intent-core/src/main/kotlin",
-                "../../ecosystem/shared-core/kotlin/search-rank/src/main/kotlin")
+                "../../ecosystem/shared-core/kotlin/search-rank/src/main/kotlin",
+                // v216 (Intent Search Step 2): the
+                // intent-search module, consumed as
+                // shipped from its single home — same
+                // source-set pattern as the modules
+                // above, no fork.
+                "../../ecosystem/shared-core/kotlin/intent-search/src/main/kotlin")
         }
     }
     // v54: debug signing key persisted in the project. The

@@ -38,6 +38,7 @@ object CrashGuard {
     // must not trap the fixed build in safe mode on first launch
     // (v31.1 armed it; v32 must open normally).
     private const val KEY_SAFE_VERSION = "orbitSafeModeVersion"
+    private const val KEY_TIMES = "orbitCrashTimes"
     @Volatile private var installed = false
 
     fun install(context: Context) {
@@ -109,13 +110,40 @@ object CrashGuard {
         }.take(600)
         try {
             // commit(), not apply(): the process is about to die.
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            // v216 (trace §6 item 5): the crash-time ring —
+            // the diagnostics tripwire. Bounded to the
+            // last 50 crashes; crashCountSince reads it.
+            val sp = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE)
+            val times = (sp.getString(KEY_TIMES, "")
+                ?.split(",")?.mapNotNull {
+                    it.toLongOrNull() } ?: emptyList()) +
+                System.currentTimeMillis()
+            sp.edit()
                 .putBoolean(KEY_SAFE, true)
                 .putLong(KEY_SAFE_VERSION, versionCode)
                 .putString(KEY_SUMMARY, summary)
+                .putString(KEY_TIMES, times.takeLast(50)
+                    .joinToString(","))
                 .commit()
         } catch (e: Throwable) { }
     }
+
+    /** v216: recorded crash times (epoch ms, oldest
+     *  first, bounded). The tripwire the refresh-loop
+     *  trace asked for: a crash loop is visible as a
+     *  count, not discovered as a metronome. */
+    fun crashTimes(context: Context): List<Long> = try {
+        context.getSharedPreferences(PREFS,
+            Context.MODE_PRIVATE)
+            .getString(KEY_TIMES, null)
+            ?.split(",")?.mapNotNull { it.toLongOrNull() }
+            ?: emptyList()
+    } catch (e: Throwable) { emptyList() }
+
+    fun crashCountSince(context: Context,
+                        sinceMs: Long): Int =
+        crashTimes(context).count { it >= sinceMs }
 
     fun safeModeArmed(context: Context): Boolean = try {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -184,7 +212,16 @@ class BookApplication : Application() {
             .apply() } catch (e: Throwable) { }
         CrashGuard.install(this)
         // v153: same-device Boo(k) sync auto-recognition.
-        try { kickSameDeviceSync(this) } catch (e: Throwable) { }
+        // v216 (crash-loop fix): safe mode must be able to
+        // BREAK a sync loop — while safe mode is armed the
+        // process-start sync kick does not run at all (the
+        // same gate the listener/overlay/taskbar wear).
+        // v215 kicked unconditionally on every process
+        // start, so a sync-workload crash restarted its
+        // own workload every cycle and safe mode changed
+        // nothing.
+        try { if (syncWorkAllowed(this))
+            kickSameDeviceSync(this) } catch (e: Throwable) { }
         // v62: package install/remove/change watcher, once per
         // process, event-driven (no polling) so newly installed
         // apps reach the library/search without a restart.

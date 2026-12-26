@@ -80,6 +80,15 @@ class SafeActivity : Activity() {
         root.addView(text(
             tr("Boo(k) crashed, so it opened here instead of crash-looping. The crash was logged on the phone."), 16f))
         root.addView(text(CrashGuard.lastCrashSummary(this), 14f))
+        // v216 (trace §6 item 5): the crash-count
+        // tripwire on the diagnostics surface — a loop
+        // shows up as a number, not a metronome.
+        root.addView(text(
+            tr("Crashes in the last hour") + ": " +
+                CrashGuard.crashCountSince(this,
+                    System.currentTimeMillis() - 3_600_000L) +
+                " · " + tr("Total recorded") + ": " +
+                CrashGuard.crashTimes(this).size, 13f))
         root.addView(button(tr("Try normal launch")) {
             CrashGuard.disarmSafeMode(this); launchMain() })
         root.addView(button(tr("Share crash log")) {

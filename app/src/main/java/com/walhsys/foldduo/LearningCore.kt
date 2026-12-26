@@ -1,5 +1,7 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.intent.ConceptLearning
+import com.walhsys.bookcore.intent.ConceptMerge
 import com.walhsys.bookcore.intent.Contribution
 import com.walhsys.bookcore.intent.ContributionBrain
 import com.walhsys.bookcore.intent.ContributionEvidence
@@ -98,6 +100,58 @@ fun snapshotFromConceptFields(
         positive = pos, negative = neg,
         dontSuggest = dont, notNowUntil = notNow)
 }
+
+/** v216 (crash-loop fix): a snapshot's CONTENT key —
+ *  the canonical encoding with every timestamp
+ *  normalised away (generatedAtMs and all weight
+ *  stamps zeroed). Two deliveries of the same folded
+ *  state share a key even when the wire re-stamped
+ *  them (the concept-weights record carries a fresh
+ *  updatedAt on every publish), which is what makes
+ *  consume convergent. */
+fun snapshotContentKey(s: ContributionSnapshot): String =
+    ConceptMerge.encodeSnapshot(s.copy(
+        generatedAtMs = 0L,
+        positive = s.positive.mapValues {
+            DecayedWeight(it.value.value, 0L) },
+        negative = s.negative.mapValues {
+            DecayedWeight(it.value.value, 0L) }))
+
+/** v216: whether an incoming remote snapshot must
+ *  replace the stored one. Identical content is
+ *  ALWAYS a no-op — v215 compared generatedAtMs only,
+ *  and the ever-fresh wire stamp defeated the guard,
+ *  so every delivery replaced the snapshot and
+ *  churned the ranking. Genuinely different content
+ *  still loses to a newer-or-equal stored snapshot. */
+fun remoteSnapshotReplaces(
+        existing: ContributionSnapshot?,
+        incoming: ContributionSnapshot): Boolean {
+    if (existing == null) return true
+    if (snapshotContentKey(existing) ==
+        snapshotContentKey(incoming)) return false
+    return incoming.generatedAtMs > existing.generatedAtMs
+}
+
+/** v216 (Undo, sync-protocol §15 rule 10): re-base a
+ *  surviving copy for restoration — weights decayed
+ *  to [atMs] and re-stamped there, so the restore
+ *  lands as post-epoch learning and the epoch itself
+ *  (whose floor is kept on the result) can never drop
+ *  it again. */
+fun rebasedSnapshot(s: ContributionSnapshot, atMs: Long,
+                    floorMs: Long): ContributionSnapshot =
+    s.copy(generatedAtMs = atMs,
+        positive = s.positive.mapValues {
+            DecayedWeight(it.value.at(atMs,
+                ConceptLearning.GLOBAL_HALF_LIFE_DAYS),
+                atMs) },
+        negative = s.negative.mapValues {
+            DecayedWeight(it.value.at(atMs,
+                ConceptLearning.NEGATIVE_HALF_LIFE_DAYS),
+                atMs) },
+        learnedWipeEpochAt = maxOf(
+            s.learnedWipeEpochAt, floorMs))
 
 /** Every concept/topic ID this build's vocabulary can
  *  name — the recovery set for

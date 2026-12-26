@@ -586,6 +586,41 @@ fun serialiseSyncRecords(records: List<SyncRecord>): String =
             fields).joinToString(" ")
     }
 
+/** v216 (crash-loop fix — trace
+ *  audits/launcher-v215-refresh-loop-trace-2026-12-26.md
+ *  §3/§6): the publish dedupe hash over record CONTENT
+ *  only — category, id, tombstone flag and fields, never
+ *  the per-publish updatedAt stamps. v215 hashed
+ *  [serialiseSyncRecords] output (which carries
+ *  updatedAt) while every publish stamped fresh times
+ *  into its records first, so the dedupe gate could
+ *  never fire: every consume was answered by a publish,
+ *  forever, with no fixed point. Two publishes of
+ *  unchanged state now hash identically. (The wire
+ *  serialisation above is unchanged — updatedAt still
+ *  travels; only the gate's comparison is
+ *  content-derived.) */
+fun syncRecordsContentHash(records: List<SyncRecord>):
+        String {
+    val sb = StringBuilder()
+    val sorted = filterSyncRecords(records)
+        .sortedWith(compareBy({ it.category }, { it.id }))
+    for (r in sorted) {
+        sb.append(r.category).append('|')
+            .append(r.id).append('|')
+            .append(if (r.deleted) "1" else "0")
+            .append('|')
+        for ((k, v) in r.fields.entries.sortedBy { it.key })
+            sb.append(k).append('=')
+                .append(syncB64Url(
+                    v.toByteArray(Charsets.UTF_8)))
+                .append(' ')
+        sb.append('\n')
+    }
+    return syncSha256Hex(
+        sb.toString().toByteArray(Charsets.UTF_8))
+}
+
 fun parseSyncRecords(text: String): List<SyncRecord>? = try {
     if (text.isBlank()) emptyList() else text.lines()
         .filter { it.isNotBlank() }.map { line ->

@@ -140,7 +140,10 @@ enum class ResetUnit(val title: String,
     HAPTICS("Haptic feedback", "gestures", "haptics",
         setOf("hapticFeedback", "hapticIntensity")),
     SEARCH("Search & assistant", "search", "search",
-        setOf("aiAssistant", "searchProviderV58")),
+        setOf("aiAssistant", "searchProviderV58",
+            // v216 Intent Search fan-out choices.
+            "intentSearchEnabledV216",
+            "intentSearchOptInsV216")),
     LANGUAGE_LEARNING("Language & learning",
         "privacy", "learning", setOf(
             "intentEngineEnabled", "intentSensitivity",
@@ -256,6 +259,11 @@ val RESET_DEFAULTS: Map<String, BackupValue?> = mapOf(
     "reduceMotionV215" to BackupValue.Bool(false),
     "reduceTransparencyV215" to BackupValue.Bool(false),
     "themeModeV215" to BackupValue.Str("system"),
+    // v216: Intent Search fan-out choices (fresh
+    // install: fan-out on, no opt-ins).
+    "intentSearchEnabledV216" to BackupValue.Bool(true),
+    "intentSearchOptInsV216" to
+        BackupValue.StrSet(emptySet()),
     "swipeDown" to BackupValue.Str("notifications"),
     "swipeUp" to BackupValue.Str("drawer"),
     "intentEngineEnabled" to BackupValue.Bool(true),

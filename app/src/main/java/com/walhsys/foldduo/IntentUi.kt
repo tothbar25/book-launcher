@@ -162,6 +162,66 @@ fun IntentEngineSettings(prefs: Prefs) {
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(top = 4.dp,
                 bottom = 6.dp))
+        // v216 (Intent Search, Option C of record):
+        // the module's shipped settings copy, rendered
+        // verbatim — the default-panel line, the
+        // pending third seat, the opt-in list, Qwant's
+        // unverified status and the opt-in warning all
+        // live in the shared module so no Boo(k) app
+        // can drift into different wording.
+        Text(tr("Intent Search"),
+            color = theme.onSheet, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 10.dp))
+        Text(com.walhsys.bookcore.intentsearch
+                .IntentSearchCopy.DEFAULT_PANEL_LINE,
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(bottom = 6.dp))
+        Text(com.walhsys.bookcore.intentsearch
+                .IntentSearchCopy.PENDING_SEAT_LINE,
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(bottom = 6.dp))
+        SettingSwitch("Intent Search",
+            "Ask DuckDuckGo and Bing together in search.",
+            prefs.intentSearchEnabled) {
+            prefs.updateIntentSearchEnabled(it) }
+        Text(com.walhsys.bookcore.intentsearch
+                .IntentSearchCopy.OPT_IN_LINE,
+            color = theme.onSheet.copy(alpha = .65f),
+            fontSize = 12.sp, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 4.dp,
+                bottom = 6.dp))
+        for (engineId in com.walhsys.bookcore
+                .intentsearch.IntentSearchSettings
+                .OPT_IN_ENGINES) {
+            SettingSwitch(
+                INTENT_SEARCH_OPT_IN_NAMES[engineId]
+                    ?: engineId,
+                if (engineId == "qwant")
+                    com.walhsys.bookcore.intentsearch
+                        .IntentSearchCopy
+                        .QWANT_UNVERIFIED_LINE
+                else
+                    "No adapter for this engine yet " +
+                        "in this build.",
+                engineId in prefs.intentSearchOptIns) {
+                    on ->
+                prefs.intentSearchOptIns =
+                    if (on) prefs.intentSearchOptIns +
+                        engineId
+                    else prefs.intentSearchOptIns -
+                        engineId
+            }
+        }
+        if (prefs.intentSearchOptIns.isNotEmpty())
+            Text(com.walhsys.bookcore.intentsearch
+                    .IntentSearchCopy.OPT_IN_WARNING,
+                color = theme.onSheet.copy(alpha = .65f),
+                fontSize = 12.sp, lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 4.dp,
+                    bottom = 6.dp))
         Text(tr("Learning strength"), color = theme.onSheet,
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))

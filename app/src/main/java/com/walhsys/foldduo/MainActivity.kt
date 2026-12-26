@@ -1014,8 +1014,17 @@ class Prefs(context: Context) {
      *  policy already applied by the caller): store
      *  the sibling default + provenance, and refresh
      *  the effective provider when no explicit choice
-     *  exists. Never touches searchProviderV58. */
-    fun adoptSearchProvider(id: String, fromApp: String) {
+     *  exists. Never touches searchProviderV58.
+     *  v216: a no-op when the adoption is unchanged
+     *  (same id, same provenance) — v215 rewrote the
+     *  prefs and the observable state on every consume
+     *  carrying a provider record. Returns true when
+     *  anything actually changed. */
+    fun adoptSearchProvider(id: String,
+                            fromApp: String): Boolean {
+        if (adoptedSearchProvider == id &&
+            adoptedSearchProviderFrom == fromApp)
+            return false
         adoptedSearchProvider = id
         adoptedSearchProviderFrom = fromApp
         sp.edit()
@@ -1024,7 +1033,27 @@ class Prefs(context: Context) {
                 fromApp).apply()
         if (!hasExplicitSearchProvider())
             searchProvider = id
+        return true
     }
+    // v216 (Intent Search, Option C of record): the
+    // multi-engine fan-out in the Search overlay's
+    // provider mode. Enabled by default — the default
+    // panel is DuckDuckGo + Bing only. Opt-in engines
+    // (Qwant and the pending seats) are the user's own
+    // choice, stored as engine ids.
+    var intentSearchEnabled by mutableStateOf(
+        sp.getBoolean("intentSearchEnabledV216", true))
+        ; private set
+    fun updateIntentSearchEnabled(v: Boolean) {
+        intentSearchEnabled = v
+        sp.edit().putBoolean("intentSearchEnabledV216",
+            v).apply()
+    }
+    var intentSearchOptIns: Set<String>
+        get() = sp.getStringSet("intentSearchOptInsV216",
+            emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(
+            "intentSearchOptInsV216", v).apply()
     // v215 (theme parity, merged union): the Boo(k)
     // scheme's Appearance control (System/Light/Dark),
     // mirroring the Browser. Only the book scheme
@@ -14684,6 +14713,23 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     DuoChip(r, false, ai = true) { submitGoogle(r) } }
                             }
                         }
+                        // v216 (Intent Search): the
+                        // multi-engine fan-out section.
+                        // Provider mode only — device mode
+                        // never fans out, so on-device
+                        // search stays zero-fetch.
+                        IntentSearchSection(
+                            prefs = PrefsStore.get(context),
+                            query = query,
+                            onOpenUrl = { url ->
+                                onDismiss()
+                                try { context.startActivity(
+                                    Intent(Intent.ACTION_VIEW,
+                                        Uri.parse(url))
+                                        .addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                catch (e: Exception) { }
+                            })
                         Text(if (query.isBlank())
                             if (listening) tr("Listening… speak now, tap the microphone again to stop.") else tr("Type to search, tap the microphone to speak, or Lens to search with your camera.")
                             else tr("Opens in the Google app / browser."),

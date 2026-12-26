@@ -14,6 +14,43 @@ import java.util.concurrent.TimeUnit
  * export/import and Android backup. No account, endpoint,
  * telemetry or cross-device sync is involved in v132.
  */
+
+/** v216 (§15 rule 2, pure): scope a learned profile to
+ *  what was learned AFTER [epochAtMs]. Every
+ *  DecayedWeight row stamped at or before the epoch is
+ *  dropped; launch counts are scoped by their package's
+ *  lastLaunchAt (their only timestamp proxy — a package
+ *  with no surviving post-epoch trace loses its counts,
+ *  and signalCount is re-derived from what survives);
+ *  notNowUntil and dontSuggest carry no creation stamp,
+ *  so per rule 2 they are treated as post-epoch and
+ *  kept. Mutates and returns [p]. */
+fun profileScopedToAfter(p: IntentProfile,
+                         epochAtMs: Long): IntentProfile {
+    fun scope(m: MutableMap<String, DecayedWeight>) {
+        m.entries.removeAll {
+            it.value.updatedAtMs <= epochAtMs }
+    }
+    scope(p.globalApps); scope(p.surfaceApps)
+    scope(p.timeApps); scope(p.dayApps)
+    scope(p.transitions); scope(p.globalCategories)
+    scope(p.surfaceCategories); scope(p.negativeApps)
+    scope(p.contextNegativeApps)
+    p.lastLaunchAt.entries.removeAll {
+        it.value <= epochAtMs }
+    p.counts.entries.removeAll { (key, _) ->
+        val pkg = key.substringAfterLast('|')
+        pkg.isNotEmpty() && pkg !in p.lastLaunchAt &&
+            pkg !in p.globalApps
+    }
+    p.signalCount = p.counts.values.sum().toLong()
+    if (p.lastPackageAtMs <= epochAtMs) {
+        p.lastPackage = null
+        p.lastPackageAtMs = 0L
+    }
+    return p
+}
+
 object IntentStore {
     const val PROFILE_KEY = "intentProfileV132"
     const val ENABLED_KEY = "intentEngineEnabled"
@@ -243,8 +280,11 @@ object IntentStore {
                 if (gen == generation)
                     LearningStore.foldLaunch(appContext,
                         app, sensitivity(appContext))
-            } catch (e: Exception) {
-                // Learning must never break launching.
+            } catch (e: Throwable) {
+                // Learning must never break launching —
+                // v216: Throwable, not just Exception, so
+                // an Error in the learning path cannot
+                // kill the process (trace candidate 4).
             }
         }
     }
@@ -269,9 +309,15 @@ object IntentStore {
         // never double-counted and always wins). Empty
         // profile / engine off = the pre-v215 ranking,
         // byte-identical.
-        val fleetWeights = if (active(context))
-            LearningStore.mergedWeights(context, now)
-            else emptyMap()
+        val fleetWeights = if (active(context)) {
+            // v216 hardening (trace candidate 4): the
+            // fleet merge runs inside ranking, which the
+            // Library composition calls — an Error here
+            // must degrade to the local ranking, never
+            // kill the process.
+            try { LearningStore.mergedWeights(context, now) }
+            catch (e: Throwable) { emptyMap() }
+        } else emptyMap()
         val candidates = byPackage.values.mapNotNull { group ->
             val app = group.firstOrNull() ?: return@mapNotNull null
             val fleetUsage = if (fleetWeights.isEmpty())
@@ -357,7 +403,8 @@ object IntentStore {
         // either source carries strongly stays strong.
         // No fleet data = the local cache, unchanged.
         val fleet = newsWeightsFromConcepts(
-            LearningStore.mergedWeights(context))
+            try { LearningStore.mergedWeights(context) }
+            catch (e: Throwable) { emptyMap() })
         if (fleet.isEmpty()) return topicWeightsCache
         val out = topicWeightsCache.toMutableMap()
         for ((label, w) in fleet)
@@ -478,6 +525,30 @@ object IntentStore {
             boostsCacheKey = null
             topicWeightsCache = emptyMap()
         }
+        SuggestionRefresh.tick++
+    }
+
+    /** v216 (§15 rule 2): time-scoped learned
+     *  application of a RECEIVED wipe epoch — only
+     *  rows learned at or before [epochAtMs] are
+     *  forgotten; everything learned after the epoch
+     *  survives. (The wholesale [reset] above remains
+     *  the shape of the user's OWN wipe, confirmed at
+     *  creation.) Describe-it choices carry no
+     *  timestamps, so per rule 2 they are treated as
+     *  post-epoch and kept. */
+    fun applyLearnedEpoch(context: Context,
+                          epochAtMs: Long) {
+        synchronized(lock) {
+            val p = loadLocked(context)
+            profileScopedToAfter(p, epochAtMs)
+            generation++
+            cached = p
+            saveLocked(context, p)
+            boostsCacheKey = null
+            topicWeightsCache = emptyMap()
+        }
+        LearningStore.applyLearnedEpoch(context, epochAtMs)
         SuggestionRefresh.tick++
     }
 

@@ -279,6 +279,175 @@ class BookSyncStore(context: Context) {
             ?: ""
         set(v) = sp.edit()
             .putString("syncRevokedRecords", v).apply()
+    // v216 (§15 rule 3): per-origin last successful
+    // contact, "deviceId|ms" lines — the freshness
+    // evidence a received epoch is judged against.
+    var lastContactByOrigin: String
+        get() = sp.getString("syncLastContactByOrigin",
+            "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncLastContactByOrigin", v)
+            .apply()
+    // v216 (§15 rules 4–6): epochs waiting for the
+    // user's decision (PendingWipeEpoch lines) and
+    // the wipe status record (WipeEvent lines) —
+    // kept here, outside every wiped store, so the
+    // record survives the wipe it describes.
+    var pendingWipeEpochs: String
+        get() = sp.getString("syncPendingWipeEpochs",
+            "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncPendingWipeEpochs", v)
+            .apply()
+    var wipeEvents: String
+        get() = sp.getString("syncWipeEvents", "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncWipeEvents", v).apply()
+    // v216 (§15): epoch ids applied / declined /
+    // undone on this device. An epoch applies at
+    // most once; an undone epoch never applies
+    // again; a declined one stays declined.
+    var appliedWipeEpochs: Set<String>
+        get() = sp.getStringSet("syncAppliedWipeEpochs",
+            emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(
+            "syncAppliedWipeEpochs", v).apply()
+    var declinedWipeEpochs: Set<String>
+        get() = sp.getStringSet("syncDeclinedWipeEpochs",
+            emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(
+            "syncDeclinedWipeEpochs", v).apply()
+    var undoneWipeEpochs: Set<String>
+        get() = sp.getStringSet("syncUndoneWipeEpochs",
+            emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet(
+            "syncUndoneWipeEpochs", v).apply()
+    // v216 (rule 10): the fleet recovery id recorded
+    // from a verified package header — the ONLY
+    // authorisation an undo accepts (the recovery
+    // key itself never lands here, only its id).
+    var fleetRecoveryId: String
+        get() = sp.getString("syncFleetRecoveryId", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncFleetRecoveryId", v).apply()
+    // v216 (rule 10): the newest observed copy of
+    // THIS app's own concept-weights record served
+    // back by a sibling that still holds it — the
+    // restore source an undo consumes. Serialised
+    // record + holder label + when it landed.
+    var undoCopyRecord: String
+        get() = sp.getString("syncUndoCopyRecord", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncUndoCopyRecord", v).apply()
+    var undoCopyHolder: String
+        get() = sp.getString("syncUndoCopyHolder", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncUndoCopyHolder", v).apply()
+    var undoCopyLandedAt: Long
+        get() = sp.getLong("syncUndoCopyLandedAt", 0L)
+        set(v) = sp.edit()
+            .putLong("syncUndoCopyLandedAt", v).apply()
+}
+
+/** v216 (crash-loop fix): the single gate every sync
+ *  work entry point consults — while safe mode is
+ *  armed, NO sync work runs, so safe mode can break
+ *  a sync loop (v215's process-start kick and the
+ *  broadcast receiver ran ungated, and the loop
+ *  restarted its own workload every cycle). */
+fun syncWorkAllowed(context: Context): Boolean =
+    !CrashGuard.safeModeArmed(context)
+
+/** v216 (§15 rule 3): the last successful contact
+ *  with [deviceId], or null when this fleet has
+ *  never successfully spoken to that origin. */
+fun lastContactFor(store: BookSyncStore,
+                   deviceId: String): Long? {
+    for (line in store.lastContactByOrigin.lines()) {
+        val i = line.lastIndexOf('|')
+        if (i > 0 && line.substring(0, i) == deviceId)
+            return line.substring(i + 1).toLongOrNull()
+    }
+    return null
+}
+
+/** v216 (§15 rule 3): record a successful contact —
+ *  monotonic per origin, bounded to the most recent
+ *  16 origins. */
+fun noteSuccessfulContact(store: BookSyncStore,
+                          deviceId: String, atMs: Long) {
+    val map = LinkedHashMap<String, Long>()
+    for (line in store.lastContactByOrigin.lines()) {
+        val i = line.lastIndexOf('|')
+        if (i > 0) line.substring(i + 1).toLongOrNull()
+            ?.let { map[line.substring(0, i)] = it }
+    }
+    val prev = map[deviceId]
+    if (prev != null && prev >= atMs) return
+    map[deviceId] = atMs
+    store.lastContactByOrigin = map.entries.toList()
+        .takeLast(16)
+        .joinToString("\n") { "${it.key}|${it.value}" }
+}
+
+/** v216 (§15 rule 6): append to the wipe status
+ *  record. Written BEFORE any deletion an event
+ *  describes; bounded to the last 100 events. */
+fun appendWipeEvent(store: BookSyncStore,
+                    event: WipeEvent) {
+    val lines = store.wipeEvents.lines()
+        .filter { it.isNotBlank() }
+    store.wipeEvents = (lines + event.serialise())
+        .takeLast(100).joinToString("\n")
+}
+
+fun wipeEventLog(store: BookSyncStore):
+        List<WipeEvent> =
+    store.wipeEvents.lines().filter { it.isNotBlank() }
+        .mapNotNull { WipeEvent.parse(it) }
+
+fun pendingWipeEpochList(store: BookSyncStore):
+        List<PendingWipeEpoch> =
+    store.pendingWipeEpochs.lines()
+        .filter { it.isNotBlank() }
+        .mapNotNull { PendingWipeEpoch.parse(it) }
+
+fun addPendingWipeEpoch(store: BookSyncStore,
+                        pending: PendingWipeEpoch) {
+    val current = pendingWipeEpochList(store)
+    if (current.any { it.epoch.id == pending.epoch.id })
+        return
+    store.pendingWipeEpochs =
+        (current + pending).joinToString("\n") {
+            it.serialise() }
+}
+
+fun removePendingWipeEpoch(store: BookSyncStore,
+                           epochId: String) {
+    store.pendingWipeEpochs = pendingWipeEpochList(store)
+        .filter { it.epoch.id != epochId }
+        .joinToString("\n") { it.serialise() }
+}
+
+/** v216 (rule 10): remember a copy of THIS app's own
+ *  concept-weights record served back by a sibling —
+ *  evidence that a copy of our pre-wipe profile
+ *  survives, and the restore source an undo
+ *  consumes. Only the newest copy is kept. */
+fun recordUndoCopy(store: BookSyncStore,
+                   record: SyncRecord, holderLabel: String) {
+    val existing = parseSyncRecords(store.undoCopyRecord)
+        ?.firstOrNull()
+    if (existing != null &&
+        existing.updatedAt >= record.updatedAt) return
+    store.undoCopyRecord = serialiseSyncRecords(
+        listOf(record))
+    store.undoCopyHolder = holderLabel
+    store.undoCopyLandedAt =
+        System.currentTimeMillis()
 }
 
 /** v191 (audit H13): the signed log's chain state
@@ -1779,8 +1948,12 @@ fun publishSyncToBrowser(ctx: Context,
                 syncPrefs.searchProvider))
     val records = filterSyncRecords(
         launcherSuggestionRecords(ctx) + extra)
-    val hash = syncSha256Hex(serialiseSyncRecords(records)
-        .toByteArray(Charsets.UTF_8))
+    // v216 (crash-loop fix): the dedupe gate compares
+    // CONTENT, not the stamped serialisation — v215's
+    // hash covered the fresh updatedAt stamps, so it
+    // never matched and every consume was answered by
+    // another publish (trace §3a).
+    val hash = syncRecordsContentHash(records)
     if (hash == store.lastPublishHash) return null
     val own = ensureSyncIdentity(store)
     // Signed log: one update per record, chained
@@ -1902,6 +2075,27 @@ fun consumeSyncFromApp(ctx: Context,
                 store.lastAt = System.currentTimeMillis()
                 store.lastStatus
             } else {
+                // v216 (§15 rule 3): freshness of any
+                // epoch in this package is judged
+                // against the last successful contact
+                // BEFORE this one — captured now, before
+                // this contact is recorded.
+                val senderDeviceId =
+                    opened.header.sender.deviceId
+                val priorContact = lastContactFor(store,
+                    senderDeviceId)
+                noteSuccessfulContact(store, senderDeviceId,
+                    System.currentTimeMillis())
+                // v216 (rule 10): record the fleet
+                // recovery id from the verified header —
+                // the only verifier an undo accepts. The
+                // key itself never lands here, only its
+                // id, and only from a package whose keys
+                // matched exactly.
+                opened.header.recoveryId
+                    ?.takeIf { it.isNotBlank() }?.let {
+                        if (store.fleetRecoveryId != it)
+                            store.fleetRecoveryId = it }
                 // BOOKLOG payloads carry records
                 // inside signed updates (records list
                 // is empty by protocol); verify each
@@ -1930,26 +2124,171 @@ fun consumeSyncFromApp(ctx: Context,
                             it.record.category,
                             revocations) }
                         .map { it.record }
-                // v156 epoch first: a wipe applies
-                // BEFORE any old data in the same
-                // package, and the stale guard then
-                // rejects pre-wipe records outright.
+                // v216 (§15): recording and application
+                // are separate acts. Every epoch is
+                // RECORDED unconditionally (the guard
+                // record — storedWipeEpochs — is what
+                // rejects stale pre-wipe records), but
+                // APPLICATION is freshness- and
+                // consent-gated and time-scoped:
+                //  - an undone epoch never applies;
+                //  - an epoch applies at most once;
+                //  - an epoch this app originated was
+                //    already applied at creation;
+                //  - a declined epoch stays declined;
+                //  - a STALE epoch (rule 3) or a level-3
+                //    epoch from another app waits for
+                //    the user's decision in Privacy &
+                //    wipe — recorded, deferred, deleted
+                //    nothing;
+                //  - a FRESH level 1–2 epoch applies
+                //    now, scoped to its own timestamp.
+                // The rule-6 status record is written
+                // BEFORE any deletion it describes.
+                val senderLabel = siblingAppDisplayName(
+                    sender.appPackage)
+                val nowMs = System.currentTimeMillis()
+                for (epochId in incoming.mapNotNull {
+                        parseWipeUndo(it) }) {
+                    if (epochId in store.undoneWipeEpochs)
+                        continue
+                    store.undoneWipeEpochs =
+                        store.undoneWipeEpochs + epochId
+                    removePendingWipeEpoch(store, epochId)
+                    appendWipeEvent(store, WipeEvent(
+                        epochId, senderLabel,
+                        setOf("learned"), 1, 0L, nowMs,
+                        EpochFreshness.FRESH,
+                        "undone — announced by " +
+                            senderLabel))
+                }
                 val epochs = incoming
                     .mapNotNull { parseWipeEpoch(it) }
+                var appliedAny = false
+                var deferredAny = false
                 for (epoch in epochs) {
+                    val alreadyRecorded =
+                        storedWipeEpochs(store)
+                            .any { it.id == epoch.id }
                     recordWipeEpoch(store, epoch)
-                    applyWipeLocally(ctx, store, epoch)
+                    val originatedHere =
+                        senderDeviceId == own.deviceId
+                    val freshness = epochFreshness(
+                        epoch.at, priorContact)
+                    when {
+                        epoch.id in
+                            store.undoneWipeEpochs -> {
+                            if (!alreadyRecorded)
+                                appendWipeEvent(store,
+                                    WipeEvent(epoch.id,
+                                        senderLabel,
+                                        epoch.categories,
+                                        epoch.level, epoch.at,
+                                        nowMs, freshness,
+                                        "recorded only — " +
+                                            "this wipe was " +
+                                            "undone"))
+                        }
+                        originatedHere ||
+                            epoch.id in
+                                store.appliedWipeEpochs -> {
+                            if (originatedHere)
+                                store.appliedWipeEpochs =
+                                    store.appliedWipeEpochs +
+                                        epoch.id
+                            if (!alreadyRecorded)
+                                appendWipeEvent(store,
+                                    WipeEvent(epoch.id,
+                                        senderLabel,
+                                        epoch.categories,
+                                        epoch.level, epoch.at,
+                                        nowMs, freshness,
+                                        "recorded only — " +
+                                            "already " +
+                                            "applied here"))
+                        }
+                        epoch.id in
+                            store.declinedWipeEpochs -> {
+                            if (!alreadyRecorded)
+                                appendWipeEvent(store,
+                                    WipeEvent(epoch.id,
+                                        senderLabel,
+                                        epoch.categories,
+                                        epoch.level, epoch.at,
+                                        nowMs, freshness,
+                                        "recorded only — " +
+                                            "you declined " +
+                                            "this wipe " +
+                                            "here"))
+                        }
+                        epochNeedsConsent(epoch, freshness,
+                            originatedHere) -> {
+                            appendWipeEvent(store,
+                                WipeEvent(epoch.id,
+                                    senderLabel,
+                                    epoch.categories,
+                                    epoch.level, epoch.at,
+                                    nowMs, freshness,
+                                    "waiting for your " +
+                                        "decision in " +
+                                        "Privacy & wipe"))
+                            addPendingWipeEpoch(store,
+                                PendingWipeEpoch(epoch,
+                                    senderLabel, nowMs,
+                                    freshness))
+                            deferredAny = true
+                        }
+                        else -> {
+                            appendWipeEvent(store,
+                                WipeEvent(epoch.id,
+                                    senderLabel,
+                                    epoch.categories,
+                                    epoch.level, epoch.at,
+                                    nowMs, freshness,
+                                    "applied"))
+                            applyWipeEpochScoped(ctx,
+                                store, epoch)
+                            store.appliedWipeEpochs =
+                                store.appliedWipeEpochs +
+                                    epoch.id
+                            appliedAny = true
+                        }
+                    }
                 }
-                if (epochs.isNotEmpty())
+                if (appliedAny)
                     store.wipeStatus =
                         "Wipe applied on this phone " +
                             "in Boo(k) Launcher."
+                if (deferredAny)
+                    store.wipeStatus =
+                        "A wipe from another Boo(k) " +
+                            "app is waiting for your " +
+                            "decision in Privacy & " +
+                            "wipe. Nothing was deleted."
                 val guard = storedWipeEpochs(store)
                 val fresh = incoming.filter {
                     !wipeRejectsRecord(it, guard) }
+                // v216 (crash-loop fix): consume must
+                // CONVERGE — the answer-publish at the
+                // end fires only when this consume
+                // actually changed local state. v215
+                // answered every package, and with the
+                // publish dedupe gate dead the exchange
+                // had no fixed point.
+                var changed = false
                 if (!paused &&
-                        store.receiveBrowsingSuggestions)
+                        store.receiveBrowsingSuggestions) {
+                    val beforeBrowser =
+                        store.browserRecords
+                    val beforeForeign =
+                        store.foreignRecords
                     applyBrowserSuggestions(store, fresh)
+                    if (store.browserRecords !=
+                            beforeBrowser ||
+                        store.foreignRecords !=
+                            beforeForeign)
+                        changed = true
+                }
                 // v160 Intent Profile: canonical
                 // ciphertext record (plus legacy
                 // receive forms), decrypted with this
@@ -1968,8 +2307,10 @@ fun consumeSyncFromApp(ctx: Context,
                         next = applyIntentProfileRecord(
                             next, r, own.deviceId,
                             { keystoreAgree(it) })
-                    if (next != current)
+                    if (next != current) {
                         storeIntentProfile(store, next)
+                        changed = true
+                    }
                 }
                 // v215 (§6 consumption): a sibling's
                 // concept-weights record becomes a
@@ -1989,12 +2330,26 @@ fun consumeSyncFromApp(ctx: Context,
                         if (r.category ==
                                 SyncCategory.INTENT.id &&
                             r.id == "concept-weights" &&
-                            !r.deleted)
-                            LearningStore.applyRemoteSnapshot(
-                                ctx, snapshotFromConceptFields(
-                                    u.originDeviceId, r.fields,
-                                    r.updatedAt,
-                                    knownConceptIds()))
+                            !r.deleted) {
+                            // v216 (rule 10): a sibling
+                            // serving OUR OWN origin's
+                            // snapshot back is holding a
+                            // copy of our profile — the
+                            // undo restore source.
+                            if (u.originDeviceId ==
+                                own.deviceId)
+                                recordUndoCopy(store, r,
+                                    senderLabel)
+                            if (LearningStore
+                                    .applyRemoteSnapshot(
+                                        ctx,
+                                        snapshotFromConceptFields(
+                                            u.originDeviceId,
+                                            r.fields,
+                                            r.updatedAt,
+                                            knownConceptIds())))
+                                changed = true
+                        }
                     }
                 }
                 // v215 (Addendum S): a sibling's
@@ -2018,25 +2373,30 @@ fun consumeSyncFromApp(ctx: Context,
                                 "searchProviderId"],
                             searchProviders.map { it.id }
                                 .toSet())
-                        if (adopted != null)
+                        if (adopted != null &&
                             prefs.adoptSearchProvider(adopted,
                                 siblingAppDisplayName(
-                                    sender.appPackage))
+                                    sender.appPackage)))
+                            changed = true
                     }
                 }
                 store.lastAt = System.currentTimeMillis()
-                store.lastStatus = if (epochs.isNotEmpty())
-                    store.wipeStatus
-                else if (paused)
-                    "Intent Network is paused."
-                else "Synced with " +
-                    "${sender.identity.deviceName} " +
-                    "on this device just now."
+                store.lastStatus =
+                    if (appliedAny || deferredAny)
+                        store.wipeStatus
+                    else if (paused)
+                        "Intent Network is paused."
+                    else "Synced with " +
+                        "${sender.identity.deviceName} " +
+                        "on this device just now."
                 refreshBrowsingForNow(ctx, store)
                 // Answer with our suggestions so both
                 // sides converge in one exchange
                 // (publish honours its own toggles).
-                if (!paused)
+                // v216: ONLY when this consume changed
+                // something — an answer to an unchanged
+                // package is the loop's other gear.
+                if (!paused && changed)
                     publishSyncToBrowser(ctx, store)
                 store.lastStatus
             }
@@ -2130,6 +2490,10 @@ class SyncAppReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context,
                            intent: Intent?) {
         if (intent?.action != SYNC_APP_ACTION) return
+        // v216 (crash-loop fix): safe mode gates the
+        // receiver too — while armed, a sync broadcast
+        // starts no work at all.
+        if (!syncWorkAllowed(ctx)) return
         val pkg = intent.getStringExtra("bookSyncPackage")
         if (pkg.isNullOrBlank() ||
                 !pkg.startsWith("BOOKSYNC/")) return
@@ -2138,8 +2502,12 @@ class SyncAppReceiver : BroadcastReceiver() {
             try {
                 consumeSyncFromApp(ctx,
                     BookSyncStore(ctx), pkg)
-            } catch (e: Exception) {
-                // Never crash the launcher for sync.
+            } catch (e: Throwable) {
+                // Never crash the launcher for sync —
+                // v216: Throwable, not just Exception,
+                // so an Error in the sync workload
+                // drops the cycle instead of killing
+                // the process and arming the loop.
             } finally { pending.finish() }
         }.start()
     }
@@ -2148,13 +2516,15 @@ class SyncAppReceiver : BroadcastReceiver() {
 /** Kick same-device sync: discover, auto-join,
  *  publish, refresh For now. Background, no UI. */
 fun kickSameDeviceSync(ctx: Context) {
+    if (!syncWorkAllowed(ctx)) return
     Thread {
         try {
             val store = BookSyncStore(ctx)
             joinSameDeviceApps(ctx, store)
             refreshBrowsingForNow(ctx, store)
-        } catch (e: Exception) {
-            // Sync must never break the launcher.
+        } catch (e: Throwable) {
+            // Sync must never break the launcher —
+            // v216: Throwable, as in the receiver.
         }
     }.start()
 }

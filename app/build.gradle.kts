@@ -81,13 +81,29 @@ android {
     //  - release: sideload/GitHub APK, pinned debug key,
     //    direct update over v130 and every build since v54.
     //  - playRelease: identical release settings
-    //    (initWith release) but signed with the upload
-    //    key; bundlePlayRelease is the AAB for Play.
-    // The Play certificate therefore differs from the
-    // sideload certificate: a Play-signed install will
-    // NOT update a sideloaded install (or vice versa)
-    // without uninstalling first. Export settings
-    // (v130) before switching channels.
+    //    (initWith release); bundlePlayRelease is the
+    //    AAB for Play.
+    // v214 (signing reconciliation, Dept: Release
+    // verified): Play's registered upload key for
+    // com.walhsys.foldduo IS the pinned key
+    // (b0421d87…25abc) — proven by acceptance history:
+    // Play accepted and published the pin-signed AABs
+    // v131–v139, and Play only accepts the registered
+    // upload key. The playRelease build type used to
+    // OVERRIDE the inherited signing with the `upload`
+    // config (signing/upload.keystore, cert
+    // 7E:04:7E:DA…) — the wrong line: a
+    // bundlePlayRelease AAB would have been rejected
+    // by Play, or worse, split the channel identities.
+    // The override is removed: playRelease now signs
+    // EXACTLY like release (the pinned keystore via
+    // the `debug` signing config, when present), so
+    // the Play certificate EQUALS the sideload
+    // certificate. The `upload` signing config above
+    // is left defined but is no longer wired to any
+    // build type. Verified by execution in the v214
+    // HANDOVER (bundlePlayRelease AAB cert printed
+    // before/after).
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -101,11 +117,9 @@ android {
         create("playRelease") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            if (file("../signing/release.properties").exists())
-                signingConfig =
-                    signingConfigs.getByName("upload")
-            else
-                signingConfig = null
+            // v214: NO signing override — the
+            // inherited pinned config stands
+            // (see the note above).
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

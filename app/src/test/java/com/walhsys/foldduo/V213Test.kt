@@ -98,12 +98,20 @@ class V213Test {
             CapsuleWindowPresenter.Sheet,
             capsuleWindowPresenterFor(
                 CapsuleWindowKind.Expanded))
+        // v214 SUPERSESSION (recorded here,
+        // per precedent): the single
+        // Standing presenter split into one
+        // presenter per small kind when
+        // Pancake got its own standing
+        // window — Mini -> StandingMini,
+        // Pancake -> StandingPancake.
         assertEquals(
-            CapsuleWindowPresenter.Standing,
+            CapsuleWindowPresenter.StandingMini,
             capsuleWindowPresenterFor(
                 CapsuleWindowKind.Mini))
         assertEquals(
-            CapsuleWindowPresenter.Standing,
+            CapsuleWindowPresenter
+                .StandingPancake,
             capsuleWindowPresenterFor(
                 CapsuleWindowKind.Pancake))
         assertEquals(
@@ -173,16 +181,24 @@ class V213Test {
         val mini = key(CapsuleWindowKind.Mini)
         val pancake = key(
             CapsuleWindowKind.Pancake)
-        // Mini <-> Pancake both ways, and
-        // the at-rest steps at Mini (anchor,
-        // badge width, undo span): one
-        // window, an in-place sync.
+        // v214 SUPERSESSION (recorded here,
+        // per precedent): Mini <-> Pancake
+        // no longer stays inside ONE window
+        // — §73 convicted the in-place
+        // resize that executed it, and the
+        // crossing is now the SmallHandoff
+        // between the two standing windows
+        // (V214Test executes the split
+        // table). The at-rest steps at a
+        // kind (anchor, badge width, undo
+        // span) still stay inside that
+        // kind's own window: StandingSync.
         assertEquals(
-            CapsuleWindowRoute.StandingSync,
+            CapsuleWindowRoute.SmallHandoff,
             route(mini, pancake,
                 presents = true))
         assertEquals(
-            CapsuleWindowRoute.StandingSync,
+            CapsuleWindowRoute.SmallHandoff,
             route(pancake, mini,
                 presents = true))
         assertEquals(
@@ -332,10 +348,19 @@ class V213Test {
             mini.copy(anchorPx = 132))    // anchor step at rest
         seen += step(mini, hidden)        // events empty
         seen += step(hidden, mini)        // next pop-up
+        // v214 SUPERSESSION: the dwell and
+        // the summon (Mini <-> Pancake) are
+        // SmallHandoffs now, not
+        // StandingSyncs (see the note in
+        // smallKindJourneysStayInsideThe-
+        // StandingWindow). The episode's
+        // bookkeeping is unchanged: a
+        // SmallHandoff leaves the standing
+        // set presenting.
         assertEquals(listOf(
             CapsuleWindowRoute.ShowStanding,
-            CapsuleWindowRoute.StandingSync,
-            CapsuleWindowRoute.StandingSync,
+            CapsuleWindowRoute.SmallHandoff,
+            CapsuleWindowRoute.SmallHandoff,
             CapsuleWindowRoute.ExpansionHandoff,
             CapsuleWindowRoute.LandingHandoff,
             CapsuleWindowRoute.StandingSync,

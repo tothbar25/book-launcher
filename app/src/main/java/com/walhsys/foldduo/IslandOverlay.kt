@@ -1140,7 +1140,37 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // overlay start — every journey then
     // takes the pre-v213 SheetPath and the
     // build behaves as v212, C2 included.
+    // v214: this window serves MINI only;
+    // Pancake has its own standing window
+    // (pancakeRoot, below) — one window per
+    // small kind, so no window is ever
+    // resized at a settle beat (the v213
+    // single-window Mini -> Pancake
+    // in-place resize is the convicted
+    // pancake bounce — see the
+    // capsule-v213-pancake-bounce trace).
     private var miniRoot: ComposeView? = null
+    // v214: THE PANCAKE STANDING WINDOW —
+    // the second standing window, serving
+    // Pancake only, born, kept and rebuilt
+    // exactly as miniRoot is. The Mini ->
+    // Pancake settle is a handoff between
+    // the two standing windows (route
+    // SmallHandoff): this window is already
+    // at the pancake rect and already
+    // presenting the settled sliver (both
+    // surfaces run the same squash drivers
+    // from the same target flip), so the
+    // settle shows it and retires miniRoot
+    // — no birth, no resize, no removal at
+    // the beat. Null only when its birth
+    // failed; the standing set then counts
+    // as not alive and every small-kind
+    // journey takes the SheetPath, exactly
+    // as a failed miniRoot birth did in
+    // v213.
+    private var pancakeRoot: ComposeView? =
+        null
     // v213: the standing window is the
     // window actually presenting the small
     // kinds right now (set at a landing
@@ -1153,6 +1183,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // born at the applied geometry and
     // presents whatever it is, as pre-v213).
     // The route's ACTUAL-presenter input.
+    // v214: the flag covers the standing
+    // SET (either small-kind window);
+    // which of the two presents is read
+    // from the applier's applied kind
+    // beside it.
     private var standingPresents = false
     // v213: a pending handoff's pair — the
     // window that must RETIRE (hide, never
@@ -1184,6 +1219,65 @@ class IslandOverlayService : Service(), LifecycleOwner,
         CapsuleBranchWitness? = null
     private var lastMiniBranchScreenRect:
         IntArray? = null
+    // v214: the pancake standing window's
+    // own witness store, a third beside
+    // the sheet's and the mini window's —
+    // a witness line about one window
+    // never carries another window's
+    // content rect.
+    private var lastPancakeBranchWitness:
+        CapsuleBranchWitness? = null
+    private var lastPancakeBranchScreenRect:
+        IntArray? = null
+
+    /** v214: the standing window serving
+     *  [kind] (Mini -> miniRoot, Pancake ->
+     *  pancakeRoot), or null for the sheet
+     *  kinds and for a standing window
+     *  whose birth failed. */
+    private fun standingWindowFor(
+            kind: CapsuleWindowKind):
+            ComposeView? = when (kind) {
+        CapsuleWindowKind.Mini -> miniRoot
+        CapsuleWindowKind.Pancake ->
+            pancakeRoot
+        else -> null
+    }
+
+    /** v214: the standing set is alive
+     *  only when BOTH small-kind windows
+     *  were born — a half-born set serves
+     *  nothing, and every small-kind
+     *  journey takes the SheetPath (the
+     *  v213 fallback discipline, widened
+     *  to the pair). The route's
+     *  INTENDED-presenter input. */
+    private fun standingSetAlive(): Boolean =
+        miniRoot != null && pancakeRoot != null
+
+    /** v214: the witness window rect an
+     *  apply line carries when the apply
+     *  SET explicit-X params (gravity
+     *  TOP|LEFT): the rect the apply wrote,
+     *  in place of the frame view's live
+     *  location — which in the same beat
+     *  still reads the PRE-apply frame
+     *  (the relayout traversal has not
+     *  run), the one-beat lag the v213
+     *  witness showed on every settle
+     *  line. Null for gravity-placed
+     *  params, whose set values are not a
+     *  screen rect: those lines keep the
+     *  measured reading. */
+    private fun appliedRectOf(
+            want: WindowManager.LayoutParams):
+            IntArray? =
+        if (want.gravity ==
+                (android.view.Gravity.TOP or
+                    android.view.Gravity.LEFT))
+            intArrayOf(want.x, want.y,
+                want.width, want.height)
+        else null
     // v213: which window's surface opened
     // the touch stream the applier is
     // currently gated on. Two surfaces are
@@ -1228,6 +1322,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 "capsule-standing birth" +
                     " failed at overlay start" +
                     " — SheetPath fallback")
+        // v214: the pancake standing window
+        // is born with the set too, on the
+        // same terms (its failure is not
+        // fatal either — the set counts as
+        // not alive and the SheetPath
+        // serves the small kinds).
+        if (!buildPancakeWindow())
+            DiagLog.log(this,
+                "capsule-standing-pancake" +
+                    " birth failed at overlay" +
+                    " start — SheetPath fallback")
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         IslandState.onChanged = { scope.launch { refresh() } }
@@ -1420,6 +1525,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
             try { wm.removeView(it) }
             catch (e: Exception) { } }
         miniRoot = null
+        // v214: the pancake standing window
+        // comes down with the set too.
+        pancakeRoot?.let {
+            try { it.disposeComposition() }
+            catch (e: Exception) { }
+            try { wm.removeView(it) }
+            catch (e: Exception) { } }
+        pancakeRoot = null
         standingPresents = false
         touchStreamSource = null
         viewModelStore.clear()
@@ -2216,6 +2329,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 miniRoot = oldMini
             }
         }
+        // v214: the pancake standing window
+        // is re-added above the fresh sheet
+        // window on the same terms.
+        val oldPancake = pancakeRoot
+        if (oldPancake != null) {
+            pancakeRoot = null
+            if (buildPancakeWindow()) {
+                try { oldPancake.disposeComposition() }
+                catch (e: Exception) { }
+                try { wm.removeView(oldPancake) }
+                catch (e: Exception) { }
+                resetTouchStreamFrom(oldPancake)
+            } else {
+                pancakeRoot = oldPancake
+            }
+        }
     }
 
     /** v176: force-restart the overlay windows in
@@ -2275,6 +2404,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
             resetTouchStreamFrom(oldMini)
         } else {
             miniRoot = oldMini
+        }
+        // v214: the pancake standing window
+        // is rebuilt with the set on the
+        // same terms as the mini window's.
+        val oldPancake = pancakeRoot
+        pancakeRoot = null
+        if (buildPancakeWindow()) {
+            oldPancake?.let {
+                try { it.disposeComposition() }
+                catch (e: Exception) { }
+                try { wm.removeView(it) }
+                catch (e: Exception) { } }
+            resetTouchStreamFrom(oldPancake)
+        } else {
+            pancakeRoot = oldPancake
         }
         applyTarget(overlayTarget, "rebuild")
         old?.let {
@@ -2837,8 +2981,31 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  Assigns miniRoot only on success;
      *  returns false (field untouched) when
      *  the add fails, so a caller swapping
-     *  windows can restore the old one. */
-    private fun buildMiniWindow(): Boolean {
+     *  windows can restore the old one.
+     *  v214: generalised to
+     *  buildStandingWindow(kind) — the SAME
+     *  builder births both standing windows
+     *  (their surfaces are identical: both
+     *  compose the small-kind surface from
+     *  the shared target state; only the
+     *  birth rect and the assigned field
+     *  differ). buildMiniWindow /
+     *  buildPancakeWindow are the two
+     *  wrappers the call sites name. */
+    private fun buildMiniWindow(): Boolean =
+        buildStandingWindow(
+            CapsuleWindowKind.Mini)
+
+    /** v214: build the PANCAKE standing
+     *  window (see buildMiniWindow). */
+    private fun buildPancakeWindow():
+            Boolean =
+        buildStandingWindow(
+            CapsuleWindowKind.Pancake)
+
+    private fun buildStandingWindow(
+            kind: CapsuleWindowKind):
+            Boolean {
         val prefs = PrefsStore.get(this)
         val view = ComposeView(this)
         view.apply {
@@ -3003,26 +3170,39 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 }
             }
         }
-        val applied = windowApplier.applied
-        val birthKind = if (applied ==
-                CapsuleWindowKind.Mini ||
-                applied ==
-                    CapsuleWindowKind.Pancake)
-            applied else CapsuleWindowKind.Mini
+        // v214: each standing window is born
+        // at its OWN kind's rect (v213's one
+        // window took the applied small
+        // kind's). A rebuild during the
+        // other kind's span leaves this
+        // window hidden at its own rect; its
+        // next route syncs it while hidden
+        // before any show, exactly as the
+        // landing/show paths already do, so
+        // the birth rect is never presented
+        // stale.
+        val birthKind = kind
         val birthParams = standingWindowParams(
             birthKind, overlayPhase, prefs)
         return try {
             wm.addView(view, birthParams)
             DiagLog.log(this,
                 overlayGeometryBirthDiagLine(
-                    via = "standing",
+                    via = if (kind ==
+                            CapsuleWindowKind
+                                .Pancake)
+                        "standing-pancake"
+                    else "standing",
                     width = birthParams.width,
                     height = birthParams.height,
                     x = birthParams.x,
                     y = birthParams.y,
                     gravity = birthParams.gravity,
                     applied = birthKind.toString()))
-            miniRoot = view
+            if (kind ==
+                    CapsuleWindowKind.Pancake)
+                pancakeRoot = view
+            else miniRoot = view
             true
         } catch (e: Exception) { false }
     }
@@ -3301,11 +3481,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
         when (windowApplier.applied) {
             CapsuleWindowKind.Expanded ->
                 CapsuleWindowPresenter.Sheet
-            CapsuleWindowKind.Mini,
+            CapsuleWindowKind.Mini ->
+                if (standingPresents)
+                    CapsuleWindowPresenter
+                        .StandingMini
+                else CapsuleWindowPresenter
+                    .Sheet
             CapsuleWindowKind.Pancake ->
                 if (standingPresents)
                     CapsuleWindowPresenter
-                        .Standing
+                        .StandingPancake
                 else CapsuleWindowPresenter
                     .Sheet
             CapsuleWindowKind.Hidden ->
@@ -3313,12 +3498,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
         }
 
     /** v213: the view currently presenting
-     *  the applied kind, or null at Hidden. */
+     *  the applied kind, or null at Hidden.
+     *  v214: the standing presenters map to
+     *  their own windows. */
     private fun presentingView(): View? =
         when (appliedPresenter()) {
             CapsuleWindowPresenter.Sheet -> root
-            CapsuleWindowPresenter.Standing ->
-                miniRoot
+            CapsuleWindowPresenter
+                .StandingMini -> miniRoot
+            CapsuleWindowPresenter
+                .StandingPancake -> pancakeRoot
             CapsuleWindowPresenter.None -> null
         }
 
@@ -3704,8 +3893,20 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 mini.visibility = if (visible &&
                         presenter ==
                             CapsuleWindowPresenter
-                                .Standing)
+                                .StandingMini)
                     View.VISIBLE else View.GONE
+            }
+            // v214: the pancake standing
+            // window shows only on its own
+            // span, on the same terms.
+            pancakeRoot?.let { pancake ->
+                pancake.visibility =
+                    if (visible &&
+                        presenter ==
+                            CapsuleWindowPresenter
+                                .StandingPancake)
+                        View.VISIBLE
+                    else View.GONE
             }
             touchRoot?.let { proxy ->
                 proxy.visibility = view.visibility
@@ -3747,10 +3948,16 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // (the exact-rect slack reading,
         // always: its content top inside the
         // window is the slack by design).
-        miniRoot?.let { mini ->
-            if (standingPresents)
-                mini.post {
-                    applyCapsuleExclusion(mini,
+        // v214: whichever standing window
+        // presents takes the exclusion (the
+        // presenting view, when it is one of
+        // the standing pair).
+        presentingView()?.let { presenter ->
+            if (presenter === miniRoot ||
+                    presenter === pancakeRoot)
+                presenter.post {
+                    applyCapsuleExclusion(
+                        presenter,
                         overlayPhase) } }
         armDwell(target)
     }
@@ -3842,6 +4049,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     loc[0] + witness.windowX,
                     loc[1] + witness.windowY,
                     witness.width, witness.height)
+        } else if (view === pancakeRoot) {
+            // v214: the pancake standing
+            // window's own store.
+            lastPancakeBranchWitness = witness
+            lastPancakeBranchScreenRect =
+                intArrayOf(
+                    loc[0] + witness.windowX,
+                    loc[1] + witness.windowY,
+                    witness.width, witness.height)
         } else {
             lastBranchWitness = witness
             lastBranchWitnessView = view
@@ -3903,7 +4119,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  locations, changes no decision. */
     private fun emitContentWitness(
             trigger: String,
-            frameView: View? = null) {
+            frameView: View? = null,
+            appliedRect: IntArray? = null) {
         val frame = frameView ?: root ?: return
         val loc = IntArray(2)
         frame.getLocationOnScreen(loc)
@@ -3911,11 +4128,29 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // are the FRAME window's own last
         // branch report (its store — see
         // onBranchWitness), never the other
-        // window's.
+        // window's. v214: three stores now
+        // (sheet / mini / pancake).
         val isMini = frame === miniRoot
-        val rect = if (isMini)
-            lastMiniBranchScreenRect
-        else lastBranchScreenRect
+        val isPancake = frame === pancakeRoot
+        val rect = when {
+            isMini -> lastMiniBranchScreenRect
+            isPancake ->
+                lastPancakeBranchScreenRect
+            else -> lastBranchScreenRect
+        }
+        // v214: an apply line carries the
+        // rect the apply SET (appliedRect,
+        // passed for explicit-X params)
+        // instead of the frame's live
+        // location/size: in the same beat
+        // the live values still read the
+        // PRE-apply frame (the relayout
+        // traversal has not run) — the
+        // one-beat lag that made every v213
+        // settle line report the old
+        // window. Lines without an apply
+        // (branch / presented beats) keep
+        // the live reading.
         DiagLog.log(this,
             capsuleContentWitnessDiagLine(
                 trigger = trigger,
@@ -3923,14 +4158,22 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 contentY = rect?.get(1),
                 contentW = rect?.get(2),
                 contentH = rect?.get(3),
-                windowX = loc[0],
-                windowY = loc[1],
-                windowW = frame.width,
-                windowH = frame.height,
+                windowX = appliedRect?.get(0)
+                    ?: loc[0],
+                windowY = appliedRect?.get(1)
+                    ?: loc[1],
+                windowW = appliedRect?.get(2)
+                    ?: frame.width,
+                windowH = appliedRect?.get(3)
+                    ?: frame.height,
                 sheet = sheetActive,
-                witness = if (isMini)
-                    lastMiniBranchWitness
-                else lastBranchWitness))
+                witness = when {
+                    isMini ->
+                        lastMiniBranchWitness
+                    isPancake ->
+                        lastPancakeBranchWitness
+                    else -> lastBranchWitness
+                }))
     }
 
     /** v212 C2: issue the deferred removal
@@ -3995,10 +4238,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // landed pill on the anchor line).
         if (retiring === root)
             sheetActive = false
-        if (incoming === miniRoot)
-            standingPresents = true
-        if (retiring === miniRoot)
-            standingPresents = false
+        // v214: ONE assignment, computed
+        // from the incoming window: the
+        // standing set presents iff the
+        // incoming window is one of its
+        // pair. (v213's two conditional
+        // writes assumed the incoming is
+        // never itself a standing window
+        // while the outgoing also is — a
+        // standing -> standing handoff
+        // (SmallHandoff) would have set
+        // the flag true and then cleared
+        // it again in the same beat.)
+        standingPresents =
+            incoming === miniRoot ||
+                incoming === pancakeRoot
         emitContentWitness(trigger, incoming)
     }
 
@@ -4068,6 +4322,36 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // flushPendingRetirements.
         flushPendingRetirements()
         val previousKey = lastExecutedKey
+        // v214: the ROUTE for this command is
+        // decided FIRST (capsuleWindowRoute,
+        // the pure table) — before the
+        // execute line below, because the
+        // line's visible field reads the
+        // window presenting the PREVIOUS
+        // kind, which the route's inputs
+        // already name. (v213 computed the
+        // route after the line and read the
+        // SHEET window's visibility for
+        // every command: through a standing
+        // span the sheet is GONE, so every
+        // settle execute carried visible=
+        // false while the state read
+        // shown=true — the inconsistency
+        // the §73 log showed. The route
+        // decision itself is unchanged by
+        // the move: same inputs, same
+        // table.)
+        val route = capsuleWindowRoute(
+            previousKey, cmd.key,
+            standingAlive = standingSetAlive(),
+            standingPresents =
+                standingPresents)
+        val previousView =
+            if (previousKey != null &&
+                    standingPresents)
+                standingWindowFor(
+                    previousKey.kind) ?: view
+            else view
         // v208 (S2): EVERY executed command
         // leaves this line, whichever executor
         // runs it — the rebuild branch wrote
@@ -4087,7 +4371,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 oldKey = previousKey,
                 newKey = cmd.key,
                 phase = overlayPhase,
-                visible = view.visibility ==
+                visible = previousView
+                    .visibility ==
                     View.VISIBLE))
         // v209 (S3): when an executed command's
         // miniW steps from the last EXECUTED
@@ -4133,18 +4418,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     lastDeriveWitnessKeys =
                         plan.shownKeys } }
         }
-        // v213: the ROUTE for this command —
-        // which window takes it, and by
-        // which executor (capsuleWindowRoute,
-        // the pure table). Decided before
-        // any window is touched, from the
-        // last executed latch and the
-        // standing window's actual state.
-        val route = capsuleWindowRoute(
-            previousKey, cmd.key,
-            standingAlive = miniRoot != null,
-            standingPresents =
-                standingPresents)
+        // (The route was decided above,
+        // before the execute line — v214.)
         // v212 (a): the Expanded -> Mini
         // journey derives its X from the
         // OUTGOING sheet window's own measured
@@ -4196,7 +4471,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     .ExpansionHandoff ->
                     handled =
                         executeExpansionHandoff(
-                            cmd)
+                            cmd, previousKey)
+                CapsuleWindowRoute
+                    .SmallHandoff ->
+                    handled =
+                        executeSmallHandoff(
+                            cmd, previousKey)
                 CapsuleWindowRoute
                     .StandingSync -> {
                     sheetActive = cmd.key.sheet
@@ -4205,7 +4485,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 CapsuleWindowRoute
                     .RetireStanding -> {
                     sheetActive = cmd.key.sheet
-                    retireStandingWindow(cmd)
+                    retireStandingWindow(cmd,
+                        previousKey)
                 }
                 CapsuleWindowRoute
                     .ShowStanding -> {
@@ -4319,11 +4600,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
     private fun executeLandingHandoff(
             cmd: CapsuleGeometryCommand):
             Boolean {
-        val mini = miniRoot ?: return false
+        // v214: the incoming window is the
+        // standing window FOR THE COMMAND'S
+        // KIND (Mini -> miniRoot, Pancake ->
+        // pancakeRoot) — an Expanded ->
+        // Pancake landing now hands the span
+        // to the pancake window directly.
+        val mini = standingWindowFor(
+            cmd.key.kind) ?: return false
         val prefs = PrefsStore.get(this)
-        syncWindowParams(mini,
-            standingWindowParams(cmd.key.kind,
-                overlayPhase, prefs),
+        val want = standingWindowParams(
+            cmd.key.kind, overlayPhase, prefs)
+        syncWindowParams(mini, want,
             diagVia = cmd.via,
             diagTarget = overlayTarget.toString(),
             diagApplied = cmd.key.kind.toString(),
@@ -4336,7 +4624,110 @@ class IslandOverlayService : Service(), LifecycleOwner,
         handoffRetireView = root
         handoffPresentedView = mini
         presentBeforeRemove.arm()
-        emitContentWitness("apply", mini)
+        emitContentWitness("apply", mini,
+            appliedRectOf(want))
+        return true
+    }
+
+    /** v214: THE SMALL HANDOFF — the Mini
+     *  <-> Pancake crossing, executed as a
+     *  handoff between the two standing
+     *  windows. This is the fix for the
+     *  §73 pancake bounce: v213 executed
+     *  this step as an in-place params sync
+     *  (an updateViewLayout resize,
+     *  325x194 -> 94x189) on the presenting
+     *  window in the squash's settle beat —
+     *  the one window operation in the
+     *  journey, and the platform frame-
+     *  animates a presented resize as a
+     *  replayed squash/slide of the already
+     *  settled content (the v207 S1 / v211
+     *  conviction, twice recorded in this
+     *  tree). Here NOTHING is born, resized
+     *  or removed at the beat:
+     *  1. the INCOMING kind's standing
+     *     window is synced to the command's
+     *     exact rect while still HIDDEN —
+     *     an invisible window's sync
+     *     presents nothing, and its size
+     *     has tracked the plan at rest all
+     *     along, so the sync is normally a
+     *     no-op;
+     *  2. it is SHOWN. Both standing
+     *     surfaces run the same squash
+     *     drivers from the same target
+     *     flip, so the frame it presents is
+     *     the settled state at the exact
+     *     rect — the sliver (or the pill)
+     *     the outgoing window is showing
+     *     in the same frame, at the same
+     *     screen rect by the pinned-edge
+     *     construction: the overlap is
+     *     invisible by construction;
+     *  3. the OUTGOING window retires on
+     *     the incoming window's presented
+     *     signal through the shared
+     *     present-before-remove core. The
+     *     host adds the expansion's two-
+     *     frame-beat fallback for this
+     *     pair: the incoming window's
+     *     branch witness is not promised
+     *     in both directions (the pancake
+     *     window's minimised branch is not
+     *     composed at rest p=1 in the
+     *     reading the v213 witness
+     *     supported), and an outgoing
+     *     window left up would double the
+     *     pill. The witness line records
+     *     which trigger completed it.
+     *  The settle's timing is untouched:
+     *  the command still arrives at the
+     *  squash's settle beat (Mini ->
+     *  Pancake) and at the unsquash's flip
+     *  beat (Pancake -> Mini) — only the
+     *  window operation at the beat
+     *  changed. Returns false only if a
+     *  standing window vanished mid-beat;
+     *  the caller then falls back to the
+     *  v212 executor. */
+    private fun executeSmallHandoff(
+            cmd: CapsuleGeometryCommand,
+            previousKey: CapsuleGeometryKey?):
+            Boolean {
+        val incoming = standingWindowFor(
+            cmd.key.kind) ?: return false
+        val outgoing = previousKey?.let {
+            standingWindowFor(it.kind) }
+            ?: return false
+        val prefs = PrefsStore.get(this)
+        val want = standingWindowParams(
+            cmd.key.kind, overlayPhase, prefs)
+        syncWindowParams(incoming, want,
+            diagVia = cmd.via,
+            diagTarget = overlayTarget.toString(),
+            diagApplied = cmd.key.kind.toString(),
+            diagSheet = false,
+            diagIslandLeft = cmd.key.islandLeft)
+        incoming.visibility = View.VISIBLE
+        incoming.post {
+            applyCapsuleExclusion(incoming,
+                overlayPhase) }
+        handoffRetireView = outgoing
+        handoffPresentedView = incoming
+        presentBeforeRemove.arm()
+        incoming.postOnAnimation {
+            incoming.postOnAnimation {
+                if (presentBeforeRemove
+                        .isArmed &&
+                        handoffPresentedView ===
+                            incoming &&
+                        presentBeforeRemove
+                            .onPresented())
+                    completeHandoff(
+                        "framebeat") } }
+        emitContentWitness("apply", incoming,
+            appliedRectOf(want))
         return true
     }
 
@@ -4384,10 +4775,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *     completed the handoff, so the
      *     device log says which path ran. */
     private fun executeExpansionHandoff(
-            cmd: CapsuleGeometryCommand):
+            cmd: CapsuleGeometryCommand,
+            previousKey: CapsuleGeometryKey?):
             Boolean {
         val sheet = root ?: return false
-        if (miniRoot == null) return false
+        // v214: the retiring window is the
+        // standing window of the PREVIOUS
+        // kind (the mini window after a
+        // Mini span, the pancake window
+        // after a Pancake span).
+        val outgoing = previousKey?.let {
+            standingWindowFor(it.kind) }
+            ?: return false
         val prefs = PrefsStore.get(this)
         sheetActive = cmd.key.sheet
         syncWindowParams(sheet,
@@ -4404,7 +4803,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     overlayPhase, prefs)) }
         relatchDimsIfStale()
         sheet.visibility = View.VISIBLE
-        handoffRetireView = miniRoot
+        handoffRetireView = outgoing
         handoffPresentedView = sheet
         presentBeforeRemove.arm()
         sheet.postOnAnimation {
@@ -4421,40 +4820,50 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return true
     }
 
-    /** v213: a journey INSIDE the standing
-     *  window's span (Mini <-> Pancake, and
-     *  the at-rest steps at a small kind:
-     *  badge width, anchor, undo span) —
-     *  an in-place params sync on the
-     *  standing window. The Mini -> Pancake
-     *  step is a small -> small resize at
-     *  the squash's settle beat: the class
-     *  the traces convicted is the
-     *  full-screen -> small resize at a
-     *  landing (v211) and births at settle
-     *  beats (v207 S1) — this window's
-     *  content is the pill itself, its
-     *  rect steps between two small rects
-     *  on the same anchor line, and the
-     *  alternative (a second window for
-     *  Pancake, or a rebuild of this one)
-     *  would put a birth or a handoff on
-     *  the capsule's most frequent small
-     *  journey. The standing window is
-     *  never rebuilt by geometry. */
+    /** v213: a journey INSIDE one standing
+     *  window's span — the at-rest steps at
+     *  a small kind (badge width, anchor,
+     *  undo span) — an in-place params sync
+     *  on that kind's standing window.
+     *  v214: the Mini <-> Pancake crossing
+     *  no longer executes here. v213 routed
+     *  it through this sync (a small ->
+     *  small resize at the squash's settle
+     *  beat) on the reasoning recorded in
+     *  the v213 HANDOVER; §73 convicted
+     *  exactly that step — the platform
+     *  frame-animates even a small
+     *  presented resize at a settle — and
+     *  the crossing is now the SmallHandoff
+     *  between the two standing windows
+     *  (see executeSmallHandoff and the
+     *  capsule-v213-pancake-bounce trace).
+     *  What remains here steps a window
+     *  WITHIN its own kind, where the
+     *  window's content is the pill itself
+     *  and the rect steps between two
+     *  same-kind rects on the same anchor
+     *  line. A standing window is never
+     *  rebuilt by geometry. */
     private fun syncStandingWindow(
             cmd: CapsuleGeometryCommand) {
-        val mini = miniRoot ?: return
+        // v214: the window FOR THE COMMAND'S
+        // KIND — a same-kind step now (the
+        // Mini <-> Pancake crossing is the
+        // SmallHandoff, never this sync).
+        val mini = standingWindowFor(
+            cmd.key.kind) ?: return
         val prefs = PrefsStore.get(this)
-        syncWindowParams(mini,
-            standingWindowParams(cmd.key.kind,
-                overlayPhase, prefs),
+        val want = standingWindowParams(
+            cmd.key.kind, overlayPhase, prefs)
+        syncWindowParams(mini, want,
             diagVia = cmd.via,
             diagTarget = overlayTarget.toString(),
             diagApplied = cmd.key.kind.toString(),
             diagSheet = false,
             diagIslandLeft = cmd.key.islandLeft)
-        emitContentWitness("apply", mini)
+        emitContentWitness("apply", mini,
+            appliedRectOf(want))
     }
 
     /** v213: the standing window retires
@@ -4464,8 +4873,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  last presented; the next show
      *  re-derives them while hidden. */
     private fun retireStandingWindow(
-            cmd: CapsuleGeometryCommand) {
-        val mini = miniRoot ?: return
+            cmd: CapsuleGeometryCommand,
+            previousKey: CapsuleGeometryKey?) {
+        // v214: the retiring window is the
+        // PREVIOUS kind's (the command's own
+        // kind is Hidden, which has none).
+        val mini = previousKey?.let {
+            standingWindowFor(it.kind) }
+            ?: return
         mini.visibility = View.GONE
         standingPresents = false
         emitContentWitness("apply", mini)
@@ -4484,11 +4899,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  driver runs in this window. */
     private fun showStandingWindow(
             cmd: CapsuleGeometryCommand) {
-        val mini = miniRoot ?: return
+        // v214: the window FOR THE COMMAND'S
+        // KIND is the one shown.
+        val mini = standingWindowFor(
+            cmd.key.kind) ?: return
         val prefs = PrefsStore.get(this)
-        syncWindowParams(mini,
-            standingWindowParams(cmd.key.kind,
-                overlayPhase, prefs),
+        val want = standingWindowParams(
+            cmd.key.kind, overlayPhase, prefs)
+        syncWindowParams(mini, want,
             diagVia = cmd.via,
             diagTarget = overlayTarget.toString(),
             diagApplied = cmd.key.kind.toString(),
@@ -4499,7 +4917,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         mini.post {
             applyCapsuleExclusion(mini,
                 overlayPhase) }
-        emitContentWitness("apply", mini)
+        emitContentWitness("apply", mini,
+            appliedRectOf(want))
     }
 
     /** v207 S1: the rebuild executor — the

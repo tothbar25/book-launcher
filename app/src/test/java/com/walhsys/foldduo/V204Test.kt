@@ -422,7 +422,15 @@ class V204Test {
         // sheet-path + 2 expansion + 1
         // standing sync + 1 show + 1
         // retire = 8.
-        assertEquals(8, overlay.split(
+        // v214 SUPERSESSION (recorded here,
+        // per precedent): the SmallHandoff
+        // syncs the INCOMING standing window
+        // while it is still hidden, through
+        // the same single choke point — one
+        // more call site, the
+        // wm.updateViewLayout count above
+        // still 1. 8 + 1 small-handoff = 9.
+        assertEquals(9, overlay.split(
             "syncWindowParams(").size - 1)
         assertTrue(overlay.contains(
             "DiagLog.log(this,"))

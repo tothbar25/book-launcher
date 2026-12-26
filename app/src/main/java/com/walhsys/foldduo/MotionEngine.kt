@@ -844,21 +844,44 @@ class CapsulePresentBeforeRemove {
  *  ROUTE below, not by this table: this
  *  function states the design's intent,
  *  the route states what this command
- *  does about it. */
+ *  does about it.
+ *  v214 (capsule-v213-pancake-bounce
+ *  trace): the standing window is TWO
+ *  windows from this build on — one per
+ *  small kind (StandingMini /
+ *  StandingPancake), each born with the
+ *  window set and kept warm. v213 served
+ *  both small kinds from ONE window, so
+ *  the Mini -> Pancake settle resized
+ *  that window in place (325x194 ->
+ *  94x189 in one updateViewLayout at the
+ *  settle beat) and the platform's
+ *  frame-animated presentation of the
+ *  resize replayed a second squash of
+ *  the settled sliver — the pancake
+ *  bounce §73 filmed. With a window per
+ *  kind, no window is ever resized at a
+ *  settle beat: the settle is a handoff
+ *  (see SmallHandoff in the route). */
 enum class CapsuleWindowPresenter {
-    Sheet, Standing, None }
+    Sheet, StandingMini, StandingPancake,
+    None }
 
 /** v213: the presenter of [kind] in the
  *  standing-window design (see the enum).
- *  Pure. */
+ *  Pure.
+ *  v214: Mini and Pancake have their OWN
+ *  standing windows (see the enum). */
 fun capsuleWindowPresenterFor(
         kind: CapsuleWindowKind):
         CapsuleWindowPresenter = when (kind) {
     CapsuleWindowKind.Expanded ->
         CapsuleWindowPresenter.Sheet
-    CapsuleWindowKind.Mini,
+    CapsuleWindowKind.Mini ->
+        CapsuleWindowPresenter.StandingMini
     CapsuleWindowKind.Pancake ->
-        CapsuleWindowPresenter.Standing
+        CapsuleWindowPresenter
+            .StandingPancake
     CapsuleWindowKind.Hidden ->
         CapsuleWindowPresenter.None
 }
@@ -881,14 +904,48 @@ fun capsuleWindowPresenterFor(
  *    this path, so the v212 behaviour
  *    (C2 included) survives intact as
  *    the fallback, journey for journey.
- *  - StandingSync: both kinds are the
- *    standing window's and it is already
- *    presenting — an in-place params
- *    sync on the standing window (the
- *    Mini <-> Pancake size step, badge /
- *    anchor / undo steps at rest). No
- *    birth, no rebuild: the standing
- *    window is never reborn by geometry.
+ *  - StandingSync: the command stays
+ *    inside ONE standing window (a
+ *    same-kind step: a badge / anchor /
+ *    undo step at a small kind) — an
+ *    in-place params sync on that
+ *    window. No birth, no rebuild: a
+ *    standing window is never reborn by
+ *    geometry. (v213 also routed the
+ *    Mini <-> Pancake size step here;
+ *    v214 moved that step to
+ *    SmallHandoff — the in-place resize
+ *    it executed at the squash's settle
+ *    beat is the convicted pancake
+ *    bounce, see the trace.)
+ *  - SmallHandoff (v214): the command
+ *    crosses between the two standing
+ *    windows (Mini -> Pancake at the
+ *    squash's settle beat, Pancake ->
+ *    Mini at the unsquash's flip beat):
+ *    the incoming kind's standing
+ *    window — already at its exact
+ *    rect, already presenting the
+ *    settled state, because both
+ *    surfaces run the same drivers
+ *    from the same target flip — is
+ *    SHOWN, and the outgoing window
+ *    retires on its presented signal
+ *    through the same
+ *    CapsulePresentBeforeRemove core
+ *    (the host adds the expansion's
+ *    two-frame-beat fallback for this
+ *    pair: the Pancake window's
+ *    minimised branch is not composed
+ *    at rest p=1, so its branch
+ *    witness cannot be promised).
+ *    NO window is born, resized or
+ *    removed at the beat — the settle
+ *    executes no updateViewLayout on
+ *    the presenting window at all,
+ *    which is the whole point: the
+ *    platform has no resize to
+ *    frame-animate.
  *  - LandingHandoff: the sheet window
  *    presents the previous kind, the
  *    standing window takes the new one
@@ -955,16 +1012,19 @@ fun capsuleWindowPresenterFor(
 enum class CapsuleWindowRoute {
     SheetPath, StandingSync, LandingHandoff,
     ExpansionHandoff, RetireStanding,
-    ShowStanding }
+    ShowStanding,
+    // v214: Mini <-> Pancake crosses
+    // between the two standing windows.
+    SmallHandoff }
 
 /** v213: the route for one command.
- *  [standingAlive] — a standing window
- *  exists (born at overlay start and not
+ *  [standingAlive] — the standing windows
+ *  exist (born at overlay start and not
  *  since destroyed); it decides the new
  *  kind's INTENDED presenter (a small
- *  kind intends the standing window only
- *  if there is one). [standingPresents]
- *  — the standing window is the window
+ *  kind intends its standing window only
+ *  if the set is alive). [standingPresents]
+ *  — the standing set is the window set
  *  actually presenting the small kinds
  *  right now; it decides the PREVIOUS
  *  kind's ACTUAL presenter (after a
@@ -973,7 +1033,10 @@ enum class CapsuleWindowRoute {
  *  follow are its SheetPath until a
  *  landing hands the small kinds over).
  *  Pure; executed by V213Test over the
- *  full table and over scripted episodes. */
+ *  full table and over scripted episodes
+ *  (v214: V214Test executes the split
+ *  table; V213Test's small-kind rows are
+ *  superseded inline there). */
 fun capsuleWindowRoute(
         previousKey: CapsuleGeometryKey?,
         newKey: CapsuleGeometryKey,
@@ -986,16 +1049,27 @@ fun capsuleWindowRoute(
         when (kind) {
             CapsuleWindowKind.Expanded ->
                 CapsuleWindowPresenter.Sheet
-            CapsuleWindowKind.Mini,
+            CapsuleWindowKind.Mini ->
+                if (smallIsStanding)
+                    CapsuleWindowPresenter
+                        .StandingMini
+                else CapsuleWindowPresenter
+                    .Sheet
             CapsuleWindowKind.Pancake ->
                 if (smallIsStanding)
                     CapsuleWindowPresenter
-                        .Standing
+                        .StandingPancake
                 else CapsuleWindowPresenter
                     .Sheet
             CapsuleWindowKind.Hidden ->
                 CapsuleWindowPresenter.None
         }
+    fun CapsuleWindowPresenter.isStanding():
+            Boolean =
+        this == CapsuleWindowPresenter
+            .StandingMini ||
+        this == CapsuleWindowPresenter
+            .StandingPancake
     val from = if (previousKey == null)
         CapsuleWindowPresenter.None
     else presenter(previousKey.kind,
@@ -1003,25 +1077,23 @@ fun capsuleWindowRoute(
     val to = presenter(newKey.kind,
         standingAlive)
     return when {
-        from == CapsuleWindowPresenter.Standing &&
-            to == CapsuleWindowPresenter
-                .Standing ->
+        from == to && from.isStanding() ->
             CapsuleWindowRoute.StandingSync
+        from.isStanding() && to.isStanding() ->
+            CapsuleWindowRoute.SmallHandoff
         from == CapsuleWindowPresenter.Sheet &&
-            to == CapsuleWindowPresenter
-                .Standing &&
+            to.isStanding() &&
             previousKey?.kind ==
                 CapsuleWindowKind.Expanded ->
             CapsuleWindowRoute.LandingHandoff
-        from == CapsuleWindowPresenter.Standing &&
+        from.isStanding() &&
             to == CapsuleWindowPresenter.Sheet ->
             CapsuleWindowRoute.ExpansionHandoff
-        from == CapsuleWindowPresenter.Standing &&
+        from.isStanding() &&
             to == CapsuleWindowPresenter.None ->
             CapsuleWindowRoute.RetireStanding
         from == CapsuleWindowPresenter.None &&
-            to == CapsuleWindowPresenter
-                .Standing ->
+            to.isStanding() ->
             CapsuleWindowRoute.ShowStanding
         else -> CapsuleWindowRoute.SheetPath
     }

@@ -163,6 +163,88 @@ fun overlayGeometryBirthDiagLine(
         " gravity=$gravity" +
         " applied=$applied"
 
+/** v208 (S2, capsule-slide-down trace §2.3):
+ *  the old -> new delta of two geometry
+ *  latches, naming ONLY the fields that
+ *  differ, in latch-declaration order
+ *  ("kind:Expanded->Mini,anchor:100->132"),
+ *  or "none" when the latches agree. The
+ *  field that earned a command is the whole
+ *  content of the delta — that is what the
+ *  execute line below exists to expose.
+ *  Pure, tested. */
+fun capsuleGeometryKeyDelta(
+        oldKey: CapsuleGeometryKey,
+        newKey: CapsuleGeometryKey): String {
+    val parts = mutableListOf<String>()
+    if (oldKey.kind != newKey.kind)
+        parts += "kind:${oldKey.kind}->" +
+            "${newKey.kind}"
+    if (oldKey.sheet != newKey.sheet)
+        parts += "sheet:${oldKey.sheet}->" +
+            "${newKey.sheet}"
+    if (oldKey.replying != newKey.replying)
+        parts += "replying:${oldKey.replying}" +
+            "->${newKey.replying}"
+    if (oldKey.miniWidthDp != newKey.miniWidthDp)
+        parts += "miniW:${oldKey.miniWidthDp}" +
+            "->${newKey.miniWidthDp}"
+    if (oldKey.anchorPx != newKey.anchorPx)
+        parts += "anchor:${oldKey.anchorPx}" +
+            "->${newKey.anchorPx}"
+    if (oldKey.surfaceWDp != newKey.surfaceWDp)
+        parts += "surfW:${oldKey.surfaceWDp}" +
+            "->${newKey.surfaceWDp}"
+    if (oldKey.surfaceHDp != newKey.surfaceHDp)
+        parts += "surfH:${oldKey.surfaceHDp}" +
+            "->${newKey.surfaceHDp}"
+    if (oldKey.undoActive != newKey.undoActive)
+        parts += "undo:${oldKey.undoActive}" +
+            "->${newKey.undoActive}"
+    if (oldKey.islandLeft != newKey.islandLeft)
+        parts += "left:${oldKey.islandLeft}" +
+            "->${newKey.islandLeft}"
+    return if (parts.isEmpty()) "none"
+        else parts.joinToString(",")
+}
+
+/** v208 (S2, capsule-slide-down trace
+ *  §2.2-§2.3 + §3): ONE diagnostics line for
+ *  an EXECUTED applier command, written by
+ *  executeGeometry for BOTH executors. The
+ *  rebuild branch wrote no apply line
+ *  pre-v208 (only the in-place branch's
+ *  syncWindowParams logged), so a rebuild
+ *  command was invisible in the apply stream
+ *  and two distinct commands read as one
+ *  desynced command in the §59 log — a birth
+ *  7.3 s after "its" apply, a born size
+ *  disagreeing with an earlier apply. The
+ *  line carries the beat (via), the old ->
+ *  new key delta ("first" for the first
+ *  command a host executes), the overlay
+ *  phase and the visual view's visibility in
+ *  the same beat — the phase/visibility pair
+ *  being the trace §3 settling evidence for
+ *  the Hidden->Mini->Hidden tail. It records
+ *  the command's EXECUTION, never a decision
+ *  to change anything: no behaviour change.
+ *  Pure, tested. */
+fun overlayGeometryExecuteDiagLine(
+        via: String,
+        oldKey: CapsuleGeometryKey?,
+        newKey: CapsuleGeometryKey,
+        phase: Int,
+        visible: Boolean): String =
+    "overlay-geometry execute" +
+        " via=$via" +
+        " delta=" +
+            (if (oldKey == null) "first"
+             else capsuleGeometryKeyDelta(
+                 oldKey, newKey)) +
+        " phase=$phase" +
+        " visible=$visible"
+
 /** v207 (S5): ONE diagnostics line for a
  *  dwell arm or replacement — the witness the
  *  §54 log lacked for its ~70s Mini dwell.

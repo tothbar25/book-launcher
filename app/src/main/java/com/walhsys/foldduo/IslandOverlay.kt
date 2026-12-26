@@ -1641,6 +1641,15 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 islandLeft(prefs))
             x = 0
             y = 0
+            // v208 (capsule-slide-down trace
+            // §1): no window animation on
+            // add/remove — the same zero as
+            // exactRectParams (see its note).
+            // The sheet is born through
+            // buildWindow like every visual
+            // window; a born sheet must
+            // ARRIVE, not slide in.
+            windowAnimations = 0
             alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
             blurBehindRadius =
                 CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS
@@ -1772,6 +1781,29 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 x = 0
             }
             alpha = CAPSULE_OVERLAY_WINDOW_ALPHA
+            // v208 (capsule-slide-down trace
+            // §1): no window animation on
+            // add/remove. Since v207 S1 the
+            // settle is a window BIRTH
+            // (rebuild-instead-of-resize), and
+            // a top-anchored window born with
+            // the platform's default enter
+            // animation presents as a quick
+            // slide down in place — the
+            // residual motion on the settle
+            // beat (Barney, 26 Dec 06:12: the
+            // capsule no longer flies, "but it
+            // still just very quickly slides
+            // down from the top in place").
+            // The Taskbar learned this in v106
+            // (Taskbar.kt: "no window animation
+            // on add/remove either, so the dock
+            // never squashes or slides"); the
+            // capsule host never adopted it.
+            // Zero, so a born window simply
+            // ARRIVES, already showing the
+            // settled capsule.
+            windowAnimations = 0
             blurBehindRadius =
                 CAPSULE_OVERLAY_BLUR_BEHIND_RADIUS
             dimAmount = CAPSULE_OVERLAY_DIM_AMOUNT
@@ -2924,6 +2956,27 @@ class IslandOverlayService : Service(), LifecycleOwner,
         val prefs = PrefsStore.get(this)
         sheetActive = cmd.key.sheet
         val previousKey = lastExecutedKey
+        // v208 (S2): EVERY executed command
+        // leaves this line, whichever executor
+        // runs it — the rebuild branch wrote
+        // no apply line pre-v208 (only the
+        // in-place branch's syncWindowParams
+        // logged), so a rebuild command was
+        // invisible in the apply stream and
+        // two distinct commands read as one
+        // desynced command in the §59 log
+        // (capsule-slide-down trace §2.2).
+        // Instrumentation only: the line is
+        // written before the branch and
+        // changes no decision.
+        DiagLog.log(this,
+            overlayGeometryExecuteDiagLine(
+                via = cmd.via,
+                oldKey = previousKey,
+                newKey = cmd.key,
+                phase = overlayPhase,
+                visible = view.visibility ==
+                    View.VISIBLE))
         if (previousKey != null &&
                 capsuleGeometryNeedsRebuild(
                     previousKey, cmd.key, cmd.via) &&

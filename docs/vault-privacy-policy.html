@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intent Vault — Privacy Policy</title>
+<style>body{font-family:system-ui,sans-serif;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.55;color:#1c1c22}h1,h2{color:#3730a3}</style></head>
+<body><h1>Intent Vault — Privacy Policy (DRAFT, not yet hosted)</h1>
+<p>Last updated: 26 December 2026. Applies to Intent</p>
+<p>Vault (`com.walhsys.intentlocker`).</p>
+<p>Contact: tothbar25@gmail.com (same developer contact</p>
+<p>as Boo(k) Launcher / Boo(k) Browser; Barney confirms</p>
+<p>before hosting).</p>
+<h2>Summary</h2>
+<p>Intent Vault is a password, passkey and 2FA vault</p>
+<p>with no account, no ads, no analytics and no tracking</p>
+<p>SDKs. We operate no servers that receive your data.</p>
+<p>Everything you store stays encrypted on your device,</p>
+<p>and the only transfers the app makes are between your</p>
+<p>own devices and your own Boo(k) apps, end-to-end</p>
+<p>encrypted. We cannot read your vault.</p>
+<h2>On your device only</h2>
+<p>• Vault items (passwords, passkeys, 2FA seeds and</p>
+<p>backup codes, secure notes, payment/identity</p>
+<p>details you choose to store): encrypted with</p>
+<p>AES-256-GCM under a random master key. The master</p>
+<p>key is wrapped by Android Keystore — by a</p>
+<p>PIN-derived key and by a per-use strong-biometric</p>
+<p>key that requires your fingerprint/face for every</p>
+<p>use. The plain master key exists only in memory</p>
+<p>while the vault is unlocked and is dropped when the</p>
+<p>session expires or you tap Lock now.</p>
+<p>• Your Vault PIN is never stored; a salted,</p>
+<p>slow-hashed verifier (PBKDF2) checks it. There is</p>
+<p>no PIN reset — that is deliberate, and the app says</p>
+<p>so before you create one.</p>
+<p>• Android backup is off (`allowBackup=false`): your</p>
+<p>vault is not copied into cloud or device-transfer</p>
+<p>backups. Passkey private keys are device-bound in</p>
+<p>the Keystore; restoring onto a new phone means</p>
+<p>re-registering passkeys, by design.</p>
+<p>• Clipboard: codes/passwords you copy are cleared</p>
+<p>automatically after 30 seconds.</p>
+<p>• Intent learning: your secrets and 2FA codes never</p>
+<p>enter Intent Engine learning, on this or any other</p>
+<p>Boo(k) app.</p>
+<h2>Autofill and passkeys (system roles)</h2>
+<p>• If you choose Intent Vault as your Android autofill</p>
+<p>service or credential provider, it offers fills</p>
+<p>only into the app/site an item belongs to (exact</p>
+<p>domain/package match — look-alike names never</p>
+<p>fill), only when you tap, and never auto-submits.</p>
+<p>Revealing a password or a 2FA code asks for a fresh</p>
+<p>fingerprint/face or PIN step-up, even if the vault</p>
+<p>is already unlocked. While the vault is locked, the</p>
+<p>system picker shows one unlock action and no item</p>
+<p>names or labels.</p>
+<p>• If you don&#x27;t choose Vault for these roles, they</p>
+<p>stay off. Boo(k) apps also work without Vault</p>
+<p>installed; Vault is an optional hub, never a</p>
+<p>requirement.</p>
+<h2>Camera</h2>
+<p>The camera is used only when you tap &quot;Scan 2FA QR</p>
+<p>code&quot;. Frames are decoded on your device to read the</p>
+<p>code; nothing is recorded, stored or sent. You can</p>
+<p>always paste a setup link or type the key instead.</p>
+<p>Scanning a QR code from a screenshot you pick is</p>
+<p>likewise decoded on device only.</p>
+<h2>Sync (Intent Network)</h2>
+<p>• Sync moves your data only between your own paired</p>
+<p>devices and your own Boo(k) apps. Payloads are</p>
+<p>end-to-end encrypted and signed between your</p>
+<p>devices; nobody in the middle — including us — can</p>
+<p>read them.</p>
+<p>• Sync categories are on by default (that is the</p>
+<p>product&#x27;s standing rule: your apps should just work</p>
+<p>together) and every category can be switched off in</p>
+<p>Intent Engine → Sync. Wi-Fi-only sync is on by</p>
+<p>default. 2FA seeds are preserved Vault-side and are</p>
+<p>never exposed to apps that can&#x27;t hold them.</p>
+<p>• Routes: your local network (devices discover each</p>
+<p>other on your Wi-Fi; cleartext on the LAN is limited</p>
+<p>to device name/fingerprint metadata, payloads stay</p>
+<p>encrypted), or a relay you configure yourself</p>
+<p>(off by default, no default endpoint — a relay only</p>
+<p>ever stores encrypted blobs it cannot open).</p>
+<p>• Same-device: Boo(k) apps on the same phone</p>
+<p>recognise each other by pinned signing certificates</p>
+<p>and exchange data on the device itself. Presence</p>
+<p>checks share no secrets.</p>
+<p>• Always-on host (off unless you switch it on): this</p>
+<p>device serves encrypted sync to your paired devices</p>
+<p>on your network, with a visible notification and a</p>
+<p>Stop action.</p>
+<h2>Import, export and wipe — your files, your call</h2>
+<p>• Import reads only files you pick (password-manager</p>
+<p>CSV/JSON, 2FA exports). Malformed files import</p>
+<p>nothing; duplicates/conflicts are shown before you</p>
+<p>confirm. Plaintext imports are flagged, with a</p>
+<p>nudge to delete the source file.</p>
+<p>• Export happens only behind a fresh PIN/biometric</p>
+<p>confirmation, to a file you choose. Files you</p>
+<p>export are yours; we can&#x27;t recall them.</p>
+<p>• Wipe my data (Intent Engine → Privacy &amp; wipe)</p>
+<p>offers three levels — forget Intent learning, wipe</p>
+<p>synced categories, or wipe everything including</p>
+<p>destroying the keys (crypto-shredding) — each behind</p>
+<p>a fresh stored-PIN or biometric confirmation before</p>
+<p>anything is wiped.</p>
+<h2>Support Boo(k) tips</h2>
+<p>The app declares the Play Billing permission for</p>
+<p>future voluntary Support Boo(k) tips. This build does</p>
+<p>not include the Billing library and cannot charge</p>
+<p>anything. No feature is locked behind a tip, ever.</p>
+<h2>Sharing and sale</h2>
+<p>We share nothing and sell nothing. There is no</p>
+<p>third-party collection of your data by this app.</p>
+<h2>Deletion</h2>
+<p>Delete items in-app, wipe categories or everything</p>
+<p>in Privacy &amp; wipe, remove paired devices, or</p>
+<p>uninstall (app data goes with it; Android backup is</p>
+<p>off). No account exists, so there is no</p>
+<p>account-deletion flow.</p>
+<h2>Children</h2>
+<p>Not designed for children. It is a credentials vault</p>
+<p>for adults managing their own accounts.</p></body></html>

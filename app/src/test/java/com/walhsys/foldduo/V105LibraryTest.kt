@@ -215,8 +215,18 @@ class V105LibraryTest {
             libraryRetractHandlePlacement("bottom"))
         // Reserved bottom inset clears the 56dp
         // touch strip; side docks unchanged.
-        assertTrue(libraryRetractBottomInsetDp(
-            "bottom") > 56)
+        // v207 S7 RE-POINT (deliberate, Finding C
+        // of the taskbar-library-alignment audit):
+        // the reserve now clears the handle
+        // pill's visible SEAT (top at 38dp) plus
+        // the frame gap = 46dp, not the whole
+        // 56dp touch strip — the strip's upper
+        // part is transparent touch area, and
+        // the 80dp reserve it produced was the
+        // audit's dead-gap defect. Pinned exactly
+        // in V207Test.
+        assertEquals(46, libraryRetractBottomInsetDp(
+            "bottom"))
         assertEquals(34, libraryRetractBottomInsetDp(
             "left"))
         assertEquals(34, libraryRetractBottomInsetDp(

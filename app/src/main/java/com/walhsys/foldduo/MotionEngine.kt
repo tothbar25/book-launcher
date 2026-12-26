@@ -234,6 +234,40 @@ data class CapsuleGeometryCommand(
     val key: CapsuleGeometryKey,
     val via: String)
 
+/** v207 S3 (capsule-flying-bounce trace §1.3):
+ *  two latches differ ONLY in the scalar
+ *  readings that feed derivation — the anchor
+ *  snap, the surface size, the dock side —
+ *  while kind, sheet span, reply state, mini
+ *  width and undo state all agree, AND at
+ *  least one scalar actually differs. The
+ *  scalar readings are re-read on every
+ *  refresh with no stability requirement
+ *  pre-v207, so a one-beat transient reading
+ *  (a fold mid-flip, a taskbar-raise race)
+ *  applied immediately as a window jump and
+ *  applied back a beat later. The applier's
+ *  hysteresis (two consecutive identical
+ *  derivations) keys on exactly this shape;
+ *  anything else — a kind change, a sheet or
+ *  reply-span change, an undo-width change —
+ *  is a real event with its own beat and is
+ *  never delayed by the counter. Pure. */
+fun capsuleScalarOnlyDiff(
+        a: CapsuleGeometryKey,
+        b: CapsuleGeometryKey): Boolean {
+    if (a.kind != b.kind ||
+            a.sheet != b.sheet ||
+            a.replying != b.replying ||
+            a.miniWidthDp != b.miniWidthDp ||
+            a.undoActive != b.undoActive)
+        return false
+    return a.anchorPx != b.anchorPx ||
+        a.surfaceWDp != b.surfaceWDp ||
+        a.surfaceHDp != b.surfaceHDp ||
+        a.islandLeft != b.islandLeft
+}
+
 /** v205 Step 2: THE window applier — the
  *  overlay host's only path to window
  *  geometry. Geometry is a pure function of
@@ -297,6 +331,21 @@ class CapsuleWindowApplier {
     private var settleIn = false
     private var touchStreamActive = false
     private val landingGate = CapsuleLandingGate()
+    // v207 S3: scalar stability hysteresis
+    // (see capsuleScalarOnlyDiff). A same-kind
+    // latch that differs from the applied one
+    // ONLY in the scalar readings must be
+    // derived identically twice in a row
+    // before it may apply — a one-beat flap
+    // re-derives the settled latch (== applied)
+    // and is forgotten. noteConfigurationChange
+    // bypasses the counter for the next issued
+    // command: a real surface change is
+    // evidence, not a flap.
+    private var pendingScalarKey:
+        CapsuleGeometryKey? = null
+    private var pendingScalarSightings = 0
+    private var scalarConfigBypass = false
 
     /** A motion segment is still owed its
      *  settle (the host defers a window
@@ -304,6 +353,17 @@ class CapsuleWindowApplier {
      *  machine's reading). */
     val transitioning: Boolean
         get() = applied != target
+
+    /** The host's configuration change: the
+     *  next derivation is the new surface, not
+     *  a flap — bypass the scalar stability
+     *  counter for the next issued command and
+     *  forget any pending flap. */
+    fun noteConfigurationChange() {
+        scalarConfigBypass = true
+        pendingScalarKey = null
+        pendingScalarSightings = 0
+    }
 
     /** The host's derivation produced this
      *  latch. Returns the command when the
@@ -317,6 +377,25 @@ class CapsuleWindowApplier {
             landingGate.reset()
         }
         wantKey = key
+        // v207 S3: count consecutive identical
+        // scalar-only derivations (the flap
+        // filter's memory). A derivation equal
+        // to the applied latch, or differing in
+        // anything but scalars, clears it.
+        val appliedNow = appliedKey
+        if (appliedNow != null &&
+                capsuleScalarOnlyDiff(
+                    appliedNow, key)) {
+            if (key == pendingScalarKey)
+                pendingScalarSightings++
+            else {
+                pendingScalarKey = key
+                pendingScalarSightings = 1
+            }
+        } else {
+            pendingScalarKey = null
+            pendingScalarSightings = 0
+        }
         return tryApply(via)
     }
 
@@ -384,11 +463,112 @@ class CapsuleWindowApplier {
                     !landingGate.isComplete)
                     return null
             }
+        } else {
+            // v207 S3: a same-kind scalar-only
+            // change waits for its second
+            // consecutive derivation (a real
+            // surface change bypasses via
+            // noteConfigurationChange). Every
+            // other same-kind change (sheet,
+            // reply span, undo) keeps its v205
+            // own-beat application.
+            val appliedNow = appliedKey
+            if (appliedNow != null &&
+                    capsuleScalarOnlyDiff(
+                        appliedNow, want)) {
+                val stable = scalarConfigBypass ||
+                    (pendingScalarKey == want &&
+                        pendingScalarSightings >= 2)
+                if (!stable) return null
+            }
         }
         applied = want.kind
         appliedKey = want
+        if (scalarConfigBypass)
+            scalarConfigBypass = false
         return CapsuleGeometryCommand(want, via)
     }
+}
+
+/** v207 S1 (capsule-flying-bounce trace §1.1/
+ *  §2.2): HOW an applier command is executed —
+ *  the decision the executor consumes, pure.
+ *  The trace convicted the presentation, not
+ *  the geometry: every in-place updateViewLayout
+ *  geometry change is frame-animated by the
+ *  platform into a slide/squash (the project's
+ *  own Taskbar record, Taskbar.kt:207-213 —
+ *  whose fix, rebuild the window fresh at the
+ *  new geometry, the capsule host never
+ *  adopted). On the overlay the settle therefore
+ *  presented TWO squash-shaped motions (the
+ *  in-window squash tween, then the platform's
+ *  rendering of the window shrink) where home —
+ *  identical squash, no-op settle, a window that
+ *  never moves — presents one. And any anchor /
+ *  side / surface step with no driver motion of
+ *  its own read as the capsule FLYING.
+ *
+ *  REBUILD (the window is born fresh at the new
+ *  geometry, old removed after — the
+ *  raiseAboveTaskbar order) when the change has
+ *  no driver cover:
+ *  - a driver-earned application (via settle /
+ *    landing / a touch-end flush of an earned
+ *    settle): the composition already presents
+ *    the final state, so the window must ARRIVE
+ *    there, not travel there;
+ *  - a same-kind latch change (anchor step, side
+ *    flip, surface change, mini-width or undo
+ *    span): no settle will ever come for it and
+ *    no driver plays over it.
+ *
+ *  IN-PLACE (the v206 executor) when a driver
+ *  owns the beat or nothing is presented:
+ *  - a flip-beat kind change (refresh / summon /
+ *    crossing): the morph, the reverse squash or
+ *    the appear plays INSIDE the grown window in
+ *    the same beat and covers the growth — a
+ *    window born in that beat would compose the
+ *    target state directly and the driver would
+ *    never run (the raise path's own deferral
+ *    rule, applied to geometry);
+ *  - the reply-typing span's transitions either
+ *    way: the visual window is the IME target
+ *    there, and a birth mid-span would drop the
+ *    keyboard connection;
+ *  - a same-kind sheet-span flip on a flip
+ *    beat: the sheet's own in-window
+ *    presentation covers its span change (the
+ *    v199/v204 sheet behaviour, shipped and
+ *    accepted) — only a driver-earned arrival
+ *    (settle / landing / touch-end) rebuilds
+ *    regardless of the sheet bit;
+ *  - a change to Hidden: nothing is presented,
+ *    so nothing can travel;
+ *  - via raise / rebuild: the window was just
+ *    born at the applied geometry in this same
+ *    beat — the executor never births twice in
+ *    one beat.
+ *  The applier's decisions and beats are
+ *  untouched by this function; it only routes
+ *  the execution of a command already issued. */
+fun capsuleGeometryNeedsRebuild(
+        oldKey: CapsuleGeometryKey,
+        newKey: CapsuleGeometryKey,
+        via: String): Boolean {
+    if (oldKey == newKey) return false
+    if (oldKey.replying || newKey.replying)
+        return false
+    if (via == "raise" || via == "rebuild")
+        return false
+    if (via == "settle" || via == "landing" ||
+            via == "touch-end") return true
+    if (oldKey.kind != newKey.kind) return false
+    if (newKey.kind == CapsuleWindowKind.Hidden)
+        return false
+    if (oldKey.sheet != newKey.sheet) return false
+    return true
 }
 
 /** v205 Step 3: the dwell arbiter — the
@@ -415,11 +595,38 @@ class CapsuleWindowApplier {
  *  (the derivation re-reads the deadline
  *  state and lands the capsule where it
  *  belongs). Pure. */
+/** v207 S5: what an arm() call DID — the dwell
+ *  witness's vocabulary. The ~70s Mini dwell
+ *  in the §54 log could not be convicted or
+ *  cleared because the arbiter's arms were
+ *  invisible: a deadline replaced by a fresh
+ *  IslandState write (a busy shade re-arming
+ *  in 3s steps) and a deadline simply held
+ *  look identical from outside. Pure data. */
+enum class DwellArmOutcome {
+    ARMED, REPLACED, UNCHANGED }
+
+/** v207 S5: one arm() call's report — the
+ *  outcome plus the deadline and target it
+ *  settled on. The host turns a non-UNCHANGED
+ *  report into a DiagLog line; dwell
+ *  BEHAVIOUR is untouched by the witness. */
+data class DwellArmReport(
+    val outcome: DwellArmOutcome,
+    val deadlineMs: Long,
+    val target: CapsuleWindowKind)
+
 class CapsuleDwellArbiter {
     private var deadlineMs: Long? = null
     private var target: CapsuleWindowKind? =
         null
     private var epoch: Long = 0L
+
+    /** v207 S5: the last arm() call's report
+     *  (null until the first arm). Read by the
+     *  host for the dwell witness line. */
+    var lastArmReport: DwellArmReport? = null
+        private set
 
     val pending: Boolean
         get() = deadlineMs != null
@@ -429,8 +636,17 @@ class CapsuleDwellArbiter {
     fun arm(deadlineMs: Long,
             target: CapsuleWindowKind): Long {
         if (this.deadlineMs == deadlineMs &&
-                this.target == target)
+                this.target == target) {
+            lastArmReport = DwellArmReport(
+                DwellArmOutcome.UNCHANGED,
+                deadlineMs, target)
             return epoch
+        }
+        lastArmReport = DwellArmReport(
+            if (this.deadlineMs == null)
+                DwellArmOutcome.ARMED
+            else DwellArmOutcome.REPLACED,
+            deadlineMs, target)
         this.deadlineMs = deadlineMs
         this.target = target
         return ++epoch

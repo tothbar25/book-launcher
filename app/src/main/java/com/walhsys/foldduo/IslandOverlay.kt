@@ -642,6 +642,58 @@ fun capsuleExplicitXPx(latchedEdgePx: Int,
     if (islandLeft) latchedEdgePx
     else (latchedEdgePx - widthPx).coerceAtLeast(0)
 
+/** v207 S2 (capsule-flying-bounce trace §1.3):
+ *  whether a layout may WRITE the dock-edge
+ *  latch. Pre-v207 the layout listener latched
+ *  whatever getLocationOnScreen returned on
+ *  EVERY layout of a real-size window — no
+ *  transition guard at all — so during a fold /
+ *  rotate transition a transient placement (the
+ *  system parking the window at the left while
+ *  the surface flips) latched as the measured
+ *  dock edge, explicit-X mode then pinned the
+ *  pancake to that wrong edge, and the latch
+ *  was self-confirming (the window really was
+ *  there, so later layouts re-latched the same
+ *  wrong edge) until a configuration callback
+ *  or a hide/crossing cycle broke the loop —
+ *  the §54 log's ~2s left-edge parking.
+ *  Acceptance now requires a settled witness:
+ *  a real-size window, a presented kind (never
+ *  Hidden), dims latched for the CURRENT
+ *  surface, a fold-posture epoch that has not
+ *  advanced since the previous layout reading,
+ *  a dock-side reading that agrees with the
+ *  previous layout's, and a measured rect that
+ *  lies fully on the current surface. A
+ *  rejected write changes nothing: the latch
+ *  keeps its prior value (or stays cleared
+ *  after a configuration change, and
+ *  exactRectParams keeps gravity placement —
+ *  the v150-proven fallback — until a settled
+ *  layout accepts a fresh edge). Pure. */
+fun capsuleDockEdgeLatchAccepted(
+        widthPx: Int,
+        appliedKind: CapsuleWindowKind,
+        dimsStale: Boolean,
+        postureEpochChanged: Boolean,
+        islandLeftStable: Boolean,
+        locationXPx: Int,
+        viewWidthPx: Int,
+        surfaceWidthPx: Int): Boolean {
+    if (widthPx <= 1) return false
+    if (appliedKind ==
+            CapsuleWindowKind.Hidden) return false
+    if (dimsStale) return false
+    if (postureEpochChanged) return false
+    if (!islandLeftStable) return false
+    if (surfaceWidthPx <= 0) return false
+    if (locationXPx < 0) return false
+    if (locationXPx + viewWidthPx >
+            surfaceWidthPx) return false
+    return true
+}
+
 /** v160/v162 pure: the one top padding every
  *  overlay state uses — constant in every state,
  *  paired with window Y = anchor - slack, so
@@ -869,6 +921,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // applier's defining shrink rule); the
     // service's own gate field is deleted.
     private val windowApplier = CapsuleWindowApplier()
+    // v207 S1: the latch the last executed
+    // applier command carried — the executor's
+    // memory for capsuleGeometryNeedsRebuild.
+    // Every applier command reaches the window
+    // through executeGeometry, so this tracks
+    // the applier's previously applied latch
+    // exactly; window births do not change it
+    // (a birth changes the window carrying the
+    // geometry, never the geometry).
+    private var lastExecutedKey:
+        CapsuleGeometryKey? = null
     // v150: no applied-kind compose state — the
     // root fills the gravity-anchored window, so
     // a resize needs no compensating recompose.
@@ -952,6 +1015,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
     // window's real on-screen location.
     private var latchedDockEdgePx = -1
     private var latchedIslandLeft: Boolean? = null
+    // v207 S2: the previous layout reading's
+    // fold-posture epoch and dock side — the
+    // latch acceptance core's stability
+    // witnesses (a first reading has nothing to
+    // contradict it: -1 / null read as stable).
+    // Updated on every layout of the visual
+    // view, accepted or not, so a transition's
+    // first layout is rejected on the changed
+    // witness and a settled one can accept.
+    private var latchSeenPostureEpoch = -1
+    private var latchSeenIslandLeft: Boolean? =
+        null
     // v188: the old animation-running guard
     // fields (morphRunningNow/squashRunningNow)
     // existed only for the deleted onSizeChanged
@@ -1097,6 +1172,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
         windowDimsStale = true
         latchedDockEdgePx = -1
         latchedIslandLeft = null
+        // v207 S3: a configuration change is
+        // evidence the next derivation is the
+        // new surface — the applier's scalar
+        // stability counter must not delay the
+        // re-anchor this callback exists for.
+        windowApplier.noteConfigurationChange()
         surfaceTick++
         refresh()
         scope.launch { refresh() }
@@ -1438,6 +1519,23 @@ class IslandOverlayService : Service(), LifecycleOwner,
         return dims
     }
 
+    /** v207 (S2 wiring): consume a stale-dims
+     *  flag by re-latching the fixed dims from
+     *  the current bounds — called after a window
+     *  birth and after an in-place geometry
+     *  application, the two moments the window
+     *  provably sits on the current surface.
+     *  Pre-v207 the flag was consumed ONLY inside
+     *  fixedWindowDimsPx (reached on the sheet
+     *  path), so on the exact-rect kinds it could
+     *  stay set long past the transition; the S2
+     *  latch guard reads it as a transition
+     *  witness, so its lifecycle must match its
+     *  meaning on every path. No-op when fresh. */
+    private fun relatchDimsIfStale() {
+        if (windowDimsStale) fixedWindowDimsPx()
+    }
+
     /** v163: VISUAL window params — fixed
      *  full-display latch, gravity TOP|dock-side
      *  x=0 y=0, NOT_TOUCHABLE in every state.
@@ -1726,7 +1824,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // Exactly one visible capsule at all times;
         // restored if the add fails.
         old.alpha = 0f
-        if (!buildWindow()) {
+        if (!buildWindow("raise")) {
             // Add failed: keep the old windows as-is.
             old.alpha = 1f
             root = old
@@ -1754,7 +1852,7 @@ class IslandOverlayService : Service(), LifecycleOwner,
         suppressAppear = true
         windowDimsStale = true
         builtVersionCode = CURRENT_VERSION_CODE
-        if (!buildWindow()) {
+        if (!buildWindow("rebuild")) {
             // Fresh build failed: restore old windows
             // rather than leave no capsule at all.
             root = old; touchRoot = oldTouch
@@ -1772,7 +1870,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
         refresh()
     }
 
-    private fun buildWindow(): Boolean {
+    private fun buildWindow(
+            birthVia: String = "build"): Boolean {
         val prefs = PrefsStore.get(this)
         val view = ComposeView(this).apply {
             // Lifecycle-destroyed, not detach: a
@@ -2111,16 +2210,61 @@ class IslandOverlayService : Service(), LifecycleOwner,
             // v183: latch dock edge from real
             // on-screen location once gravity has
             // placed a real-size window.
-            if (root === v && v.width > 1 &&
-                    overlayPhase != 0) {
+            // v207 S2: the write is governed by
+            // the pure acceptance core — a layout
+            // during a transition (stale dims, a
+            // just-advanced posture epoch, a
+            // flipping side reading, a rect off
+            // the current surface) may NOT pin
+            // the edge any more (the §54 wrong-
+            // edge parking). The stability
+            // witnesses update on every reading,
+            // accepted or not.
+            if (root === v) {
                 val loc = IntArray(2)
                 v.getLocationOnScreen(loc)
                 val left = islandLeft(
                     PrefsStore.get(this))
-                latchedDockEdgePx =
-                    capsuleLatchedDockEdgePx(
-                        loc[0], v.width, left)
-                latchedIslandLeft = left
+                val epochNow =
+                    FoldPostureState.epoch
+                val epochChanged =
+                    latchSeenPostureEpoch >= 0 &&
+                        epochNow !=
+                            latchSeenPostureEpoch
+                val sideStable =
+                    latchSeenIslandLeft == null ||
+                        latchSeenIslandLeft == left
+                latchSeenPostureEpoch = epochNow
+                latchSeenIslandLeft = left
+                val density = resources
+                    .displayMetrics.density
+                val surfaceWidthPx =
+                    (actualSurfaceDp().first *
+                        density).toInt()
+                if (capsuleDockEdgeLatchAccepted(
+                        widthPx = v.width,
+                        appliedKind =
+                            windowApplier.applied,
+                        dimsStale = windowDimsStale,
+                        postureEpochChanged =
+                            epochChanged,
+                        islandLeftStable = sideStable,
+                        locationXPx = loc[0],
+                        viewWidthPx = v.width,
+                        surfaceWidthPx =
+                            surfaceWidthPx)) {
+                    latchedDockEdgePx =
+                        capsuleLatchedDockEdgePx(
+                            loc[0], v.width, left)
+                    latchedIslandLeft = left
+                    // v207 S6: accepted writes
+                    // are a line (rejected writes
+                    // leave none — see DiagLog).
+                    DiagLog.log(this,
+                        capsuleLatchDiagLine(
+                            latchedDockEdgePx, left,
+                            loc[0], loc[1]))
+                }
             } }
         root = view
         // v205 Step 4: the touch proxy exists
@@ -2138,10 +2282,37 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // v163: visual first, proxy above it. Both
         // fresh on raise (above the taskbar), old
         // pair removed by raiseAboveTaskbar.
+        val birthParams = visualWindowParams(
+            windowApplier.applied,
+            overlayPhase, prefs)
         return try {
-            wm.addView(view, visualWindowParams(
-                windowApplier.applied,
-                overlayPhase, prefs))
+            wm.addView(view, birthParams)
+            // v207 (S6): a birth's params never
+            // passed through the logged apply path,
+            // yet they become the next apply line's
+            // "from" — the §54 phantom position.
+            // Every birth is a line now.
+            DiagLog.log(this,
+                overlayGeometryBirthDiagLine(
+                    via = birthVia,
+                    width = birthParams.width,
+                    height = birthParams.height,
+                    x = birthParams.x,
+                    y = birthParams.y,
+                    gravity = birthParams.gravity,
+                    applied = windowApplier.applied
+                        .toString()))
+            // v207 (S2 wiring): a birth is an
+            // application on the current surface —
+            // if a change left the fixed dims stale,
+            // re-latch them now (the v151 promise;
+            // pre-v207 only a sheet params build
+            // ever consumed the flag, so on the
+            // exact-rect kinds it could outlive the
+            // transition it described, and the S2
+            // latch guard reads it as a transition
+            // witness).
+            relatchDimsIfStale()
             try {
                 touchRoot?.let { proxy ->
                     wm.addView(proxy,
@@ -2480,6 +2651,27 @@ class IslandOverlayService : Service(), LifecycleOwner,
         else CapsuleWindowKind.Pancake
         val token = dwellArbiter.arm(deadline,
             dwellTarget)
+        // v207 S5: the dwell witness — an arm
+        // or a replacement is a DiagLog line
+        // (an unchanged re-arm is not: refresh
+        // re-arms on every emission). IslandState
+        // deadline replacements (a busy shade
+        // re-writing overlayShowUntilMs) surface
+        // here as REPLACED at the next refresh —
+        // the evidence the §54 ~70s dwell lacked.
+        // Instrumentation only: the arm above is
+        // byte-identical to v206's.
+        dwellArbiter.lastArmReport?.let { report ->
+            if (report.outcome !=
+                    DwellArmOutcome.UNCHANGED)
+                DiagLog.log(this,
+                    capsuleDwellArmDiagLine(
+                        report.outcome,
+                        report.deadlineMs,
+                        report.target.toString(),
+                        if (expanded) "autoMinimise"
+                        else "overlayShowUntil"))
+        }
         if (token == dwellWakeupToken) return
         dwellWakeupToken = token
         dwellWakeup?.cancel()
@@ -2516,7 +2708,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             diagVia: String? = null,
             diagTarget: String = "",
             diagApplied: String = "",
-            diagSheet: Boolean = false) {
+            diagSheet: Boolean = false,
+            diagIslandLeft: Boolean = false) {
         val params = view.layoutParams
             as? WindowManager.LayoutParams ?: return
         if (params.flags == want.flags &&
@@ -2547,7 +2740,12 @@ class IslandOverlayService : Service(), LifecycleOwner,
                     newY = want.y,
                     target = diagTarget,
                     applied = diagApplied,
-                    sheet = diagSheet))
+                    sheet = diagSheet,
+                    gravity = want.gravity,
+                    islandLeft = diagIslandLeft,
+                    latchedEdgePx = latchedDockEdgePx,
+                    stale = windowDimsStale,
+                    postureEpoch = FoldPostureState.epoch))
         params.flags = want.flags
         params.alpha = want.alpha
         params.softInputMode = want.softInputMode
@@ -2562,7 +2760,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
         params.dimAmount = want.dimAmount
         params.format = want.format
         try { wm.updateViewLayout(view, params) }
-        catch (e: Exception) { }
+        catch (e: Exception) {
+            // v207 (S6): the catch stays, the
+            // silence goes. A failed update left
+            // the params object holding values the
+            // window never took, and the next apply
+            // line inherited them as its "from" —
+            // one of the §54 phantom-position
+            // channels. A failure is now a line.
+            DiagLog.log(this,
+                "overlay-geometry updateViewLayout" +
+                    " FAILED via=${diagVia ?: "sync"}" +
+                    " ${want.width}x${want.height}" +
+                    "@${want.x},${want.y}" +
+                    " error=${e.javaClass.simpleName}")
+        }
     }
 
     /** v205 Step 2: THE one driver funnel —
@@ -2698,26 +2910,94 @@ class IslandOverlayService : Service(), LifecycleOwner,
     /** Execute ONE applier command: the sheet
      *  flag flips in the same beat as the
      *  window it mirrors (the v199 A rule, now
-     *  applier-owned), then both windows sync
-     *  to the applied kind. This is the ONLY
-     *  caller of syncWindowParams — the only
-     *  path from this host to updateViewLayout. */
+     *  applier-owned), then the window is taken
+     *  to the applied kind by ONE of the two
+     *  executors capsuleGeometryNeedsRebuild
+     *  routes between (v207 S1): a fresh birth
+     *  at the new geometry, or the in-place
+     *  sync. This remains the ONLY caller of
+     *  syncWindowParams — the only path from
+     *  this host to updateViewLayout. */
     private fun executeGeometry(
             cmd: CapsuleGeometryCommand) {
         val view = root ?: return
         val prefs = PrefsStore.get(this)
         sheetActive = cmd.key.sheet
+        val previousKey = lastExecutedKey
+        if (previousKey != null &&
+                capsuleGeometryNeedsRebuild(
+                    previousKey, cmd.key, cmd.via) &&
+                rebuildWindowForGeometry()) {
+            lastExecutedKey = cmd.key
+            return
+        }
         syncWindowParams(view,
             visualWindowParams(cmd.key.kind,
                 overlayPhase, prefs),
             diagVia = cmd.via,
             diagTarget = overlayTarget.toString(),
             diagApplied = cmd.key.kind.toString(),
-            diagSheet = cmd.key.sheet)
+            diagSheet = cmd.key.sheet,
+            diagIslandLeft = cmd.key.islandLeft)
         touchRoot?.let { proxy ->
             syncWindowParams(proxy,
                 touchProxyParams(cmd.key.kind,
                     overlayPhase, prefs)) }
+        relatchDimsIfStale()
+        lastExecutedKey = cmd.key
+    }
+
+    /** v207 S1: the rebuild executor — the
+     *  Taskbar pattern (Taskbar.kt:207-213) the
+     *  capsule host never adopted: instead of
+     *  resizing the live window in place (which
+     *  the platform frame-animates as a second
+     *  slide/squash — the double bounce at the
+     *  settle, the flight at an anchor step),
+     *  build the window FRESH at the applier's
+     *  applied geometry, then remove the old
+     *  one (new-before-old, the raiseAboveTaskbar
+     *  order). The fresh composition renders the
+     *  state the surface already presents —
+     *  state lives in IslandState + service
+     *  fields, and at the beats this executor
+     *  serves (settles, landings, driver-less
+     *  latch steps) that state is the FINAL
+     *  state, so the window arrives at the new
+     *  geometry already showing it: no travel,
+     *  no second motion. The birth params are
+     *  the very params the in-place sync would
+     *  have written (buildWindow births at
+     *  windowApplier.applied, which the applier
+     *  advanced before issuing the command).
+     *  No appear replay on the fresh composition
+     *  (mid-episode, as raise/rebuild). Returns
+     *  false when the birth failed — the caller
+     *  falls back to the in-place sync on the
+     *  surviving window, so a command is never
+     *  dropped. */
+    private fun rebuildWindowForGeometry():
+            Boolean {
+        val old = root ?: return false
+        val oldTouch = touchRoot
+        suppressAppear = true
+        if (!buildWindow("geometry")) {
+            // Birth failed: buildWindow already
+            // reassigned root/touchRoot to the
+            // unattached pair — restore the live
+            // windows (the raise path's restore).
+            root = old
+            touchRoot = oldTouch
+            return false
+        }
+        try { old.disposeComposition() }
+        catch (e: Exception) { }
+        try { wm.removeView(old) }
+        catch (e: Exception) { }
+        oldTouch?.let {
+            try { wm.removeView(it) }
+            catch (e: Exception) { } }
+        return true
     }
 
     private fun refresh() {
@@ -2868,6 +3148,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
             IslandState.overlayShowUntilMs.value =
                 nowMs + OVERLAY_SHOW_MS
         }
+        // v207 S4: the crossing guard now also
+        // feeds the phase derivation itself (the
+        // phase-0 hide inside overlayCapsulePhase)
+        // — pre-v207 the guard below rewrote only
+        // a computed phase 1, so a foreground-true
+        // refresh inside the guard window derived
+        // Hidden while the next refresh derived
+        // Pancake (the §54 flicker).
+        val crossingGuardActive =
+            overlayReFullSuppressed(nowMs,
+                leaveLauncherAtMs, expandedNow,
+                ringingCallNow)
         var phase = overlayCapsulePhase(
             hasEvents = intentOnlyShown,
             launcherForeground = IslandState.launcherForeground.value ||
@@ -2877,7 +3169,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
             nowMs = nowMs,
             showUntilMs = IslandState.overlayShowUntilMs.value,
             libraryForeground =
-                IslandState.libraryForeground.value)
+                IslandState.libraryForeground.value,
+            crossingGuardActive = crossingGuardActive)
         // v44 crossing guard: inside the guard window a
         // computed full phase (repost granting a pop-up
         // window, brief foreground flip) must not

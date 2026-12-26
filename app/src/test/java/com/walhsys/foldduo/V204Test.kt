@@ -367,7 +367,10 @@ class V204Test {
             newX = 600, newY = 80,
             target = "Mini",
             applied = "Mini",
-            sheet = false)
+            sheet = false,
+            gravity = 51, islandLeft = true,
+            latchedEdgePx = 600, stale = false,
+            postureEpoch = 3)
         assertTrue(line.contains(
             "overlay-geometry apply"))
         assertTrue(line.contains("via=settle"))

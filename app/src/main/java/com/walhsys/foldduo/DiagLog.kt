@@ -97,7 +97,20 @@ fun diagnosticsShareText(
  *  stream. Old -> new geometry plus the
  *  applier context: its target, the kind
  *  being applied and the sheet span. Pure,
- *  tested. */
+ *  tested.
+ *  v207 (S6, capsule-flying-bounce trace §3):
+ *  the §54 log could not account for every
+ *  position it recorded — it carried neither
+ *  the placement mode nor the latch that fed
+ *  it, so the wrong-edge parking and the
+ *  phantom from-position were undecidable
+ *  retroactively. The line now also records
+ *  the NEW params' gravity, the latch's side
+ *  (islandLeft), the latched dock edge the
+ *  explicit-X mode consumed, whether the
+ *  fixed window dims were stale at the apply,
+ *  and the fold-posture epoch — the fields
+ *  the parity checker was missing. */
 fun overlayGeometryDiagLine(
         via: String,
         oldWidth: Int, oldHeight: Int,
@@ -106,10 +119,89 @@ fun overlayGeometryDiagLine(
         newX: Int, newY: Int,
         target: String,
         applied: String,
-        sheet: Boolean): String =
+        sheet: Boolean,
+        gravity: Int,
+        islandLeft: Boolean,
+        latchedEdgePx: Int,
+        stale: Boolean,
+        postureEpoch: Int): String =
     "overlay-geometry apply" +
         " via=$via" +
         " ${oldWidth}x${oldHeight}@$oldX,$oldY" +
         " -> ${newWidth}x${newHeight}@$newX,$newY" +
         " target=$target applied=$applied" +
-        " sheet=$sheet"
+        " sheet=$sheet" +
+        " gravity=$gravity" +
+        " left=$islandLeft" +
+        " edge=$latchedEdgePx" +
+        " stale=$stale" +
+        " posture=$postureEpoch"
+
+/** v207 (S6): ONE diagnostics line for a
+ *  capsule window BIRTH — buildWindow's
+ *  addView. Births never passed through the
+ *  logged syncWindowParams path, yet a birth's
+ *  params become the next apply line's "from"
+ *  (the §54 phantom from-position, 1878,6):
+ *  the log could not account for a position
+ *  no apply had ever written. Every birth now
+ *  records the params it was born with and
+ *  which path built it (via: build = service
+ *  birth, raise = raiseAboveTaskbar, rebuild
+ *  = rebuildWindows, geometry = the v207 S1
+ *  executor's rebuild-instead-of-resize).
+ *  Pure, tested. */
+fun overlayGeometryBirthDiagLine(
+        via: String,
+        width: Int, height: Int,
+        x: Int, y: Int,
+        gravity: Int,
+        applied: String): String =
+    "overlay-geometry birth" +
+        " via=$via" +
+        " ${width}x${height}@$x,$y" +
+        " gravity=$gravity" +
+        " applied=$applied"
+
+/** v207 (S5): ONE diagnostics line for a
+ *  dwell arm or replacement — the witness the
+ *  §54 log lacked for its ~70s Mini dwell.
+ *  deadline is epoch ms (the DiagLog line
+ *  itself carries the dated timestamp, so a
+ *  dwell's true length and its re-arm steps
+ *  are both readable); source names which
+ *  deadline fed the arm (the Expanded dwell's
+ *  autoMinimise deadline, or the overlay
+ *  show-until deadline). Pure, tested. */
+fun capsuleDwellArmDiagLine(
+        outcome: DwellArmOutcome,
+        deadlineMs: Long,
+        target: String,
+        source: String): String =
+    "capsule-dwell" +
+        (if (outcome == DwellArmOutcome.REPLACED)
+            " replace" else " arm") +
+        " deadline=$deadlineMs" +
+        " target=$target" +
+        " source=$source"
+
+/** v207 (S6): ONE diagnostics line for an
+ *  ACCEPTED dock-edge latch write (the v207
+ *  S2 acceptance core governs the write; a
+ *  rejected write leaves no line — its
+ *  absence after a transition, read against
+ *  the birth lines, is the signal). Records
+ *  the latched edge, the side, and the raw
+ *  on-screen location it was measured from,
+ *  so a wrong-edge parking can be traced to
+ *  the exact layout that fed it. Pure,
+ *  tested. */
+fun capsuleLatchDiagLine(
+        edgePx: Int,
+        islandLeft: Boolean,
+        locationXPx: Int,
+        locationYPx: Int): String =
+    "capsule-latch write" +
+        " edge=$edgePx" +
+        " left=$islandLeft" +
+        " loc=$locationXPx,$locationYPx"

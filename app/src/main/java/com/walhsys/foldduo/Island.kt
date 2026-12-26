@@ -565,8 +565,33 @@ fun capsuleIntentDwellArm(intentOnly: Boolean,
 fun overlayCapsulePhase(hasEvents: Boolean, launcherForeground: Boolean,
                         expanded: Boolean, callActive: Boolean,
                         nowMs: Long, showUntilMs: Long,
-                        libraryForeground: Boolean = false): Int = when {
-    !hasEvents || launcherForeground -> 0
+                        libraryForeground: Boolean = false,
+                        crossingGuardActive: Boolean = false): Int = when {
+    // v207 S4 (capsule-flying-bounce trace §1.2):
+    // the v44 crossing guard rewrote the phase-1
+    // crossing target (below, in the host) but the
+    // phase-0 branch here still read the raw
+    // launcherForeground: during the guard window
+    // after a crossing (leaveLauncherAtMs fresh,
+    // the crossing already zeroed showUntilMs), a
+    // refresh that still read foreground-true
+    // derived phase 0 (Hidden) while the level-
+    // triggered phase derivation read it false a
+    // beat later and derived Pancake — the §54
+    // log's apply-then-hide 34-47ms later, i.e.
+    // the visible crossing flicker. While the
+    // guard is active the hide is suppressed the
+    // same way: the derivation falls through to
+    // the pancake branch (showUntilMs was zeroed
+    // by the crossing, so nowMs >= showUntilMs
+    // holds), and the window's own visibility
+    // gate still GONEs the view over home — a
+    // genuine quick return home shows nothing,
+    // only the geometry no longer collapses and
+    // re-grows. !hasEvents still hides at once:
+    // no events means no capsule anywhere.
+    !hasEvents || (launcherForeground &&
+            !crossingGuardActive) -> 0
     expanded || callActive -> 1
     // v108 (Barney videos: capsule crowded the
     // taskbar Library header, title truncated to
@@ -607,12 +632,14 @@ fun overlayCapsuleTarget(hasEvents: Boolean,
         launcherForeground: Boolean,
         expanded: Boolean, callActive: Boolean,
         nowMs: Long, showUntilMs: Long,
-        libraryForeground: Boolean = false):
+        libraryForeground: Boolean = false,
+        crossingGuardActive: Boolean = false):
         CapsuleWindowKind =
     capsuleWindowKindForPhase(
         overlayCapsulePhase(hasEvents,
             launcherForeground, expanded, callActive,
-            nowMs, showUntilMs, libraryForeground),
+            nowMs, showUntilMs, libraryForeground,
+            crossingGuardActive),
         expanded)
 
 /** v205 Step 1: the legacy Int reading of a

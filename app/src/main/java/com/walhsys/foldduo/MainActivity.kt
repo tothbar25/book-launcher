@@ -131,7 +131,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
@@ -3570,6 +3572,21 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
     var apps by remember { mutableStateOf(
         AppCache.apps
             ?: DerivedHomeStore.loadSeedApps(context)
+                .also { seed ->
+                    // v220 (S2): the seed read
+                    // leaves its SIZE. In v219 it
+                    // was silent — the first-birth
+                    // trace had to infer the
+                    // snapshot's absence from
+                    // witnesses around it. The
+                    // line appears exactly when a
+                    // seed read happens (a cold
+                    // AppCache: every fresh
+                    // process), with the persisted
+                    // count it found (0 = nothing
+                    // persisted).
+                    DiagLog.log(context,
+                        snapshotSeedLine(seed.size)) }
                 .takeIf { it.isNotEmpty() }
             ?: emptyList()) }
     var screen by remember { mutableStateOf(Screen.Home) }
@@ -14757,6 +14774,36 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
         fileHits = withContext(Dispatchers.IO) { searchFiles(context, q) }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f * morph))
+        // v220 (S1d, conviction trace §Q4): the
+        // sheet-ROOT down-observer — NON-CONSUMING,
+        // Initial pass, so its line is written
+        // DURING the down's own dispatch at the
+        // root of the sheet, before any child sees
+        // the event. Paired with the rows' own
+        // down lines it separates the residual
+        // fork on one diagnostics share: sheet
+        // line present + row line absent = the
+        // down died inside the composition's
+        // dispatch; both absent = it never
+        // reached the sheet. Coordinates are the
+        // down's position in the root's bounds.
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(
+                        PointerEventPass.Initial)
+                    if (event.type ==
+                        PointerEventType.Press) {
+                        for (change in event.changes) {
+                            if (change
+                                .changedToDownIgnoreConsumed())
+                                DiagLog.log(context,
+                                    sheetDownLine(
+                                        change.position.x
+                                            .toInt(),
+                                        change.position.y
+                                            .toInt()))
+                        } } } } }
         .clickable { onDismiss() }) {
         // v14 bounds fix (cover screenshots): with adjustResize the
         // WINDOW already shrinks for the keyboard while WindowInsets.ime
@@ -15082,12 +15129,55 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                             mutableStateOf(
                                 TaggedPredictions("",
                                     emptyList())) }
+                        // v220 (S1a/S1b): the gate is
+                        // fed by the rows' pointer
+                        // observers (pointerDown /
+                        // pointerUp during dispatch
+                        // itself), and it opens
+                        // under an OPEN GRACE: the
+                        // first emission applies
+                        // immediately (below), and
+                        // landings after it are held
+                        // until the grace ends — one
+                        // frame after that first
+                        // application — so the
+                        // two-step first emission
+                        // convicted as an exposure
+                        // (SearchActivity's
+                        // AppCache-generation reload,
+                        // this host's resume-refresh
+                        // landing) cannot displace
+                        // anything on a just-opened
+                        // panel either.
                         val predictionGate = remember {
-                            PredictionListGate() }
+                            PredictionListGate()
+                                .also { it.beginGrace() } }
                         var pendingPredictionTag by
                             remember { mutableStateOf("") }
+                        var firstLandingApplied by
+                            remember { mutableStateOf(false) }
+                        fun applyDeferredFromGate(
+                                drained: List<
+                                    com.walhsys.bookcore
+                                    .search.Prediction>?) {
+                            if (drained != null)
+                                predictions =
+                                    TaggedPredictions(
+                                        pendingPredictionTag,
+                                        drained) }
                         fun applyPredictionLanding(
                                 landed: TaggedPredictions) {
+                            // v220 (S1b): the FIRST
+                            // emission bypasses the
+                            // holds — it IS the first
+                            // presented list, the
+                            // settled one the panel
+                            // opens with.
+                            if (!firstLandingApplied) {
+                                predictions = landed
+                                firstLandingApplied =
+                                    true
+                                return }
                             val applied = predictionGate
                                 .offer(landed.items)
                             if (applied != null)
@@ -15098,6 +15188,13 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                             else pendingPredictionTag =
                                 landed.query
                         }
+                        LaunchedEffect(
+                            firstLandingApplied) {
+                            if (firstLandingApplied) {
+                                withFrameMillis { }
+                                applyDeferredFromGate(
+                                    predictionGate
+                                        .endGrace()) } }
                         LaunchedEffect(query,
                             predictiveCatalogue,
                             SuggestionRefresh.tick) {
@@ -15324,31 +15421,52 @@ PredictivePredictionsSection(
                                     "Likely right now",
                                     predictions.items, apps,
                                     ::onPredictionPick,
-                                    onPressStart = { ap ->
-                                        // v219 (T1-D, D2):
-                                        // the ARRIVAL
-                                        // line, logged
-                                        // when the press
-                                        // reaches the
-                                        // row — brackets
-                                        // the outcome
-                                        // line so a
-                                        // share separates
-                                        // arrival worlds.
+                                    onPointerDown = { ap, pid, x, y ->
+                                        // v220 (S1d): the
+                                        // SYNCHRONOUS
+                                        // row-down line —
+                                        // written by the
+                                        // row's own pointer
+                                        // observer DURING
+                                        // the down's
+                                        // dispatch, not by
+                                        // a collector
+                                        // coroutine after
+                                        // it (v219's D2
+                                        // arrival line is
+                                        // superseded by
+                                        // this witness).
                                         DiagLog.log(context,
-                                            pressArrivalLine(
+                                            rowDownLine(
                                                 predictionKindToken(
-                                                    ap.candidateId)))
+                                                    ap.candidateId),
+                                                x.toInt(),
+                                                y.toInt()))
+                                        // v220 (S1a): the
+                                        // hold is set by
+                                        // the pointer path
+                                        // itself, in the
+                                        // same dispatch —
+                                        // no collector
+                                        // race remains.
                                         predictionGate
-                                            .beginPress() },
-                                    onPressEnd = {
-                                        predictionGate
-                                            .endPress()
-                                            ?.let { deferred ->
-                                                predictions =
-                                                    TaggedPredictions(
-                                                        pendingPredictionTag,
-                                                        deferred) } },
+                                            .pointerDown(pid) },
+                                    onPointerUp = { _, pid ->
+                                        applyDeferredFromGate(
+                                            predictionGate
+                                                .pointerUp(pid)) },
+                                    onPressCancelInteraction = { cp ->
+                                        // v220 (S1d): the
+                                        // CANCEL line —
+                                        // the collector's
+                                        // silent path in
+                                        // v219 (it ended
+                                        // the gate and
+                                        // logged nothing).
+                                        DiagLog.log(context,
+                                            pressCancelLine(
+                                                predictionKindToken(
+                                                    cp.candidateId))) },
                                     onPressCancelled = { cp ->
                                         DiagLog.log(context,
                                             pressOutcomeLine(
@@ -15356,7 +15474,11 @@ PredictivePredictionsSection(
                                                     cp.candidateId),
                                                 false,
                                                 "none",
-                                                false)) })
+                                                false)) },
+                                    maxRows =
+                                        wholePredictionRowsThatFit(
+                                            contentMaxDp.value
+                                                .toInt()))
                         }
                         Column(Modifier.heightIn(max = contentMaxDp)
                             .verticalScrollWithEdgeFade(
@@ -15470,31 +15592,52 @@ PredictivePredictionsSection(
                                     "Predicted for you",
                                     predictions.items, apps,
                                     ::onPredictionPick,
-                                    onPressStart = { ap ->
-                                        // v219 (T1-D, D2):
-                                        // the ARRIVAL
-                                        // line, logged
-                                        // when the press
-                                        // reaches the
-                                        // row — brackets
-                                        // the outcome
-                                        // line so a
-                                        // share separates
-                                        // arrival worlds.
+                                    onPointerDown = { ap, pid, x, y ->
+                                        // v220 (S1d): the
+                                        // SYNCHRONOUS
+                                        // row-down line —
+                                        // written by the
+                                        // row's own pointer
+                                        // observer DURING
+                                        // the down's
+                                        // dispatch, not by
+                                        // a collector
+                                        // coroutine after
+                                        // it (v219's D2
+                                        // arrival line is
+                                        // superseded by
+                                        // this witness).
                                         DiagLog.log(context,
-                                            pressArrivalLine(
+                                            rowDownLine(
                                                 predictionKindToken(
-                                                    ap.candidateId)))
+                                                    ap.candidateId),
+                                                x.toInt(),
+                                                y.toInt()))
+                                        // v220 (S1a): the
+                                        // hold is set by
+                                        // the pointer path
+                                        // itself, in the
+                                        // same dispatch —
+                                        // no collector
+                                        // race remains.
                                         predictionGate
-                                            .beginPress() },
-                                    onPressEnd = {
-                                        predictionGate
-                                            .endPress()
-                                            ?.let { deferred ->
-                                                predictions =
-                                                    TaggedPredictions(
-                                                        pendingPredictionTag,
-                                                        deferred) } },
+                                            .pointerDown(pid) },
+                                    onPointerUp = { _, pid ->
+                                        applyDeferredFromGate(
+                                            predictionGate
+                                                .pointerUp(pid)) },
+                                    onPressCancelInteraction = { cp ->
+                                        // v220 (S1d): the
+                                        // CANCEL line —
+                                        // the collector's
+                                        // silent path in
+                                        // v219 (it ended
+                                        // the gate and
+                                        // logged nothing).
+                                        DiagLog.log(context,
+                                            pressCancelLine(
+                                                predictionKindToken(
+                                                    cp.candidateId))) },
                                     onPressCancelled = { cp ->
                                         DiagLog.log(context,
                                             pressOutcomeLine(
@@ -15502,7 +15645,11 @@ PredictivePredictionsSection(
                                                     cp.candidateId),
                                                 false,
                                                 "none",
-                                                false)) })
+                                                false)) },
+                                    maxRows =
+                                        wholePredictionRowsThatFit(
+                                            contentMaxDp.value
+                                                .toInt()))
                                 // v146 describe-it best matches:
                                 // explained, tap learns the
                                 // choice on-device (concept
@@ -15802,7 +15949,20 @@ PredictivePredictionsSection(
                             // row scrolls fully clear of the
                             // panel's bottom edge fade instead
                             // of sitting dimmed inside it.
-                            Spacer(Modifier.height(10.dp))
+                            // v220 (S1c): the room is now
+                            // the FULL fade zone (54dp,
+                            // this surface's parameter):
+                            // at 10dp the last row could
+                            // scroll only partly clear and
+                            // its press bounds stayed
+                            // under the fade. With 54dp
+                            // the last live row can
+                            // always be scrolled entirely
+                            // above the fade zone — the
+                            // fade never has to overlap
+                            // a live row's press bounds
+                            // at the end position.
+                            Spacer(Modifier.height(54.dp))
                         }
                     }
                 }
@@ -16006,11 +16166,97 @@ fun SearchAppGrid(list: List<AppEntry>, onDismiss: () -> Unit, onLongPressApp: (
         val columns = searchLayout.columns
         val searchIconDp = minOf(54f, searchLayout.iconDp)
         Column(Modifier.padding(top = 6.dp)) {
-            list.chunked(columns).forEach { rowApps ->
+            list.chunked(columns).forEachIndexed { rowIdx, rowApps ->
                 Row {
-                    rowApps.forEach { app ->
+                    rowApps.forEachIndexed { colIdx, app ->
+                        // v220 (S3): the cell's index
+                        // in the grid + its press-claim
+                        // trace (see SearchGridTrace.kt
+                        // — instrumentation, NOT a fix).
+                        val cellIndex = rowIdx * columns + colIdx
+                        val gridTrace = remember {
+                            GridPressTrace() }
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                // v220 (S3): NON-CONSUMING
+                                // down-observer, Initial
+                                // pass — the arrival line
+                                // is written DURING the
+                                // down's dispatch, the
+                                // same synchronous pattern
+                                // as the predictive rows
+                                // (S1d), NOT collector-
+                                // based. In v218/v219
+                                // these cells emitted no
+                                // line at all, so Izzy's
+                                // filmed dead tap (C1)
+                                // could not be spoken to
+                                // by any paste.
+                                .pointerInput(cellIndex) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event =
+                                                awaitPointerEvent(
+                                                    PointerEventPass
+                                                        .Initial)
+                                            if (event.type ==
+                                                PointerEventType
+                                                    .Press) {
+                                                for (change in
+                                                    event.changes) {
+                                                    if (change
+                                                        .changedToDownIgnoreConsumed()) {
+                                                        gridTrace
+                                                            .onDown()
+                                                        DiagLog.log(
+                                                            context,
+                                                            gridDownLine(
+                                                                cellIndex,
+                                                                change.position.x.toInt(),
+                                                                change.position.y.toInt()))
+                                                    } } } } } }
+                                // v220 (S3): the claim
+                                // witness, Final pass —
+                                // a move that arrives
+                                // already consumed while
+                                // the press is down is
+                                // the scroll ancestor
+                                // claiming the drag
+                                // (which cancels the
+                                // cell's press silently,
+                                // with zero visible
+                                // creep at offset 0 —
+                                // the C3 shape); it
+                                // leaves the cancel line
+                                // exactly once per press.
+                                .pointerInput(cellIndex) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event =
+                                                awaitPointerEvent(
+                                                    PointerEventPass
+                                                        .Final)
+                                            when (event.type) {
+                                                PointerEventType
+                                                    .Move ->
+                                                    for (change in
+                                                        event.changes) {
+                                                        if (change
+                                                            .isConsumed &&
+                                                            gridTrace
+                                                                .onConsumedMove())
+                                                            DiagLog.log(
+                                                                context,
+                                                                gridCancelLine(
+                                                                    cellIndex)) }
+                                                PointerEventType
+                                                    .Release,
+                                                PointerEventType
+                                                    .Exit ->
+                                                    gridTrace
+                                                        .onUp()
+                                                else -> { }
+                                            } } } }
                                 .combinedClickable(
                                     onClick = { onDismiss(); launchApp(context, app) },
                                     onLongClick = {

@@ -174,12 +174,27 @@ object DerivedHomeStore {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun saveApps(c: Context, apps: List<AppEntry>) {
+        // v220 (S2, snapshot soft-spot closure —
+        // ruled by HQ 27 Dec 14:50): commit(),
+        // not apply(). The v219 saves were all
+        // apply()-async: a write issued in a
+        // dying process's final seconds could be
+        // lost before QueuedWork flushed, leaving
+        // no trace (the first-birth trace's one
+        // soft spot). The apps snapshot is the
+        // seed the whole home opens from — it is
+        // now on disk before this call returns.
+        // The save also LEAVES A LINE: a save
+        // that happened must be provable from a
+        // diagnostics share.
         try { prefs(c).edit().putString(K_APPS,
             encodeAppMetas(apps.map { AppMeta(it.label,
                 it.packageName, it.className,
                 it.user.hashCode(), it.category,
                 it.autoCategory, it.installedAt) }))
-            .apply() } catch (e: Throwable) { }
+            .commit()
+            DiagLog.log(c, snapshotSaveLine("apps",
+                apps.size)) } catch (e: Throwable) { }
     }
 
     fun loadAppMetas(c: Context): List<AppMeta> = try {
@@ -216,6 +231,8 @@ object DerivedHomeStore {
         try { prefs(c).edit().putString(K_SHELF,
             encodeShelf(ShelfSnapshot(packages, reason,
                 System.currentTimeMillis()))).apply()
+            DiagLog.log(c, snapshotSaveLine("shelf",
+                packages.size))
         } catch (e: Throwable) { }
     }
 
@@ -237,6 +254,8 @@ object DerivedHomeStore {
     fun saveFeed(c: Context, s: FeedSnapshot) {
         try { prefs(c).edit().putString(K_FEED,
             encodeFeed(s)).apply()
+            DiagLog.log(c, snapshotSaveLine("feed",
+                s.items.size))
         } catch (e: Throwable) { }
     }
 
@@ -247,9 +266,18 @@ object DerivedHomeStore {
 
     fun saveCapsule(c: Context,
                     events: List<IslandEvent>) {
+        // v220 (S2): commit(), like the apps
+        // save — the capsule seed was the
+        // first-birth trace's concrete example
+        // of a write plausibly issued in a
+        // dying process's final seconds (the
+        // 14:43:18 refresh behind the 14:43:21
+        // death) and lost unflushed.
         try { prefs(c).edit().putString(K_CAPSULE,
             encodeCapsule(events.take(24)
-                .map { capsuleRecordOf(it) })).apply()
+                .map { capsuleRecordOf(it) })).commit()
+            DiagLog.log(c, snapshotSaveLine("capsule",
+                events.take(24).size))
         } catch (e: Throwable) { }
     }
 
@@ -258,6 +286,27 @@ object DerivedHomeStore {
             .getString(K_CAPSULE, "") ?: "")
         } catch (e: Throwable) { emptyList() }
 }
+
+/** v220 (S2): the snapshot SAVE line — component
+ *  and count only, never content (§8). Every
+ *  DerivedHomeStore save leaves one, so a save
+ *  that happened is provable from a diagnostics
+ *  share (in v219 a lost apply() flush left no
+ *  trace and could not even be missed). */
+fun snapshotSaveLine(component: String,
+                     count: Int): String =
+    "snapshot-save what=" + component +
+    " n=" + count
+
+/** v220 (S2): the SEED-SIZE line — logged at the
+ *  LauncherRoot seed read with the size of the
+ *  persisted app snapshot it seeded from (0 =
+ *  nothing persisted). The v219 seed read was
+ *  SILENT: the first-birth trace had to infer
+ *  the snapshot's absence from witnesses around
+ *  it. It never is again. Count only (§8). */
+fun snapshotSeedLine(count: Int): String =
+    "snapshot-seed n=" + count
 
 /** v219 (L6): home-create timing marks, shared between
  *  MainActivity.onCreate (writer) and the LauncherRoot

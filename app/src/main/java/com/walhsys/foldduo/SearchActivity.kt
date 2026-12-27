@@ -112,7 +112,36 @@ class SearchActivity : ComponentActivity() {
                                 androidx.compose.ui.unit.LayoutDirection.Rtl
                             else androidx.compose.ui.unit.LayoutDirection.Ltr) {
                     var apps by remember {
-                        mutableStateOf<List<AppEntry>>(AppCache.apps ?: emptyList())
+                        // v220 (S1b, dead-taps
+                        // investigation §3): seed from
+                        // the persisted derived-home
+                        // snapshot when the process
+                        // cache is cold — the same L2
+                        // read LauncherRoot got in
+                        // v219. Before, a cold cache
+                        // seeded EMPTY: the panel's
+                        // first predictive emission
+                        // was computed over an empty
+                        // catalogue (rows absent or
+                        // partial) and the generation
+                        // reload below then landed the
+                        // real list as a second step
+                        // inside the panel's first
+                        // seconds — the structural
+                        // two-step first emission.
+                        // Now the first presented list
+                        // is the settled (persisted)
+                        // one; the reload heals it,
+                        // and a heal landing mid-press
+                        // is held by the pointer-
+                        // coupled hold (S1a).
+                        mutableStateOf<List<AppEntry>>(
+                            AppCache.apps
+                                ?: DerivedHomeStore
+                                    .loadSeedApps(
+                                        this@SearchActivity)
+                                    .takeIf { it.isNotEmpty() }
+                                ?: emptyList())
                     }
                     var mode by requestedMode
                     var menuApp by remember { mutableStateOf<AppEntry?>(null) }

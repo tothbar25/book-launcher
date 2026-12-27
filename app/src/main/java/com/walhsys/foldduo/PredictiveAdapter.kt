@@ -269,29 +269,86 @@ fun conceptSearchText(p: Prediction): String {
  *  what ate Barney's filmed concept taps.
  *  While any row press is in progress,
  *  [offer] DEFERS the incoming list; when the
- *  press ends, [endPress] returns the deferred
- *  list for application. A press then always
+ *  press ends, the deferred list is returned
+ *  for application. A press then always
  *  completes against the list the user saw and
  *  touched, and resolvePredictionPress's
  *  honest cancel returns to meaning "already
  *  gone when pressed". Pure: the overlay and
- *  the tests drive exactly this. */
+ *  the tests drive exactly this.
+ *
+ *  v220 (S1a, dead-taps investigation §2/§5):
+ *  v219's gate was FED by the per-row
+ *  interaction collector — a press was
+ *  protected only if that separately-scheduled
+ *  coroutine had processed the Press before a
+ *  landing's offer ran. Press safety was a
+ *  race, not an invariant. The hold is now
+ *  POINTER-COUPLED: the rows' own pointer-input
+ *  observers call [pointerDown]/[pointerUp]
+ *  synchronously during pointer dispatch, so
+ *  by the time any landing can run on the main
+ *  thread the hold already stands. The
+ *  collector no longer feeds the gate at all.
+ *  v220 (S1b) adds the open grace ([beginGrace]
+ *  / [endGrace]) over the same pending slot. */
 class PredictionListGate {
-    private var pressActive = false
+    /** v220 (S1a): the press side is a SET OF
+     *  POINTER IDS, fed synchronously from the
+     *  rows' own pointer-input observers during
+     *  dispatch itself (Initial pass down,
+     *  Final pass release) — never from the
+     *  interaction collector. The legacy
+     *  single-press pair (beginPress/endPress)
+     *  is the same mechanism over a synthetic
+     *  id, kept for the v219 tests that pin the
+     *  deferral semantics. */
+    private val downPointers = mutableSetOf<Long>()
+    /** v220 (S1b): the open grace — landings
+     *  after the panel's FIRST applied emission
+     *  are held until the grace ends (first
+     *  emission applied + one frame rendered),
+     *  so a just-opened panel's second step
+     *  cannot displace anything either. Shares
+     *  the one pending slot with the press
+     *  hold: a deferred list drains only when
+     *  BOTH holds are clear. */
+    private var grace = false
     private var pending: List<Prediction>? = null
-    val isPressActive: Boolean get() = pressActive
-    fun beginPress() { pressActive = true }
+    val isPressActive: Boolean
+        get() = downPointers.isNotEmpty()
+    val isHeld: Boolean get() = isPressActive || grace
+    fun beginPress() { downPointers.add(-1L) }
+    /** A pointer went down on a prediction row
+     *  (synchronous, inside pointer dispatch). */
+    fun pointerDown(id: Long) { downPointers.add(id) }
+    /** A pointer was released (Final pass —
+     *  after the click machinery of the same
+     *  event has resolved): returns the
+     *  deferred list, if any, once no hold
+     *  remains. */
+    fun pointerUp(id: Long): List<Prediction>? {
+        downPointers.remove(id); return drain() }
+    fun beginGrace() { grace = true }
+    /** The open grace ended: returns the
+     *  deferred list, if any, once no hold
+     *  remains. */
+    fun endGrace(): List<Prediction>? {
+        grace = false; return drain() }
     /** Offer a landed list. Returns the list to
-     *  apply NOW, or null when a press is in
-     *  progress and the list was deferred. */
+     *  apply NOW, or null when a hold (press or
+     *  open grace) is in progress and the list
+     *  was deferred. */
     fun offer(new: List<Prediction>): List<Prediction>? =
-        if (pressActive) { pending = new; null }
+        if (isHeld) { pending = new; null }
         else new
     /** The press resolved (fired or cancelled):
      *  returns the deferred list, if any, for
      *  application after the press. */
     fun endPress(): List<Prediction>? {
-        pressActive = false
+        downPointers.remove(-1L); return drain() }
+    private fun drain(): List<Prediction>? {
+        if (isHeld) return null
         val p = pending; pending = null; return p
     }
 }
@@ -323,6 +380,78 @@ fun pressOutcomeLine(kind: String, resolved: Boolean,
  *  the query or the id (§8). */
 fun pressArrivalLine(kind: String): String =
     "search-press-arrive kind=" + kind
+
+/** v220 (S1d, conviction trace §Q4): the
+ *  SYNCHRONOUS row-down line — written by the
+ *  row's own non-consuming pointer observer
+ *  DURING dispatch (Initial pass), not by a
+ *  collector coroutine after it. Coordinates
+ *  are the down's position in the row's own
+ *  bounds (px). This supersedes the v219
+ *  collector-fed arrival line on the call
+ *  sites (pressArrivalLine above remains as
+ *  the v219 record's builder): a filmed tap
+ *  with NO row-down line never reached the
+ *  row's dispatch at all. Kind and position
+ *  only — never the query, never the id (§8). */
+fun rowDownLine(kind: String, x: Int, y: Int): String =
+    "search-row-down kind=" + kind +
+    " x=" + x + " y=" + y
+
+/** v220 (S1d): the sheet-ROOT down line — the
+ *  same synchronous pattern at the search
+ *  sheet's root container, coordinates in the
+ *  root's own bounds (px). The pair separates
+ *  the conviction trace's residual fork:
+ *  sheet line present + row line absent = the
+ *  down died inside the composition's
+ *  dispatch; both absent = it never reached
+ *  the sheet. Position only (§8). */
+fun sheetDownLine(x: Int, y: Int): String =
+    "search-sheet-down x=" + x + " y=" + y
+
+/** v220 (S1d): the CANCEL line — a
+ *  PressInteraction.Cancel on a prediction
+ *  row (an ancestor claimed the press: the
+ *  scroll column past slop, a disposal) was
+ *  the collector's SILENT path in v219: it
+ *  ended the gate and logged nothing, so an
+ *  arrived press that died there left arrival
+ *  + silence. It now leaves this line, so
+ *  every press in the instrumented path ends
+ *  with exactly one terminal line: this, or
+ *  the outcome line. Kind only (§8). */
+fun pressCancelLine(kind: String): String =
+    "search-press-cancel kind=" + kind
+
+/** v220 (S1c, conviction trace §Q2/Q4): the
+ *  predictive section's visible cap is
+ *  ROW-QUANTISED — a row that cannot fit
+ *  WHOLE in the panel's content cap is not
+ *  rendered (the panel list scrolls; the
+ *  unrendered predictions are this emission's
+ *  lowest-ranked). v219 presented the last
+ *  row half-cut inside the 54dp fade zone —
+ *  a press target reduced to a fading sliver.
+ *  The geometry was ACQUITTED as the 17:53
+ *  window's cause (the dead taps were not
+ *  confined to the clipped row); this closes
+ *  the exposure, it is not that window's fix.
+ *  Row height = the section's row: 38dp icon
+ *  + 2×8dp padding, text column taller —
+ *  54dp as established by the ghosting
+ *  trace. Heading = 13sp line + 4dp padding. */
+const val PREDICTION_ROW_HEIGHT_DP = 54
+const val PREDICTION_HEADING_HEIGHT_DP = 22
+
+/** How many WHOLE prediction rows fit in
+ *  [availableDp] of panel content height,
+ *  heading included. Never negative. Pure:
+ *  the call sites and the tests drive
+ *  exactly this. */
+fun wholePredictionRowsThatFit(availableDp: Int): Int =
+    ((availableDp - PREDICTION_HEADING_HEIGHT_DP) /
+        PREDICTION_ROW_HEIGHT_DP).coerceAtLeast(0)
 
 /** The kind token of a candidateId, for the
  *  press-outcome line (never the id itself —

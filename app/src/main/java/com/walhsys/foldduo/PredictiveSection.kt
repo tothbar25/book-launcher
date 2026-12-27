@@ -18,6 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,25 +80,48 @@ fun PredictivePredictionsSection(
         apps: List<AppEntry>,
         onPick: (Prediction) -> Unit,
         // v219 (T1, tap-drop trace F1/F2): press
-        // lifecycle hooks. onPressStart fires when
-        // a row press begins (the overlay's gate
-        // then defers pipeline list landings until
-        // the press resolves); the pick/cancel
-        // paths below end the press AFTER the
-        // resolution, and a press the scrollable
-        // claims (PressInteraction.Cancel) ends
-        // via the interaction collector — so the
-        // gate can never stick. Defaults keep the
-        // section usable on other surfaces.
-        onPressStart: (Prediction) -> Unit = {},
-        onPressEnd: () -> Unit = {},
-        onPressCancelled: (Prediction) -> Unit = {}) {
-    if (predictions.isEmpty()) return
+        // lifecycle hooks — SUPERSEDED in v220
+        // (S1a/S1d, dead-taps investigation +
+        // conviction trace): the gate is no
+        // longer fed by the interaction
+        // collector. onPointerDown/onPointerUp
+        // fire from the row's own NON-CONSUMING
+        // pointer observers, synchronously
+        // during dispatch (Initial pass down /
+        // Final pass release — the release
+        // observer runs after the click
+        // machinery of the same event has
+        // resolved, so a deferred list can only
+        // be applied behind a completed press).
+        // The overlay's hold is therefore a
+        // function of pointer state itself, not
+        // of a coroutine's schedule. The
+        // collector survives for exactly one
+        // job: PressInteraction.Cancel — an
+        // ancestor claiming the press — now
+        // reported via onPressCancelInteraction
+        // (v219 logged nothing there: arrival +
+        // silence was its signature).
+        onPointerDown: (Prediction, Long, Float,
+            Float) -> Unit = { _, _, _, _ -> },
+        onPointerUp: (Prediction, Long) -> Unit =
+            { _, _ -> },
+        onPressCancelInteraction:
+            (Prediction) -> Unit = {},
+        onPressCancelled: (Prediction) -> Unit = {},
+        // v220 (S1c): the row-quantised visible
+        // cap — at most this many WHOLE rows
+        // render (see wholePredictionRowsThatFit).
+        maxRows: Int = Int.MAX_VALUE) {
+    val shown = if (maxRows == Int.MAX_VALUE)
+        predictions
+        else predictions.take(maxRows.coerceAtLeast(0))
+    if (shown.isEmpty()) return
     val theme = LocalDuoTheme.current
     Text(tr(title), color = theme.onSheet.copy(alpha = .75f),
         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(bottom = 4.dp))
-    predictions.forEach { p ->
+    shown.forEach { p ->
       key(p.candidateId) {
         val app = if (p.candidateId.startsWith("app:"))
             apps.firstOrNull {
@@ -103,21 +131,88 @@ fun PredictivePredictionsSection(
         val interactionSource = remember {
             androidx.compose.foundation.interaction
                 .MutableInteractionSource() }
+        // v220 (S1d): the collector's ONLY job
+        // now — a PressInteraction.Cancel (an
+        // ancestor claimed the press) is
+        // reported, never silently swallowed.
+        // It does NOT feed the hold (S1a): the
+        // pointer observers below own that.
         androidx.compose.runtime.LaunchedEffect(
                 interactionSource) {
             interactionSource.interactions.collect {
-                when (it) {
-                    is androidx.compose.foundation
+                if (it is androidx.compose.foundation
                         .interaction.PressInteraction
-                        .Press -> onPressStart(p)
-                    is androidx.compose.foundation
-                        .interaction.PressInteraction
-                        .Cancel -> onPressEnd()
-                    else -> { }
-                } } }
+                        .Cancel)
+                    onPressCancelInteraction(p) } }
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
+                // v220 (S1a/S1d): NON-CONSUMING
+                // down-observer — Initial pass,
+                // so the callback (the overlay's
+                // hold + the synchronous row-down
+                // line) runs DURING the down's
+                // own dispatch, before any
+                // landing can interleave on the
+                // main thread. Nothing here
+                // consumes a change: the
+                // clickable below sees the press
+                // exactly as before.
+                .pointerInput(p.candidateId) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event =
+                                awaitPointerEvent(
+                                    PointerEventPass
+                                        .Initial)
+                            if (event.type ==
+                                PointerEventType
+                                    .Press) {
+                                for (change in
+                                    event.changes) {
+                                    if (change
+                                        .changedToDownIgnoreConsumed())
+                                        onPointerDown(p,
+                                            change.id.value,
+                                            change.position.x,
+                                            change.position.y)
+                                } } } } }
+                // v220 (S1a): the release observer
+                // — Final pass, so it runs AFTER
+                // the click machinery of the
+                // same Up event (Main pass) has
+                // resolved the press by identity;
+                // only then may a deferred list
+                // be applied. Exit settles too
+                // (a pointer leaving the window
+                // mid-press), so the hold cannot
+                // stick.
+                .pointerInput(p.candidateId) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event =
+                                awaitPointerEvent(
+                                    PointerEventPass
+                                        .Final)
+                            when (event.type) {
+                                PointerEventType
+                                    .Release ->
+                                    for (change in
+                                        event.changes) {
+                                        if (change
+                                            .changedToUpIgnoreConsumed())
+                                            onPointerUp(p,
+                                                change.id
+                                                    .value) }
+                                PointerEventType
+                                    .Exit ->
+                                    for (change in
+                                        event.changes)
+                                        onPointerUp(p,
+                                            change.id
+                                                .value)
+                                else -> { }
+                            } } } }
                 .clickable(interactionSource =
                         interactionSource,
                     indication = androidx.compose.foundation
@@ -132,13 +227,18 @@ fun PredictivePredictionsSection(
                     // changed mid-press, so a null
                     // here means the prediction was
                     // already gone when pressed.
+                    // v220 (S1a): the list the click
+                    // resolves against is still the
+                    // pressed list — the deferred
+                    // landing is applied by the
+                    // Final-pass release observer
+                    // above, behind this resolution.
                     val resolved =
                         resolvePredictionPress(
                             p.candidateId, predictions)
                     if (resolved != null)
                         onPick(resolved)
-                    else onPressCancelled(p)
-                    onPressEnd() }
+                    else onPressCancelled(p) }
                 .padding(horizontal = 10.dp,
                     vertical = 8.dp)) {
             if (app != null) {

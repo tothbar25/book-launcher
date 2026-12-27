@@ -12,6 +12,7 @@ import com.walhsys.bookcore.intentsearch.PROBE_USER_AGENT
 import com.walhsys.bookcore.intentsearch.ProfileIntentScorer
 import com.walhsys.bookcore.intentsearch.RawResponse
 import com.walhsys.bookcore.search.ContentClassifier
+import com.walhsys.bookcore.sync.knownConceptIds
 import com.walhsys.bookcore.search.PageText
 import java.net.HttpURLConnection
 import java.net.URL

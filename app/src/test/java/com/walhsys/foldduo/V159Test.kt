@@ -1,4 +1,15 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.SIBLING_FAILURE_FRESH_MS
+import com.walhsys.bookcore.sync.SYNC_REVOCATION_CATEGORY
+import com.walhsys.bookcore.sync.SiblingLinkStatus
+import com.walhsys.bookcore.sync.filterSyncRecords
+import com.walhsys.bookcore.sync.parseSiblingLink
+import com.walhsys.bookcore.sync.parseSyncRecords
+import com.walhsys.bookcore.sync.serialiseRecordForLog
+import com.walhsys.bookcore.sync.serialiseSyncRecords
+import com.walhsys.bookcore.sync.siblingLinkLabel
+import com.walhsys.bookcore.sync.siblingLinkStatus
+import com.walhsys.bookcore.sync.withSiblingLink
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -284,18 +295,26 @@ class V159Test {
         assertEquals(0L, STEP_UP_FRESHNESS_MS)
     }
 
-    @Test fun profileWipesWithSettingsNotLearned() {
+    // v222: RENAMED + RE-ORACLED from
+    // profileWipesWithSettingsNotLearned
+    // (disclosed in the v222 HANDOVER): the
+    // canonical WipeCat table moves the Intent
+    // Profile namespaces from SETTINGS to
+    // LEARNED — a learned wipe now covers the
+    // profile, a settings wipe no longer does.
+    // The §15 fixture records the same delta.
+    @Test fun profileWipesWithLearnedNotSettings() {
         assertTrue(INTENT_PROFILE_CATEGORY in
-            wipeNamespacesFor(setOf("settings")))
+            wipeNamespacesFor(setOf("learned")))
         assertTrue(INTENT_PROFILE_CATEGORY in
             wipeNamespacesFor(setOf("everything")))
         assertFalse(INTENT_PROFILE_CATEGORY in
-            wipeNamespacesFor(setOf("learned")))
+            wipeNamespacesFor(setOf("settings")))
         // Legacy category wipes with it (v160).
         assertTrue(INTENT_PROFILE_LEGACY_CATEGORY in
-            wipeNamespacesFor(setOf("settings")))
-        assertFalse(INTENT_PROFILE_LEGACY_CATEGORY in
             wipeNamespacesFor(setOf("learned")))
+        assertFalse(INTENT_PROFILE_LEGACY_CATEGORY in
+            wipeNamespacesFor(setOf("settings")))
     }
 
     @Test fun capsuleBaselineUntouched() {

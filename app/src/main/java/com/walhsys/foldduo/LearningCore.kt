@@ -8,99 +8,32 @@ import com.walhsys.bookcore.intent.ContributionEvidence
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.DecayedWeight
 import com.walhsys.bookcore.intent.MergedConceptProfile
-import java.security.MessageDigest
 import kotlin.math.min
 
 /**
  * v215 (Step 5 / Learning Programme §6, Launcher row):
- * the concept-weights WIRE ADAPTER, adopted from the
- * Browser's v0.9.42 LearningCore.kt — the flagged thin
- * adapter, byte-equivalent in its wire form so the two
- * apps read each other's records identically:
+ * the concept-weights WIRE ADAPTER lived here,
+ * adopted from the Browser's v0.9.42 LearningCore.kt.
  *
- *  - a concept travels as a HASH (SHA-256 of the ID,
- *    first 16 hex chars) — a relay or package
- *    inspector sees hashes and numbers, never topics;
- *  - positives hash -> weight*1000, negatives
- *    "n:"+hash, dontSuggest "z:"+hash -> "1", notNow
- *    "u:"+hash -> untilMs;
- *  - a remote snapshot is recovered ONLY against the
- *    local vocabulary (unknown hashes dropped, never
- *    stored as free text);
- *  - passiveOnly is NOT carried on the wire (the
- *    receiving side cannot know; merge treats wire
- *    weights as strong — the Browser's shipped
- *    behaviour, kept identical here).
- *
- * This file is flagged for replacement by the Step
- * 5.4 canonical adapter, exactly as the Browser's
- * copy is. No merge logic lives here — merging is
- * ConceptMerge's, in the shared core.
+ * v222 (Commission 2, Step 1): the wire adapter is
+ * DELETED — the canonical implementation is the
+ * shared core's WireCore
+ * (com.walhsys.bookcore.sync: conceptHash,
+ * conceptSyncFields, snapshotFromConceptFields,
+ * knownConceptIds), which every caller now imports.
+ * The Step-0 golden fixtures (harness/fixtures/v222/
+ * wire.txt) prove the core reproduces this file's
+ * v221 outputs byte-for-byte over the pinned corpus,
+ * and the unmodified vector harness's wire-diff leg
+ * (28/28) proves it against the Browser's copy.
+ * G6 closes formally: the concept wiring was live
+ * before this build; the adoption replaces the wire
+ * COPY, not the wiring. What remains in this file is
+ * learning glue that was never wire code: the
+ * content key, the replace guard and the undo
+ * re-basing (see rebasedSnapshot's note in the
+ * v222 HANDOVER, Block A Step 4).
  */
-
-fun conceptHash(conceptId: String): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest(conceptId.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
-        .take(16)
-
-private fun weightField(w: Double): String =
-    (w * 1000.0).toLong().toString()
-
-/** This origin's folded snapshot as sync record
- *  fields (see the file header for the encoding). */
-fun conceptSyncFields(s: ContributionSnapshot):
-        Map<String, String> {
-    val out = LinkedHashMap<String, String>()
-    for ((id, w) in s.positive)
-        out[conceptHash(id)] = weightField(w.value)
-    for ((id, w) in s.negative)
-        out["n:" + conceptHash(id)] = weightField(w.value)
-    for (id in s.dontSuggest)
-        out["z:" + conceptHash(id)] = "1"
-    for ((id, until) in s.notNowUntil)
-        out["u:" + conceptHash(id)] = until.toString()
-    return out
-}
-
-/** Inverse of [conceptSyncFields] for a REMOTE origin.
- *  Weights are stamped at the record's generation
- *  time; merge decays them. */
-fun snapshotFromConceptFields(
-        originDevice: String,
-        fields: Map<String, String>, generatedAtMs: Long,
-        knownIds: Set<String>): ContributionSnapshot {
-    val byHash = knownIds.associateBy { conceptHash(it) }
-    val pos = mutableMapOf<String, DecayedWeight>()
-    val neg = mutableMapOf<String, DecayedWeight>()
-    val dont = mutableSetOf<String>()
-    val notNow = mutableMapOf<String, Long>()
-    for ((k, v) in fields) {
-        when {
-            k.startsWith("n:") ->
-                byHash[k.drop(2)]?.let { id ->
-                    val w = (v.toLongOrNull() ?: 0L) / 1000.0
-                    if (w > 0) neg[id] =
-                        DecayedWeight(w, generatedAtMs) }
-            k.startsWith("z:") ->
-                byHash[k.drop(2)]?.let { dont += it }
-            k.startsWith("u:") ->
-                byHash[k.drop(2)]?.let { id ->
-                    val u = v.toLongOrNull() ?: 0L
-                    if (u > 0) notNow[id] = u }
-            else -> byHash[k]?.let { id ->
-                val w = (v.toLongOrNull() ?: 0L) / 1000.0
-                if (w > 0) pos[id] =
-                    DecayedWeight(w, generatedAtMs) }
-        }
-    }
-    return ContributionSnapshot(
-        originDevice = originDevice,
-        brain = ContributionBrain.PERSONAL,
-        generatedAtMs = generatedAtMs,
-        positive = pos, negative = neg,
-        dontSuggest = dont, notNowUntil = notNow)
-}
 
 /** v216 (crash-loop fix): a snapshot's CONTENT key —
  *  the canonical encoding with every timestamp
@@ -153,18 +86,6 @@ fun rebasedSnapshot(s: ContributionSnapshot, atMs: Long,
                 atMs) },
         learnedWipeEpochAt = maxOf(
             s.learnedWipeEpochAt, floorMs))
-
-/** Every concept/topic ID this build's vocabulary can
- *  name — the recovery set for
- *  [snapshotFromConceptFields]. */
-fun knownConceptIds(): Set<String> {
-    val out = mutableSetOf<String>()
-    for (c in com.walhsys.bookcore.search.describeConcepts)
-        out += c.id
-    for (t in com.walhsys.bookcore.search.ContentTopics.all)
-        out += t.id
-    return out
-}
 
 /** Parse a core-encoded snapshot ("book-contrib\t1")
  *  back — the store keeps per-origin snapshots in this

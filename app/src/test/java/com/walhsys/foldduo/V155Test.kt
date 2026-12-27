@@ -1,4 +1,13 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.BROWSER_PACKAGE
+import com.walhsys.bookcore.sync.ECOSYSTEM_APPS
+import com.walhsys.bookcore.sync.LOCKER_PACKAGE
+import com.walhsys.bookcore.sync.ecosystemSiblings
+import com.walhsys.bookcore.sync.pairingCode
+import com.walhsys.bookcore.sync.parsePairingCode
+import com.walhsys.bookcore.sync.syncB64
+import com.walhsys.bookcore.sync.syncConnectingLabel
+import com.walhsys.bookcore.sync.verifyEcosystemAppAny
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

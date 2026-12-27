@@ -192,6 +192,7 @@ class SearchActivity : ComponentActivity() {
                     SearchOverlay(visibleApps, recents, dock, mode,
                         originDockPosition = originDockPos,
                         originSideDock = sideDock,
+                        allApps = apps,
                         onModeChange = { mode = it },
                         onDismiss = { finish() },
                         onLongPressApp = { menuApp = it })

@@ -1,5 +1,73 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.sync.SIBLING_PROBE_FAILED
+import com.walhsys.bookcore.sync.SIBLING_PROBE_LIVE
+import com.walhsys.bookcore.sync.SIBLING_PROBE_PROBING
+import com.walhsys.bookcore.sync.SYNC_EXTRA_CLAIMED
+import com.walhsys.bookcore.sync.SYNC_EXTRA_CODE
+import com.walhsys.bookcore.sync.SYNC_EXTRA_NONCE
+import com.walhsys.bookcore.sync.SYNC_EXTRA_PAIRING
+import com.walhsys.bookcore.sync.SYNC_EXTRA_PROOF
+import com.walhsys.bookcore.sync.SYNC_EXTRA_REASON
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_HELLO
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_PING
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_PROVE
+import com.walhsys.bookcore.sync.SYNC_REASON_CERT_MISMATCH
+import com.walhsys.bookcore.sync.SYNC_REASON_NO_ANSWER
+import com.walhsys.bookcore.sync.SYNC_REASON_PAUSED
+import com.walhsys.bookcore.sync.SYNC_REASON_PROOF_FAILED
+import com.walhsys.bookcore.sync.SYNC_REASON_TIMEOUT
+import com.walhsys.bookcore.sync.SYNC_REVOCATION_CATEGORY
+import com.walhsys.bookcore.sync.SiblingLinkStatus
+import com.walhsys.bookcore.sync.autoJoinAckBytes
+import com.walhsys.bookcore.sync.autoJoinChallengeBytes
+import com.walhsys.bookcore.sync.browsingSuggestionsFromRecords
+import com.walhsys.bookcore.sync.clearRejectsFor
+import com.walhsys.bookcore.sync.createSyncUpdate
+import com.walhsys.bookcore.sync.decryptSyncPackage
+import com.walhsys.bookcore.sync.dedupeRejectLog
+import com.walhsys.bookcore.sync.ecPublicKey
+import com.walhsys.bookcore.sync.ecosystemSiblings
+import com.walhsys.bookcore.sync.encryptSyncPayload
+import com.walhsys.bookcore.sync.filterSyncRecords
+import com.walhsys.bookcore.sync.intentSyncStatusLabel
+import com.walhsys.bookcore.sync.isForeignSyncCategory
+import com.walhsys.bookcore.sync.joinBackoffActive
+import com.walhsys.bookcore.sync.mergeSyncRecords
+import com.walhsys.bookcore.sync.normaliseSyncReason
+import com.walhsys.bookcore.sync.pairingCode
+import com.walhsys.bookcore.sync.parsePairingCode
+import com.walhsys.bookcore.sync.parseSiblingLink
+import com.walhsys.bookcore.sync.parseSyncRecords
+import com.walhsys.bookcore.sync.serialiseRecordForLog
+import com.walhsys.bookcore.sync.serialiseSyncPayload
+import com.walhsys.bookcore.sync.serialiseSyncRecords
+import com.walhsys.bookcore.sync.siblingHeadlineStatus
+import com.walhsys.bookcore.sync.siblingLinkStatus
+import com.walhsys.bookcore.sync.syncB64
+import com.walhsys.bookcore.sync.syncPendingKey
+import com.walhsys.bookcore.sync.syncRefusalLabel
+import com.walhsys.bookcore.sync.syncSha256Hex
+import com.walhsys.bookcore.sync.takePendingChallenge
+import com.walhsys.bookcore.sync.verifyAutoJoinAck
+import com.walhsys.bookcore.sync.verifyAutoJoinProof
+import com.walhsys.bookcore.sync.verifyEcosystemAppAny
+import com.walhsys.bookcore.sync.withSiblingLink
+
+import com.walhsys.bookcore.sync.CategoryCore
+import com.walhsys.bookcore.sync.EpochAction
+import com.walhsys.bookcore.sync.PARCEL_BUDGET_BYTES
+import com.walhsys.bookcore.sync.broadcastDue
+import com.walhsys.bookcore.sync.classifyEpochLanding
+import com.walhsys.bookcore.sync.epochAction
+import com.walhsys.bookcore.sync.epochRetired
+import com.walhsys.bookcore.sync.knownConceptIds
+import com.walhsys.bookcore.sync.oversizedChunkGroups
+import com.walhsys.bookcore.sync.parcelBytes
+import com.walhsys.bookcore.sync.planChunks
+import com.walhsys.bookcore.sync.planPull
+import com.walhsys.bookcore.sync.PullRequest
+import com.walhsys.bookcore.sync.snapshotFromConceptFields
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.ContentProvider
@@ -1860,7 +1928,8 @@ class SyncProvider : ContentProvider() {
                     putString("capabilities",
                         "launcher,intent-engine," +
                         "sync-hello,sync-prove," +
-                        "wipe-epoch,support-tip," +
+                        "sync-pull,wipe-epoch," +
+                        "support-tip," +
                         "intent-profile,revocation")
                 }
             } catch (e: Throwable) {
@@ -1934,6 +2003,24 @@ class SyncProvider : ContentProvider() {
                         SYNC_REASON_NO_ANSWER)
                 }
             }
+            SYNC_PROVIDER_PULL -> try {
+                serveSyncPull(ctx, caller, extras)
+            } catch (e: Throwable) {
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, 0)
+                    putString(SYNC_EXTRA_REASON,
+                        SYNC_REASON_NO_ANSWER)
+                }
+            }
+            SYNC_PROVIDER_WIPE_EPOCH -> try {
+                serveWipeEpoch(ctx, caller, extras)
+            } catch (e: Throwable) {
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, 0)
+                    putString(SYNC_EXTRA_REASON,
+                        SYNC_REASON_NO_ANSWER)
+                }
+            }
             // v162: unknown methods answer code +
             // reason too, never silence.
             else -> Bundle().apply {
@@ -1957,6 +2044,186 @@ class SyncProvider : ContentProvider() {
     override fun update(uri: Uri,
             values: ContentValues?, selection: String?,
             selectionArgs: Array<out String>?): Int = 0
+}
+
+// ---- v222 (Commission 2, Step 5): provider pull
+// serving — closes G3; D5 closed by implementing.
+// Every token in the ping capabilities string now
+// maps to something real: sync-pull and wipe-epoch
+// are the methods below; revocation is served by
+// both (the planner always serves the log's
+// revocation knowledge, and the epoch method's
+// store carries the revocation records);
+// intent-profile is a servable category via
+// sync-pull (the profile RECORD stays Vault-owned
+// and Vault-served — this app holds only its own
+// encrypted-at-rest copy in a form it cannot
+// re-serve, and says so rather than pretending);
+// support-tip is a fleet-wide capability token,
+// advertised identically by the Vault's provider,
+// not a call() method name. ----
+
+const val SYNC_PROVIDER_PULL = "sync-pull"
+const val SYNC_PROVIDER_WIPE_EPOCH = "wipe-epoch"
+
+/** The Launcher's held sync state as a SyncLog
+ *  for the core's pull planner. The Launcher
+ *  persists record stores, not updates, so this
+ *  builds a documented STATE VIEW: held records
+ *  (browser suggestions, store-and-forwarded
+ *  foreign records, wipe epochs, revocations)
+ *  plus freshly rebuilt own records (launcher
+ *  suggestions, concept weights, the portable
+ *  settings record — the same set the publish
+ *  path sends), wrapped as update shells. The
+ *  view is a planner input only: it is never
+ *  serialised as updates and its shells are never
+ *  verified — planPull emits record lines, and
+ *  the receiving app's consume path does its own
+ *  verification and revocation checks, as with
+ *  every package. */
+fun pullStateLog(ctx: Context,
+                 store: BookSyncStore): SyncLog {
+    val records = mutableListOf<SyncRecord>()
+    records += parseSyncRecords(store.browserRecords)
+        ?: emptyList()
+    records += parseSyncRecords(store.foreignRecords)
+        ?: emptyList()
+    records += parseSyncRecords(store.wipeEpochs)
+        ?: emptyList()
+    records += parseSyncRecords(store.revokedRecords)
+        ?: emptyList()
+    if (store.shareLauncherSuggestions)
+        records += launcherSuggestionRecords(ctx)
+    if (IntentStore.learningConsented(ctx))
+        LearningStore.ownSyncFields(ctx)?.let { fields ->
+            records += SyncRecord(
+                SyncCategory.INTENT.id,
+                "concept-weights",
+                System.currentTimeMillis(),
+                fields = fields) }
+    val prefs = PrefsStore.get(ctx)
+    if (prefs.hasExplicitSearchProvider())
+        records += SyncRecord(
+            SyncCategory.SETTINGS.id,
+            "portable-settings",
+            System.currentTimeMillis(),
+            fields = mapOf("searchProviderId" to
+                prefs.searchProvider))
+    val own = ensureSyncIdentity(store)
+    val updates = records.mapIndexed { i, r ->
+        val shell = SyncUpdate(
+            originDeviceId = r.originDeviceId
+                .ifBlank { own.deviceId },
+            originFingerprint = own.fingerprint,
+            signPublicKeyB64 = own.signPublicKeyB64,
+            agreePublicKeyB64 = own.agreePublicKeyB64,
+            seq = (i + 1).toLong(),
+            prevHash = "state-view",
+            timestamp = r.updatedAt, record = r,
+            hash = "", signatureB64 = "")
+        shell.copy(hash = shell.computeHash())
+    }
+    return SyncLog(updates)
+}
+
+/** Caller gate shared by the pull methods: the
+ *  claimed package must BE the Binder caller and
+ *  must verify as an ecosystem sibling (cert pin),
+ *  the same primitives the ping branch uses; a
+ *  paused sync answers paused, as hello/prove do. */
+private fun pullRefusal(ctx: Context,
+                        caller: String?,
+                        claimed: String): String? {
+    val verified = caller?.let {
+        verifyEcosystemAppAny(it,
+            installedCertsSha256(ctx, it)) }
+    if (caller == null || claimed != caller ||
+            verified == null)
+        return SYNC_REASON_CERT_MISMATCH
+    val store = BookSyncStore(ctx)
+    if (!store.syncEnabled || !store.autoEnabled)
+        return SYNC_REASON_PAUSED
+    return null
+}
+
+private fun refusedBundle(reason: String): Bundle =
+    Bundle().apply {
+        putInt(SYNC_EXTRA_CODE, 0)
+        putString(SYNC_EXTRA_REASON, reason)
+    }
+
+/** sync-pull: serve this app's held state to a
+ *  verified sibling, planned by the core's
+ *  planPull over the state view — every category
+ *  this app store-and-forwards is servable by
+ *  construction, always-travel categories ride
+ *  regardless of the request, retired (undone)
+ *  epochs are never served as current. Extras in:
+ *  claimedPackage, categories (comma list;
+ *  absent = the whole canonical set), slice
+ *  (Int). Extras out: code/reason, lines (the
+ *  requested slice's record lines), slice,
+ *  slices, categories (served, comma list),
+ *  oversized (count of lines over a whole slice
+ *  budget — served alone, named, never dropped). */
+fun serveSyncPull(ctx: Context, caller: String?,
+                  extras: Bundle?): Bundle {
+    val claimed = extras?.getString(
+        SYNC_EXTRA_CLAIMED) ?: ""
+    pullRefusal(ctx, caller, claimed)?.let {
+        return refusedBundle(it) }
+    val store = BookSyncStore(ctx)
+    val requested = extras?.getString("categories")
+        ?.split(",")?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }?.toSet()
+        ?.takeIf { it.isNotEmpty() }
+        ?: CategoryCore.allIds
+    val plan = planPull(pullStateLog(ctx, store),
+        PullRequest(caller ?: "", requested),
+        retiredEpochIds = store.undoneWipeEpochs)
+    val slice = (extras?.getInt("slice") ?: 0)
+        .coerceIn(0, maxOf(0, plan.slices.size - 1))
+    return Bundle().apply {
+        putInt(SYNC_EXTRA_CODE, 1)
+        putString(SYNC_EXTRA_REASON, "")
+        putStringArray("lines",
+            (plan.slices.getOrNull(slice)
+                ?: emptyList()).toTypedArray())
+        putInt("slice", slice)
+        putInt("slices", plan.slices.size)
+        putString("categories", plan.categoriesServed
+            .sorted().joinToString(","))
+        putInt("oversized", plan.oversizedLines.size)
+    }
+}
+
+/** wipe-epoch: the fleet shape the Vault's
+ *  provider set — the newest non-retired epoch's
+ *  serialised record plus the plain wipe status.
+ *  Retired here means undone (this app's
+ *  epochRetired inputs: no delivered-recorded or
+ *  superseded sets exist in this app's store). */
+fun serveWipeEpoch(ctx: Context,
+                   caller: String?,
+                   extras: Bundle?): Bundle {
+    val claimed = extras?.getString(
+        SYNC_EXTRA_CLAIMED) ?: ""
+    pullRefusal(ctx, caller, claimed)?.let {
+        return refusedBundle(it) }
+    val store = BookSyncStore(ctx)
+    val epoch = storedWipeEpochs(store)
+        .filter { !epochRetired(it.id, emptySet(),
+            emptySet(), store.undoneWipeEpochs) }
+        .maxByOrNull { it.at }
+    return Bundle().apply {
+        putInt(SYNC_EXTRA_CODE, 1)
+        putString(SYNC_EXTRA_REASON, "")
+        putString("wipeEpochRecord", epoch?.let {
+            serialiseSyncRecords(
+                listOf(wipeEpochRecord(it))) } ?: "")
+        putString("wipeStatus", store.wipeStatus)
+    }
 }
 
 // ---- Publish / consume (automatic, event-driven) ----
@@ -2035,7 +2302,13 @@ fun publishSyncToBrowser(ctx: Context,
     // never matched and every consume was answered by
     // another publish (trace §3a).
     val hash = syncRecordsContentHash(records)
-    if (hash == store.lastPublishHash) return null
+    // v222 (Step 5): the gate is the core's
+    // broadcastDue over the BROADCAST route's own
+    // stamp — the diverted-push rule (a stamp is
+    // earned only by the route that delivered;
+    // see the stamp site below).
+    if (!broadcastDue(store.lastPublishHash, hash))
+        return null
     val own = ensureSyncIdentity(store)
     val categories = listOf(
         SyncCategory.LAUNCHER_SUGGESTIONS.id,
@@ -2065,39 +2338,41 @@ fun publishSyncToBrowser(ctx: Context,
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
+    // v222 (Step 5): chunk planning + measurement
+    // are PublishCore's, in PARCEL BYTES (Brick A
+    // R4 — the char-cap planner this replaces
+    // parcelled to ~2x its cap on the Binder
+    // wire). Single-shot when the whole package
+    // measures within budget; otherwise groups of
+    // WHOLE updates from the core planner, each
+    // group's real text measured before anything
+    // is committed or sent. A multi-update group
+    // that still measures over budget is split to
+    // singletons by the shell; a singleton that is
+    // over travels alone and is REPORTED in the
+    // status line (the core's oversized rule) —
+    // where the old planner refused the whole
+    // publish, nothing is silently dropped now.
+    val oversizedNote: String
     val texts: List<String>
-    if (fullText.length <= 400_000) {
+    if (parcelBytes(fullText) <= PARCEL_BUDGET_BYTES) {
+        oversizedNote = ""
         texts = listOf(fullText)
     } else {
-        // The fleet's chunked route, in
-        // principle (audit §6 item 2): groups
-        // of WHOLE updates, each an ordinary
-        // package, planned by the pure
-        // planSyncPublishChunks over the real
-        // serialised sizes. The envelope is
-        // measured from the full encryption
-        // above (same sender / recipients /
-        // categories); the fixed payload part
-        // is the full set's, which over-
-        // estimates any group's have line.
         val payloadLines = fullPayload
             .lines().filter { it.isNotEmpty() }
-        val lineBytes = payloadLines.drop(2).map {
-            it.toByteArray(Charsets.UTF_8).size + 1 }
-        val payloadBytes = fullPayload
-            .toByteArray(Charsets.UTF_8).size
-        val fixedBytes = payloadBytes -
-            lineBytes.sum()
-        val envelopeChars = fullText.length -
-            syncPackageTextLength(payloadBytes, 0)
-        val groups = planSyncPublishChunks(
-            lineBytes, fixedBytes, envelopeChars,
-            400_000) ?: return null
-        // Every group's real text is verified
-        // against the cap before anything is
-        // committed or sent; a group that
-        // still does not fit aborts the whole
-        // publish, unsent and unappended.
+        val updateChars = payloadLines.drop(2)
+            .map { it.length }.toIntArray()
+        val fixedChars = payloadLines[0].length + 1 +
+            payloadLines[1].length + 1
+        val oversized = oversizedChunkGroups(
+            updateChars, fixedChars)
+        oversizedNote = if (oversized.isEmpty()) ""
+            else " (${oversized.size} oversized " +
+                "record(s) sent alone over the " +
+                "size budget.)"
+        val groups = planChunks(updateChars,
+            fixedChars)
         val chunkTexts = mutableListOf<String>()
         for (group in groups) {
             val groupUpdates = group.map {
@@ -2113,9 +2388,31 @@ fun publishSyncToBrowser(ctx: Context,
                 recoveryKeyNormalised = null,
                 createdAt =
                     System.currentTimeMillis())
-            if (groupText.length > 400_000)
-                return null
-            chunkTexts += groupText
+            if (parcelBytes(groupText) <=
+                    PARCEL_BUDGET_BYTES ||
+                group.size == 1) {
+                chunkTexts += groupText
+            } else {
+                // Shell split: singletons, each
+                // measured; an over-budget
+                // singleton travels alone (it is
+                // in the oversized report above).
+                for (single in groupUpdates) {
+                    chunkTexts += encryptSyncPayload(
+                        serialiseSyncPayload(
+                            listOf(single),
+                            SyncLog(listOf(single))
+                                .haveVector()),
+                        categories,
+                        own, sign = {
+                            keystoreSign(it) },
+                        deviceRecipients = peers.map {
+                            it.identity },
+                        recoveryKeyNormalised = null,
+                        createdAt =
+                            System.currentTimeMillis())
+                }
+            }
         }
         texts = chunkTexts
     }
@@ -2141,11 +2438,17 @@ fun publishSyncToBrowser(ctx: Context,
                 .putExtra("bookSyncAutomatic", true))
         }
     }
+    // The stamp is written only here — after the
+    // full broadcast above completed — and it is
+    // the BROADCAST route's own stamp: no other
+    // route writes lastPublishHash, which is the
+    // stampEarnedBy(BROADCAST, BROADCAST) case of
+    // the core's per-route stamp rule.
     store.lastPublishHash = hash
     store.lastAt = System.currentTimeMillis()
     store.lastStatus =
         "Synced with Boo(k) Browser on this device " +
-            "just now."
+            "just now." + oversizedNote
     return store.lastStatus
 }
 
@@ -2180,7 +2483,11 @@ fun revokePairedDevice(ctx: Context,
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
         createdAt = at)
-    if (text.length > 400_000) return false
+    // v222 (Step 5): the canonical measure — parcel
+    // bytes against the parcel budget (was the
+    // 400,000-char cap; R4).
+    if (parcelBytes(text) > PARCEL_BUDGET_BYTES)
+        return false
     for (peer in peers) {
         if (peer.appPackage.isBlank()) continue
         ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
@@ -2214,7 +2521,7 @@ fun consumeSyncFromApp(ctx: Context,
     return when (val opened = decryptSyncPackage(pkg,
             own.fingerprint, { keystoreAgree(it) },
             null)) {
-        is SyncOpenResult.Ok -> {
+        is com.walhsys.bookcore.sync.SyncOpenResult.Ok -> {
             val sender = autoAppPeers(store)
                 .firstOrNull {
                     it.identity.fingerprint ==
@@ -2244,6 +2551,20 @@ fun consumeSyncFromApp(ctx: Context,
                     opened.header.sender.deviceId
                 val priorContact = lastContactFor(store,
                     senderDeviceId)
+                // v222 (Commission 2, Step 4): the
+                // sender's pairing time — the third
+                // freshness input the core's
+                // classifyEpochLanding takes (an
+                // epoch predating the pairing is
+                // STALE). The local 2-input
+                // epochFreshness could not express
+                // it.
+                val senderPairedAt =
+                    parsePairedDevices(store.pairedDevices)
+                        .firstOrNull {
+                            it.identity.deviceId ==
+                                senderDeviceId }
+                        ?.pairedAt ?: 0L
                 noteSuccessfulContact(store, senderDeviceId,
                     System.currentTimeMillis())
                 // v216 (rule 10): record the fleet
@@ -2333,8 +2654,45 @@ fun consumeSyncFromApp(ctx: Context,
                     recordWipeEpoch(store, epoch)
                     val originatedHere =
                         senderDeviceId == own.deviceId
-                    val freshness = epochFreshness(
-                        epoch.at, priorContact)
+                    // v222 (Step 4): the core's
+                    // freshness classification +
+                    // landing decision (EpochCore).
+                    // The undone / applied /
+                    // originated / declined branches
+                    // below stay explicit ahead of
+                    // the decision: undone and
+                    // applied are the core's
+                    // RECORD_ONLY inputs (kept as
+                    // branches for their distinct
+                    // rule-6 wordings), and DECLINED
+                    // has no core input at all — it
+                    // is this app's persisted-state
+                    // gate, named as such. What the
+                    // decision decides is the
+                    // remaining fork: DEFER_CONSENT
+                    // vs APPLY, with alreadyPending
+                    // fed from the pending store so
+                    // a re-delivery can never flip
+                    // a deferred epoch to APPLY.
+                    // recordOnlyChannel is false:
+                    // this channel applies fresh
+                    // epochs — its contract since
+                    // v156/v216.
+                    val freshness = classifyEpochLanding(
+                        epoch.at, priorContact ?: 0L,
+                        senderPairedAt)
+                    val landingAction = epochAction(
+                        freshness, epoch.level,
+                        isOriginator = originatedHere,
+                        alreadyApplied = epoch.id in
+                            store.appliedWipeEpochs,
+                        undone = epoch.id in
+                            store.undoneWipeEpochs,
+                        recordOnlyChannel = false,
+                        alreadyPending =
+                            pendingWipeEpochList(store)
+                                .any { it.epoch.id ==
+                                    epoch.id })
                     when {
                         epoch.id in
                             store.undoneWipeEpochs -> {
@@ -2381,8 +2739,8 @@ fun consumeSyncFromApp(ctx: Context,
                                             "this wipe " +
                                             "here"))
                         }
-                        epochNeedsConsent(epoch, freshness,
-                            originatedHere) -> {
+                        landingAction ==
+                            EpochAction.DEFER_CONSENT -> {
                             appendWipeEvent(store,
                                 WipeEvent(epoch.id,
                                     senderLabel,
@@ -2561,7 +2919,7 @@ fun consumeSyncFromApp(ctx: Context,
                 store.lastStatus
             }
         }
-        is SyncOpenResult.Failed -> {
+        is com.walhsys.bookcore.sync.SyncOpenResult.Failed -> {
             store.lastStatus =
                 "A same-device sync package couldn't " +
                     "be opened (${opened.plainReason}). " +
@@ -2571,6 +2929,72 @@ fun consumeSyncFromApp(ctx: Context,
         }
     }
 }
+
+// ---- v222 (Commission 2, Step 2): CategoryCore
+// adoption. The canonical category set + defaults
+// are the core's (CategoryCore); this app's
+// enablement stays toggle-based (the plan's third
+// divergence, accepted): the three BookSyncStore
+// toggles below are the user's recorded choices
+// for the three categories this app governs, and
+// CategoryCore.enabled is the ONLY defaulting rule
+// applied to them — an untouched toggle reads the
+// canonical default (every category defaults ON,
+// including HISTORY / INTENT / BROWSER_SUGGESTIONS,
+// whose v221 enum defaults were OFF but read
+// nowhere — the flip is pinned by the Step-0
+// flip-table fixture, harness/fixtures/v222/
+// categories.txt), and an explicit OFF wins in
+// both directions. ----
+
+/** The user's recorded per-category choices, as
+ *  the core's rule consumes them. Pure form (the
+ *  three toggle values) so the rule executes in
+ *  tests without a store. */
+fun syncCategoryUserSet(shareLauncher: Boolean,
+                        receiveBrowsing: Boolean,
+                        receiveProfile: Boolean):
+        Map<String, Boolean> = mapOf(
+    SyncCategory.LAUNCHER_SUGGESTIONS.id to
+        shareLauncher,
+    SyncCategory.BROWSER_SUGGESTIONS.id to
+        receiveBrowsing,
+    SyncCategory.INTENT_PROFILE.id to receiveProfile)
+
+fun syncCategoryUserSet(store: BookSyncStore):
+        Map<String, Boolean> =
+    syncCategoryUserSet(store.shareLauncherSuggestions,
+        store.receiveBrowsingSuggestions,
+        store.receiveIntentProfile)
+
+/** Effective enablement of one category here:
+ *  the core's rule over this app's toggles. */
+fun syncCategoryEnabled(store: BookSyncStore,
+                        id: String): Boolean =
+    CategoryCore.enabled(id, syncCategoryUserSet(store))
+
+/** Store-and-forward preservation (v222 Step 2):
+ *  the canonical set reclassifies four namespaces
+ *  this app does not hold — passwords, cards,
+ *  identities, media — from foreign (v221) to
+ *  known. The Launcher's relay duty for namespaces
+ *  it does not consume is unchanged by the
+ *  reclassification: a record is store-and-
+ *  forwarded when its namespace is foreign to the
+ *  canonical set OR is one of these four
+ *  canonical-but-unheld namespaces. (planPull
+ *  serves the store at Step 5; the store's
+ *  contents are what it serves.) */
+val STORE_FORWARD_ONLY_CATEGORY_IDS: Set<String> =
+    setOf(SyncCategory.PASSWORDS.id,
+        SyncCategory.CARDS.id,
+        SyncCategory.IDENTITIES.id,
+        SyncCategory.MEDIA.id)
+
+fun isStoreForwardOnlyCategory(category: String):
+        Boolean =
+    isForeignSyncCategory(category) ||
+        category in STORE_FORWARD_ONLY_CATEGORY_IDS
 
 private fun applyBrowserSuggestions(
         store: BookSyncStore,
@@ -2593,7 +3017,7 @@ private fun applyBrowserSuggestions(
     // (incl. the legacy category) are consumed
     // above and never store-and-forwarded.
     val foreign = clean.filter {
-        isForeignSyncCategory(it.category) &&
+        isStoreForwardOnlyCategory(it.category) &&
             !isIntentProfileRecord(it) }
     if (foreign.isNotEmpty()) {
         val current = parseSyncRecords(

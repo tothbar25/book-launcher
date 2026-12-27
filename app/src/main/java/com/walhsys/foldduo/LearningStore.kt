@@ -9,6 +9,9 @@ import com.walhsys.bookcore.intent.ContributionLedger
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.IntentSensitivity
 import com.walhsys.bookcore.intent.MergedConceptProfile
+import com.walhsys.bookcore.sync.conceptSyncFields
+import com.walhsys.bookcore.sync.knownConceptIds
+import com.walhsys.bookcore.sync.snapshotFromConceptFields
 
 /**
  * v215 (Learning Programme §6, Launcher row): the

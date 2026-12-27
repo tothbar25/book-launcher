@@ -1,0 +1,10 @@
+browser.bookmarks|true|Bookmarks
+browser.history|false|History
+browser.settings|true|Settings
+shared.intent.concepts|false|Intent concepts
+browser.extensions|true|Extension list
+browser.discover|true|Discover & weather place
+browser.suggestions|false|Share For now with launcher
+launcher.suggestions|true|Launcher suggestions in Discover
+shared.wipe|true|Wipe my data
+shared.intent.profile|true|Intent Profile

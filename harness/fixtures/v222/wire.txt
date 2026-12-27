@@ -1,0 +1,15 @@
+ids=accessibility,air-travel,alarm
+== fields ==
+0d0c63acdca69022=0
+714db89df42bdb7c=1234
+n:5e94ec139442cfe9=2500
+u:5e94ec139442cfe9=1700001000000
+z:0d0c63acdca69022=1
+== roundtrip ==
+origin=dev-remote
+brain=PERSONAL
+generated=1700000050000
+pos accessibility=1.234@1700000050000
+neg alarm=2.5@1700000050000
+dont=air-travel
+notnow=alarm=1700001000000

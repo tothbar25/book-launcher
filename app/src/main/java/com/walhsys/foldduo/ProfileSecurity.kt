@@ -1,5 +1,14 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.sync.SYNC_REVOCATION_CATEGORY
+import com.walhsys.bookcore.sync.aesGcmDecrypt
+import com.walhsys.bookcore.sync.hkdfSha256
+import com.walhsys.bookcore.sync.parseSyncRecords
+import com.walhsys.bookcore.sync.syncB64
+import com.walhsys.bookcore.sync.syncB64Url
+import com.walhsys.bookcore.sync.syncUnb64
+import com.walhsys.bookcore.sync.syncUnb64Url
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

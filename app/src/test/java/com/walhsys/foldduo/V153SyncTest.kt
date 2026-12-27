@@ -1,4 +1,15 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.BROWSER_PACKAGE
+import com.walhsys.bookcore.sync.browsingSuggestionsFromRecords
+import com.walhsys.bookcore.sync.createSyncUpdate
+import com.walhsys.bookcore.sync.decryptSyncPackage
+import com.walhsys.bookcore.sync.ecosystemSiblings
+import com.walhsys.bookcore.sync.encryptSyncPayload
+import com.walhsys.bookcore.sync.generateSoftwareIdentity
+import com.walhsys.bookcore.sync.serialiseSyncPayload
+import com.walhsys.bookcore.sync.softwareAgree
+import com.walhsys.bookcore.sync.softwareSign
+import com.walhsys.bookcore.sync.verifyEcosystemApp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,8 +75,12 @@ class V153SyncTest {
         val opened = decryptSyncPackage(text,
             recipient.fingerprint,
             softwareAgree(recipientKeys.private), null)
-        assertTrue(opened is SyncOpenResult.Ok)
-        val ok = opened as SyncOpenResult.Ok
+        assertTrue(opened is
+            com.walhsys.bookcore.sync
+                .SyncOpenResult.Ok)
+        val ok = opened as
+            com.walhsys.bookcore.sync
+                .SyncOpenResult.Ok
         assertEquals(sender.fingerprint,
             ok.header.sender.fingerprint)
         assertEquals(1, ok.updates.size)

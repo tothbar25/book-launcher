@@ -1,5 +1,19 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.sync.BROWSER_PACKAGE
+import com.walhsys.bookcore.sync.SYNC_REASON_CERT_MISMATCH
+import com.walhsys.bookcore.sync.SYNC_REASON_PAUSED
+import com.walhsys.bookcore.sync.SiblingLinkStatus
+import com.walhsys.bookcore.sync.ecosystemSiblings
+import com.walhsys.bookcore.sync.intentNetworkHeadline
+import com.walhsys.bookcore.sync.intentSyncStatusLabel
+import com.walhsys.bookcore.sync.pairingCode
+import com.walhsys.bookcore.sync.parsePairingCode
+import com.walhsys.bookcore.sync.parseSiblingLink
+import com.walhsys.bookcore.sync.siblingLinkLabel
+import com.walhsys.bookcore.sync.siblingLinkStatus
+import com.walhsys.bookcore.sync.syncRefusalLabel
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

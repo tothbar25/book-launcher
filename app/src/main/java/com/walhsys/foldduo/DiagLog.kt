@@ -438,6 +438,32 @@ fun activityDownLine(
         " x=" + x + " y=" + y +
         " t=" + eventTimeMs
 
+/** v222 (Block C — INSTRUMENTATION, not a fix):
+ *  ONE line recording the in-activity capsule
+ *  surface's laid-out bounds, in the SAME window
+ *  coordinates activity-down uses, so a dead
+ *  tap's y can be compared against the surface's
+ *  bottom by simple arithmetic on one paste:
+ *  dead y inside [top, bottom] with the sheet's
+ *  own lines absent points at the surface's
+ *  hit-test bounds; dead y below bottom acquits
+ *  them. Emitted at sheet open (from the home
+ *  host's LaunchedEffect(searchMode)) and paired
+ *  with each sheet-era activity-down (from
+ *  MainActivity.dispatchTouchEvent, gated on
+ *  CapsuleSurfaceFrame.sheetOpen — deliberately
+ *  NOT in the shared logActivityDown glue, so
+ *  SearchActivity never emits it). shown=false
+ *  means the capsule branch is not composed (or
+ *  has not laid out yet); top/bottom are then
+ *  the last recorded values and must not be
+ *  read as live bounds. Pure, tested. */
+fun capsuleSurfaceLine(
+        shown: Boolean,
+        top: Int, bottom: Int): String =
+    "capsule-surface shown=" + shown +
+        " top=" + top + " bottom=" + bottom
+
 /** v221 (S1): the dispatchTouchEvent GLUE for
  *  [activityDownLine], shared by both hosts so
  *  their overrides stay one line each and

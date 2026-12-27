@@ -40,7 +40,10 @@ class V196Test {
         // shared-core work the Launcher compiles
         // (same recorded-value reconciliation as
         // v215's, disclosed in the v219 HANDOVER).
-        assertEquals("0.3.0",
+        // v222: 0.3.0 -> 0.4.0 with Engine's Step
+        // 5.3 Brick B; same reconciliation,
+        // disclosed in the v222 HANDOVER.
+        assertEquals("0.4.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

@@ -1,0 +1,56 @@
+== corpus ==
+browser.bookmarks|bm-web|1000|0|title=A,url=https://example.com/a
+browser.bookmarks|bm-file|1000|0|title=F,url=file:///etc/passwd
+browser.bookmarks|bm-secret|1000|0|password=hunter2,title=B,url=https://example.com/b
+browser.history|hist-1|1000|0|title=H,url=https://example.com/h
+browser.settings|settings|1000|0|deviceGeometry=fold,homepage=https://example.com,searchProviderId=google
+browser.discover|discover|1000|0|weatherLat=50.7,weatherPlace=Poole
+launcher.suggestions|com.ex.a|1000|0|apiKey=zzz,label=A,package=com.ex.a,reason=Often
+browser.suggestions|host.ex|1000|0|host=host.ex,reason=Often,title=T,visits=3
+shared.intent.concepts|concept-weights|1000|0|0123456789abcdef=500,not-a-count=abc
+browser.extensions|extensions|1000|0|bad key!=Nope,ext@one=One
+browser.media|media-1|1000|0|durationSec=100,host=example.com,kind=video,note=dropme,positionSec=42,title=V,url=https://example.com/v
+shared.passwords|pw-1|1000|0|ct=CIPHER,host=leak.example,v=1,wraps=WRAP
+shared.cards|card-1|1000|0|ct=CIPHER,v=1,wraps=WRAP
+shared.identities|id-1|1000|0|ct=CIPHER,v=1,wraps=WRAP
+shared.intent.profile|intent-profile|1000|0|ct=CIPHER,name=Plain,v=1,wraps=WRAP
+shared.intent.profile|profile|1000|0|email=a@example.com,name=Legacy,ssn=drop
+shared.profile|intent-profile|1000|0|ct=OLDCIPHER,extra=x,v=1,wraps=WRAP
+keyboard.suggestions|kb-1|1000|0|host=kb.example
+foo.bar|nope|1000|0|x=y
+shared.wipe|wipe-1000-aa|1000|0|at=1000,categories=learned,epoch=wipe-1000-aa,level=1,v=1
+browser.bookmarks|bm-gone|900|1|
+== filtered ==
+browser.bookmarks Ym0td2Vi 1000 0 dGl0bGU=QQ dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9h
+browser.bookmarks Ym0tc2VjcmV0 1000 0 dGl0bGU=Qg dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9i
+browser.history aGlzdC0x 1000 0 dGl0bGU=SA dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9o
+browser.settings c2V0dGluZ3M 1000 0 aG9tZXBhZ2U=aHR0cHM6Ly9leGFtcGxlLmNvbQ c2VhcmNoUHJvdmlkZXJJZA=Z29vZ2xl
+browser.discover ZGlzY292ZXI 1000 0 d2VhdGhlclBsYWNl=UG9vbGU
+launcher.suggestions Y29tLmV4LmE 1000 0 bGFiZWw=QQ cGFja2FnZQ=Y29tLmV4LmE cmVhc29u=T2Z0ZW4
+browser.suggestions aG9zdC5leA 1000 0 aG9zdA=aG9zdC5leA cmVhc29u=T2Z0ZW4 dGl0bGU=VA dmlzaXRz=Mw
+shared.intent.concepts Y29uY2VwdC13ZWlnaHRz 1000 0 MDEyMzQ1Njc4OWFiY2RlZg=NTAw
+browser.extensions ZXh0ZW5zaW9ucw 1000 0 ZXh0QG9uZQ=T25l
+browser.media bWVkaWEtMQ 1000 0 ZHVyYXRpb25TZWM=MTAw aG9zdA=ZXhhbXBsZS5jb20 a2luZA=dmlkZW8 cG9zaXRpb25TZWM=NDI dGl0bGU=Vg dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS92
+shared.passwords cHctMQ 1000 0 Y3Q=Q0lQSEVS dg=MQ d3JhcHM=V1JBUA
+shared.cards Y2FyZC0x 1000 0 
+shared.identities aWQtMQ 1000 0 
+shared.intent.profile aW50ZW50LXByb2ZpbGU 1000 0 Y3Q=Q0lQSEVS dg=MQ d3JhcHM=V1JBUA
+shared.intent.profile cHJvZmlsZQ 1000 0 ZW1haWw=YUBleGFtcGxlLmNvbQ bmFtZQ=TGVnYWN5
+shared.profile aW50ZW50LXByb2ZpbGU 1000 0 Y3Q=T0xEQ0lQSEVS dg=MQ d3JhcHM=V1JBUA
+keyboard.suggestions a2ItMQ 1000 0 
+shared.wipe d2lwZS0xMDAwLWFh 1000 0 YXQ=MTAwMA Y2F0ZWdvcmllcw=bGVhcm5lZA ZXBvY2g=d2lwZS0xMDAwLWFh bGV2ZWw=MQ dg=MQ
+browser.bookmarks Ym0tZ29uZQ 900 1 
+== merge-local ==
+browser.bookmarks|bm-web|500|0|title=Old,url=https://example.com/old
+browser.history|hist-1|2000|0|title=H2,url=https://example.com/h2
+== merge-incoming ==
+browser.bookmarks|bm-web|1500|0|title=New,url=https://example.com/new
+browser.history|hist-1|1500|0|title=HX,url=https://example.com/hx
+browser.bookmarks|bm-new|1500|0|title=N,url=https://example.com/n
+browser.settings|settings|1500|0|searchProviderId=ddg
+== merged ==
+browser.bookmarks Ym0td2Vi 1500 0 dGl0bGU=TmV3 dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9uZXc
+browser.history aGlzdC0x 2000 0 dGl0bGU=SDI dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9oMg
+browser.bookmarks Ym0tbmV3 1500 0 dGl0bGU=Tg dXJs=aHR0cHM6Ly9leGFtcGxlLmNvbS9u
+== report ==
+1 added, 1 updated, 1 kept as-is, 0 deleted, 1 skipped (switched off here)

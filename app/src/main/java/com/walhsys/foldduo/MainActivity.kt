@@ -1,5 +1,8 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.sync.SYNC_PBKDF2_ITERATIONS
+import com.walhsys.bookcore.sync.pbkdf2Sha256
+
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.pm.PackageManager
@@ -3281,6 +3284,22 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(
             ev: MotionEvent): Boolean {
         logActivityDown(this, "main", ev)
+        // v222 (Block C): pair the capsule surface's
+        // current bounds with each sheet-era down,
+        // so one paste carries both the dead y and
+        // the bounds it is compared against. Gated
+        // on the holder's sheet-open flag; lives
+        // HERE, not in the shared logActivityDown
+        // glue, so SearchActivity never emits it.
+        if (CapsuleSurfaceFrame.sheetOpen &&
+            (ev.actionMasked == MotionEvent.ACTION_DOWN ||
+                ev.actionMasked ==
+                    MotionEvent.ACTION_POINTER_DOWN))
+            DiagLog.log(this,
+                capsuleSurfaceLine(
+                    CapsuleSurfaceFrame.shown,
+                    CapsuleSurfaceFrame.topPx,
+                    CapsuleSurfaceFrame.bottomPx))
         return super.dispatchTouchEvent(ev)
     }
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -3660,6 +3679,27 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
     // Operation+ etc.) asks for the device-search overlay.
     var searchMode by remember { mutableStateOf<SearchMode?>(null) }
     LaunchedEffect(searchMode) { if (searchMode != null) Haptics.searchOpen() }
+    // v222 (Blocks C + D): the sheet-era flag and
+    // the bounds line at sheet open. "Sheet-era" =
+    // searchMode != null && screen == Screen.Home —
+    // the one condition both the diagnostics
+    // pairing and Block D's hit-test exclusion key
+    // on. The line reads the holder as the layout
+    // callback last wrote it: at the FIRST open
+    // after a capsule state change the surface may
+    // not have re-laid out yet, so shown/top/bottom
+    // can lag one layout behind — the paired
+    // per-down lines carry the settled values.
+    LaunchedEffect(searchMode, screen) {
+        val sheetEra = searchMode != null &&
+            screen == Screen.Home
+        CapsuleSurfaceFrame.sheetOpen = sheetEra
+        if (sheetEra) DiagLog.log(context,
+            capsuleSurfaceLine(
+                CapsuleSurfaceFrame.shown,
+                CapsuleSurfaceFrame.topPx,
+                CapsuleSurfaceFrame.bottomPx))
+    }
     LaunchedEffect(SearchLaunchRequest.pending) {
         if (SearchLaunchRequest.pending) {
             SearchLaunchRequest.pending = false
@@ -4092,7 +4132,12 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
                     .zIndex(30f).fillMaxWidth()) {
                 LauncherCapsule(prefs, islandLeft = islandLeft,
                     capsuleTopDp = capsuleTopDp,
-                    onExpandedChange = { islandExpanded = it })
+                    onExpandedChange = { islandExpanded = it },
+                    // v222 (Block D): sheet-era
+                    // hit-test exclusion — the one
+                    // gate, nothing else.
+                    suspendTouch = searchMode != null &&
+                        screen == Screen.Home)
             }
         }
         else if (islandExpanded) islandExpanded = false
@@ -4102,7 +4147,8 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
             SearchOverlay(visibleApps, recents, dock, searchMode ?: SearchMode.Device,
                 originDockPosition = dockPosition, originSideDock = sideDock,
                 onModeChange = { searchMode = it }, onDismiss = { searchMode = null },
-                onLongPressApp = { menuApp = it })
+                onLongPressApp = { menuApp = it },
+                allApps = apps)
         }
         menuApp?.let { app ->
             if (app.packageName == "folder") {
@@ -4239,7 +4285,21 @@ fun MediaCapsuleButton(kind: String, big: Boolean = false,
 @Composable
 fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
                     capsuleTopDp: Float,
-                    onExpandedChange: (Boolean) -> Unit) {
+                    onExpandedChange: (Boolean) -> Unit,
+                    // v222 (Block D): while true, the
+                    // capsule surface does not
+                    // participate in hit-testing
+                    // (sheet-era exclusion — see
+                    // CapsuleSurface.suspendTouch).
+                    // Default false = v221 exactly.
+                    suspendTouch: Boolean = false) {
+    // v222 (Block C): when the capsule branch
+    // leaves composition, the surface is no longer
+    // shown — the holder must not keep reporting
+    // its last bounds as live.
+    DisposableEffect(Unit) {
+        onDispose {
+            CapsuleSurfaceFrame.shown = false } }
     var summoned by remember { mutableStateOf(false) }
     val library = IslandState.libraryForeground.value ||
         IslandState.searchForeground.value
@@ -4401,6 +4461,7 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         onDriverSettled = { },
         onLandingFrame = { },
         onTouchStreamActive = { },
+        suspendTouch = suspendTouch,
         // v199 C: the stack's screen top = the
         // status-bar inset the root modifier adds
         // + capsuleTopDp (which is measured below
@@ -4434,7 +4495,21 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
             if (bounds != null)
                 prefs.recordCapsuleAnchorPx(
                     coords.positionInRoot().y.toInt(),
-                    bounds.width(), bounds.height()) })
+                    bounds.width(), bounds.height())
+            // v222 (Block C): record the surface's
+            // BOTTOM alongside the top, in the
+            // holder the dispatch-side line reads.
+            // This callback is layout-only — it
+            // runs identically under Block D's
+            // sheet-era hit-test exclusion, so the
+            // bounds keep recording during the
+            // sheet era exactly as before.
+            CapsuleSurfaceFrame.shown = true
+            CapsuleSurfaceFrame.topPx =
+                coords.positionInRoot().y.toInt()
+            CapsuleSurfaceFrame.bottomPx =
+                (coords.positionInRoot().y +
+                    coords.size.height).toInt() })
 }
 
 /** v148: THE capsule root, carbon-copied.
@@ -4507,7 +4582,15 @@ fun CapsuleRoot(prefs: Prefs,
                 // SideIsland; home passes nothing.
                 hostMiniPlan: CapsuleMiniPlan? = null,
                 rootModifier: Modifier = Modifier,
-                capsuleWrapperModifier: Modifier = Modifier) {
+                capsuleWrapperModifier: Modifier = Modifier,
+                // v222 (Block D): forwarded from
+                // CapsuleSurface — while true, the
+                // expanded-state tap-outside catcher
+                // below is NOT composed, so the
+                // full-size root contributes no
+                // pointer node during the sheet era.
+                // False = v221 exactly.
+                suspendTouch: Boolean = false) {
     // v203 (divergence audit Q3): the stack
     // cap is fed the HOST pair on both
     // surfaces again — the display in use and
@@ -4538,7 +4621,15 @@ fun CapsuleRoot(prefs: Prefs,
         // retracts to minimised. Catcher only
         // while expanded (reply typing exempt);
         // the capsule is composed after/on top.
-        if (expanded && !IslandState.replyEditing.value)
+        // v222 (Block D): under suspendTouch the
+        // catcher is not composed at all — during
+        // the sheet era the sheet owns the screen;
+        // the capsule cannot be expanded-and-
+        // dismissed by sheet taps because the sheet
+        // is modal above it in practice, and the
+        // exclusion is the point of the fix.
+        if (expanded && !IslandState.replyEditing.value &&
+            !suspendTouch)
             // v165: true tap only — scroll/drag
             // intention never retracts.
             Box(Modifier.fillMaxSize().a11yClear()
@@ -7675,6 +7766,25 @@ enum class DropResult { Placed, Menu, Cancelled, KeptInFolder }
  *  frame, so the clock/grid top can align EXACTLY with it on every
  *  screen (Barney). Updated by DockBar layout, only while no drag /
  *  hover-scale is distorting the bounds. */
+/** v222 (Block C): the in-activity capsule
+ *  surface's laid-out bounds, held in the
+ *  DockFrame idiom — written by the home host's
+ *  capsule layout callback + LauncherCapsule's
+ *  dispose, read by MainActivity's
+ *  dispatchTouchEvent. Plain vars: nothing
+ *  recomposes from these; they exist only for
+ *  the capsule-surface diagnostics line.
+ *  [sheetOpen] is the sheet-era flag
+ *  (searchMode != null && screen == Screen.Home)
+ *  maintained by LauncherRoot's effect beside
+ *  the searchMode haptics effect. */
+object CapsuleSurfaceFrame {
+    var shown: Boolean = false
+    var topPx: Int = 0
+    var bottomPx: Int = 0
+    var sheetOpen: Boolean = false
+}
+
 object DockFrame {
     var topDp by mutableStateOf<Float?>(null)
     // v40: surface the measurement belongs to, so a stale
@@ -8475,23 +8585,40 @@ private fun isSubsequence(needle: String, hay: String): Boolean {
     return i == needle.length
 }
 
-/** Lower = better. Int.MAX_VALUE = no match. */
+/** Lower = better. Int.MAX_VALUE = no match.
+ *  v222 (Block B3, grid accent half): label and
+ *  query are compared in the tier brick's folded
+ *  form (the core's foldAccentsCore — the ONE
+ *  shared fold), so an accented label reaches the
+ *  exact class (score 0) for its unaccented name:
+ *  "cafe" typed, "Café" installed -> 0. Folding is
+ *  the identity on ASCII, so every unaccented
+ *  score is bit-identical to before; the fold
+ *  applies to the label/query compares only —
+ *  category and package compares keep the folded
+ *  query too (both are ASCII domains; a folded
+ *  query can only help them match). The splitter
+ *  now sees folded letters, so "café" tokenises
+ *  as "cafe", not "caf". */
 fun predictiveScore(app: AppEntry, q: String): Int {
-    val label = app.label.lowercase()
+    val label = com.walhsys.bookcore.search
+        .foldAccentsCore(app.label.lowercase())
+    val qf = com.walhsys.bookcore.search
+        .foldAccentsCore(q)
     val words = label.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
     val initials = words.joinToString("") { it.take(1) }
     return when {
-        label == q -> 0
-        label.startsWith(q) -> 10 + label.length
-        words.any { it.startsWith(q) } -> 100 + label.length
-        q.split(' ').all { part -> words.any { it.startsWith(part) } } &&
-            q.contains(' ') -> 150 + label.length
-        label.contains(q) -> 200 + label.indexOf(q)
-        initials.startsWith(q.replace(" ", "")) -> 300
-        app.category.lowercase().startsWith(q) -> 400
-        app.packageName.lowercase().contains(q) -> 500
-        words.any { levenshtein(it, q) <= if (q.length <= 4) 1 else 2 } -> 600
-        q.length >= 3 && isSubsequence(q.replace(" ", ""), label.replace(" ", "")) -> 700
+        label == qf -> 0
+        label.startsWith(qf) -> 10 + label.length
+        words.any { it.startsWith(qf) } -> 100 + label.length
+        qf.split(' ').all { part -> words.any { it.startsWith(part) } } &&
+            qf.contains(' ') -> 150 + label.length
+        label.contains(qf) -> 200 + label.indexOf(qf)
+        initials.startsWith(qf.replace(" ", "")) -> 300
+        app.category.lowercase().startsWith(qf) -> 400
+        app.packageName.lowercase().contains(qf) -> 500
+        words.any { levenshtein(it, qf) <= if (qf.length <= 4) 1 else 2 } -> 600
+        qf.length >= 3 && isSubsequence(qf.replace(" ", ""), label.replace(" ", "")) -> 700
         else -> Int.MAX_VALUE
     }
 }
@@ -14611,12 +14738,20 @@ fun fireIslandTest(context: Context) {
 fun SearchOverlay(apps: List<AppEntry>, recents: List<AppEntry>, dock: List<AppEntry>, mode: SearchMode,
                   originDockPosition: String = "bottom", originSideDock: Boolean = false,
                   onModeChange: (SearchMode) -> Unit, onDismiss: () -> Unit,
-                  onLongPressApp: (AppEntry) -> Unit) {
+                  onLongPressApp: (AppEntry) -> Unit,
+                  // v222 (B2): the FULL installed list
+                  // (hidden apps included) — the Play
+                  // row's trigger tests exactness
+                  // against every installed app, not
+                  // the visible subset. Defaults to
+                  // the visible list for any host
+                  // that has nothing fuller.
+                  allApps: List<AppEntry> = apps) {
     // v55 icon scope: search/suggestions are non-home surfaces.
     CompositionLocalProvider(LocalIconSurface provides "search") {
         SearchOverlayInner(apps, recents, dock, mode,
             originDockPosition, originSideDock, onModeChange,
-            onDismiss, onLongPressApp)
+            onDismiss, onLongPressApp, allApps)
     }
 }
 
@@ -14625,7 +14760,8 @@ fun SearchOverlay(apps: List<AppEntry>, recents: List<AppEntry>, dock: List<AppE
 private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, dock: List<AppEntry>, mode: SearchMode,
                   originDockPosition: String = "bottom", originSideDock: Boolean = false,
                   onModeChange: (SearchMode) -> Unit, onDismiss: () -> Unit,
-                  onLongPressApp: (AppEntry) -> Unit) {
+                  onLongPressApp: (AppEntry) -> Unit,
+                  allApps: List<AppEntry> = apps) {
     // v14: system-wide search uses the SAME expanding-bar design as the
     // App Library search Barnabas praised — a bottom-anchored fused pill
     // that morphs open from the search button corner, with the content
@@ -15078,21 +15214,35 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         // Typed prefix is used for
                         // matching only, never stored.
                         val prefs = PrefsStore.get(context)
-                        val predictiveCatalogue = remember(
+                        // v222 (B1): counts + pinned
+                        // set are remembered on their
+                        // own so the per-keystroke
+                        // effect below can build the
+                        // exact-name cap bypass from
+                        // the same inputs the
+                        // catalogue was built with.
+                        val predictiveCounts = remember(
                             apps, SuggestionRefresh.tick) {
-                            val counts = RecentApps.counts(
-                                context, "launchCounts")
+                            RecentApps.counts(
+                                context, "launchCounts") }
+                        val predictivePinnedPkgs =
+                            remember(apps, prefs.dockKeys,
+                                prefs.pinnedApps) {
                             val pinnedKeys =
                                 (prefs.dockKeys
                                     ?: emptyList()).toSet() +
                                     prefs.pinnedApps.map {
                                         it.key }
-                            val pinnedPkgs = apps.filter {
+                            apps.filter {
                                 appKey(it) in pinnedKeys }
                                 .map { it.packageName }
-                                .toSet()
+                                .toSet() }
+                        val predictiveCatalogue = remember(
+                            apps, predictiveCounts,
+                            predictivePinnedPkgs) {
                             predictiveCandidates(apps,
-                                counts, pinnedPkgs) }
+                                predictiveCounts,
+                                predictivePinnedPkgs) }
                         // v217 (S1): predictions are
                         // computed ASYNCHRONOUSLY,
                         // latest-wins, off the main
@@ -15211,14 +15361,30 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                         .endGrace()) } }
                         LaunchedEffect(query,
                             predictiveCatalogue,
+                            predictiveCounts,
+                            predictivePinnedPkgs,
                             SuggestionRefresh.tick) {
                             if (query.isNotBlank())
                                 delay(120)
                             val result = withContext(
                                 Dispatchers.Default) {
+                                // v222 (B1): the
+                                // exact-name bypass
+                                // joins the capped
+                                // catalogue for this
+                                // keystroke only —
+                                // the catalogue itself
+                                // (and its latency
+                                // shape) is unchanged.
                                 launcherPredict(context,
                                     prefs, query,
-                                    predictiveCatalogue) }
+                                    predictiveCatalogue +
+                                        exactCapBypassCandidates(
+                                            apps,
+                                            predictiveCounts,
+                                            predictivePinnedPkgs,
+                                            query,
+                                            predictiveCatalogue)) }
                             applyPredictionLanding(
                                 TaggedPredictions(
                                     query, result))
@@ -15825,6 +15991,118 @@ PredictivePredictionsSection(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     Text("${ranked.size} " + tr("found"), color = theme.onSheet.copy(alpha = .5f), fontSize = 12.sp)
+                                }
+                                // v222 (B2): the Play
+                                // Store search row —
+                                // directly under the
+                                // Apps header, above
+                                // the grid; when the
+                                // grid is empty it is
+                                // this section's one
+                                // actionable row
+                                // beside "No apps
+                                // match". Trigger is
+                                // the core predicate
+                                // ONLY (playStoreRow-
+                                // Visible -> Store-
+                                // Trigger.evaluate
+                                // over the FULL
+                                // installed list); a
+                                // tap is store
+                                // navigation — no
+                                // concept fold — and
+                                // saving the query
+                                // follows the grid
+                                // rows' pattern.
+                                if (q.isNotEmpty()) {
+                                    val playRow = remember(
+                                        query, allApps) {
+                                        playStoreRowVisible(
+                                            query,
+                                            allApps.map {
+                                                it.label }) }
+                                    if (playRow) {
+                                        Row(verticalAlignment =
+                                                Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    RecentSearches.save(
+                                                        context, query)
+                                                    onDismiss()
+                                                    val name =
+                                                        query.trim()
+                                                    for (link in listOf(
+                                                            playStoreSearchLink(name),
+                                                            playStoreWebSearchLink(name))) {
+                                                        try {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW,
+                                                                    Uri.parse(link))
+                                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                            break
+                                                        } catch (e: Exception) { }
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp,
+                                                    vertical = 9.dp)) {
+                                            Box(Modifier.size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(theme.onSheet
+                                                    .copy(alpha = .14f)),
+                                                contentAlignment =
+                                                    Alignment.Center) {
+                                                Canvas(Modifier.size(20.dp)) {
+                                                    val stroke =
+                                                        androidx.compose.ui.graphics.drawscope.Stroke(
+                                                            width = 1.6.dp.toPx())
+                                                    drawRoundRect(
+                                                        color = theme.onSheet,
+                                                        topLeft = androidx.compose.ui.geometry.Offset(
+                                                            size.width * .22f,
+                                                            size.height * .38f),
+                                                        size = androidx.compose.ui.geometry.Size(
+                                                            size.width * .56f,
+                                                            size.height * .5f),
+                                                        cornerRadius =
+                                                            androidx.compose.ui.geometry.CornerRadius(
+                                                                3.dp.toPx(),
+                                                                3.dp.toPx()),
+                                                        style = stroke)
+                                                    drawArc(
+                                                        color = theme.onSheet,
+                                                        startAngle = 180f,
+                                                        sweepAngle = 180f,
+                                                        useCenter = false,
+                                                        topLeft = androidx.compose.ui.geometry.Offset(
+                                                            size.width * .36f,
+                                                            size.height * .16f),
+                                                        size = androidx.compose.ui.geometry.Size(
+                                                            size.width * .28f,
+                                                            size.height * .38f),
+                                                        style = stroke)
+                                                }
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(tr("Search Play Store for") +
+                                                    " \u201C${query.trim()}\u201D",
+                                                    color = theme.onSheet,
+                                                    fontSize = 15.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                                Text(tr("Google Play · not on this phone"),
+                                                    color = theme.onSheet
+                                                        .copy(alpha = .55f),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow =
+                                                        TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
                                 }
                                 // v19 predictions: matching categories +
                                 // web completions above the app grid.

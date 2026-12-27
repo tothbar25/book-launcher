@@ -1,5 +1,24 @@
 package com.walhsys.foldduo
 
+import com.walhsys.bookcore.sync.encryptSyncPayload
+import com.walhsys.bookcore.sync.guardFromEpochs
+import com.walhsys.bookcore.sync.guardNamespaces
+import com.walhsys.bookcore.sync.PARCEL_BUDGET_BYTES
+import com.walhsys.bookcore.sync.makeUndoRecord
+import com.walhsys.bookcore.sync.parcelBytes
+import com.walhsys.bookcore.sync.masterKeyVerified
+import com.walhsys.bookcore.sync.normaliseRecoveryKey
+import com.walhsys.bookcore.sync.parseSyncRecords
+import com.walhsys.bookcore.sync.recoveryKeyId
+import com.walhsys.bookcore.sync.rowSurvivesEpoch
+import com.walhsys.bookcore.sync.serialiseSyncPayload
+import com.walhsys.bookcore.sync.serialiseSyncRecords
+import com.walhsys.bookcore.sync.undoEpochIdFromRecord
+import com.walhsys.bookcore.sync.wipeEpochFromRecord
+import com.walhsys.bookcore.sync.wipeStaleGuardRejects
+import com.walhsys.bookcore.sync.UNDO_WARNING
+import com.walhsys.bookcore.sync.WipeEpoch as CoreWipeEpoch
+
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -64,46 +83,51 @@ val WIPE_CATEGORY_TOKENS = listOf(
     "settings", "media", "passwords", "twofa",
     "notes")
 
-/** Category -> sync namespaces it wipes (§15). */
-fun wipeNamespacesFor(categories: Set<String>):
-        Set<String> {
-    val all = if ("everything" in categories)
-        WIPE_CATEGORY_TOKENS.toSet() else categories
-    val out = linkedSetOf<String>()
-    for (c in WIPE_CATEGORY_TOKENS) {
-        if (c !in all) continue
-        when (c) {
-            "learned" -> out += listOf(
-                "shared.intent.concepts",
-                "browser.suggestions",
-                "launcher.suggestions")
-            "bookmarks" -> out += "browser.bookmarks"
-            "history" -> out += "browser.history"
-            "tabs" -> out += "browser.tabs"
-            // v159/v160: Intent Profile is synced
-            // personal data — it wipes with synced
-            // settings (and everything), never with
-            // level 1. The legacy category wipes too,
-            // so pre-v160 records cannot resurrect it.
-            "settings" -> out += listOf(
-                "browser.settings", "browser.discover",
-                "browser.extensions",
-                INTENT_PROFILE_CATEGORY,
-                INTENT_PROFILE_LEGACY_CATEGORY)
-            "media" -> out += "browser.media"
-            "passwords" -> out += "shared.passwords"
-            "twofa" -> out += "shared.twofa"
-            "notes" -> out += "browser.reading"
-        }
-    }
-    return out
-}
-
 data class WipeEpoch(
     val id: String,
     val categories: Set<String>,
     val at: Long,
     val level: Int)
+
+/** v222 (Commission 2, Step 4): the app-side working
+ *  epoch <-> the core's epoch (EpochCore). The local
+ *  WipeEpoch stays the type the flow, storage and UI
+ *  use (the plan's Step-4 disposition); every §15
+ *  DECISION — parse, namespaces, guard, freshness,
+ *  consent, time scope, undo — is the core's, taken
+ *  through these conversions. The category list is
+ *  serialised in the app's canonical order (the
+ *  WIPE_CATEGORY_TOKENS order, "everything" last) —
+ *  the exact order the pre-adoption wipeEpochRecord
+ *  wrote, so the persisted record form is byte-
+ *  identical (Step-0 fixture (f) proves it). */
+fun WipeEpoch.toCore(): CoreWipeEpoch =
+    CoreWipeEpoch(id,
+        WIPE_CATEGORY_TOKENS.filter { it in categories }
+            .plus(if ("everything" in categories)
+                listOf("everything") else emptyList()),
+        at, level)
+
+fun CoreWipeEpoch.toLocal(): WipeEpoch =
+    WipeEpoch(epochId, categories.toSet(), at, level)
+
+/** Category -> sync namespaces it wipes (§15) —
+ *  the core's WipeCat mapping (EpochCore), v222
+ *  Step 4. ADOPTION DELTA, named: the Intent
+ *  Profile namespaces (shared.intent.profile +
+ *  legacy shared.profile) ride the LEARNED token
+ *  in the canonical mapping, not SETTINGS as the
+ *  v159/v160 local table had them — a learned
+ *  epoch now covers the profile, a settings epoch
+ *  no longer does (the Step-0 fixture (e) records
+ *  both mappings). */
+fun wipeNamespacesFor(categories: Set<String>):
+        Set<String> =
+    CoreWipeEpoch("", WIPE_CATEGORY_TOKENS
+        .filter { it in categories }
+        .plus(if ("everything" in categories)
+            listOf("everything") else emptyList()),
+        0L, 1).namespaces()
 
 /** Categories a level wipes. Level 1 is learned
  *  only — passwords/2FA are never bundled into it.
@@ -124,85 +148,53 @@ fun newWipeEpoch(level: Int, ticked: Set<String>,
     categories = wipeLevelCategories(level, ticked),
     at = at, level = level)
 
+/** The epoch as its signed record — the core's
+ *  toRecord over the conversion above; byte-
+ *  identical to the pre-adoption form (fixture
+ *  (f)). */
 fun wipeEpochRecord(epoch: WipeEpoch): SyncRecord =
-    SyncRecord(
-        SyncCategory.WIPE.id, epoch.id, epoch.at,
-        fields = mapOf(
-            "v" to "1",
-            "epoch" to epoch.id,
-            "categories" to WIPE_CATEGORY_TOKENS
-                .filter { it in epoch.categories }
-                .plus(if ("everything" in
-                        epoch.categories)
-                    listOf("everything") else emptyList())
-                .joinToString(","),
-            "at" to epoch.at.toString(),
-            "level" to epoch.level.toString()))
+    epoch.toCore().toRecord()
 
-/** Validate an epoch record. Unknown category
- *  tokens or a level/marker mismatch are refused
- *  whole, never half-applied (§15). */
-fun parseWipeEpoch(record: SyncRecord): WipeEpoch? {
-    if (record.category != SyncCategory.WIPE.id ||
-            record.deleted) return null
-    val f = record.fields
-    if (f["v"] != "1") return null
-    val id = f["epoch"] ?: return null
-    if (id != record.id || !id.startsWith("wipe-"))
-        return null
-    val at = f["at"]?.toLongOrNull() ?: return null
-    if (at != record.updatedAt || at <= 0) return null
-    val level = f["level"]?.toIntOrNull() ?: return null
-    if (level !in 1..3) return null
-    val cats = (f["categories"] ?: "")
-        .split(",").filter { it.isNotBlank() }.toSet()
-    if (cats.isEmpty()) return null
-    if (cats.any { it !in WIPE_CATEGORY_TOKENS &&
-            it != "everything" }) return null
-    when (level) {
-        1 -> if (cats != setOf("learned")) return null
-        2 -> if ("everything" in cats) return null
-        3 -> if ("everything" !in cats ||
-                !cats.containsAll(WIPE_CATEGORY_TOKENS))
-            return null
-    }
-    return WipeEpoch(id, cats, at, level)
-}
+/** Validate an epoch record — the core's strict
+ *  parse (wipeEpochFromRecord), v222 Step 4.
+ *  ADOPTION DELTAS, named (Step-0 fixture (e)
+ *  records the v221 outcomes): the canonical parse
+ *  does NOT require the "wipe-" id prefix, does
+ *  NOT require a level-1 epoch to name exactly
+ *  {learned}, and trims category tokens — records
+ *  the local parse refused on those three grounds
+ *  are now accepted as the fleet-wide shape
+ *  dictates. The level<->everything rule, the
+ *  unknown-token refusal and the at == updatedAt
+ *  rule are unchanged. */
+fun parseWipeEpoch(record: SyncRecord): WipeEpoch? =
+    wipeEpochFromRecord(record)?.toLocal()
 
 /** One tombstone per wiped namespace, stamped at
- *  the epoch (§15). */
+ *  the epoch (§15) — the core's planner over the
+ *  canonical namespace mapping. */
 fun wipeTombstones(epoch: WipeEpoch):
         List<SyncRecord> =
-    wipeNamespacesFor(epoch.categories).map { ns ->
-        SyncRecord(ns, "wipe:${epoch.id}", epoch.at,
-            deleted = true)
-    }
+    com.walhsys.bookcore.sync.wipeTombstones(
+        epoch.toCore())
 
 /** Latest epoch time per wiped namespace — the
  *  guard, derived from stored epochs so a local
- *  edit cannot weaken it. */
+ *  edit cannot weaken it: the core's guard fold +
+ *  namespace projection (EpochCore). */
 fun wipeGuardByNamespace(epochs: List<WipeEpoch>):
-        Map<String, Long> {
-    val out = mutableMapOf<String, Long>()
-    for (e in epochs)
-        for (ns in wipeNamespacesFor(e.categories))
-            if (e.at > (out[ns] ?: 0L)) out[ns] = e.at
-    return out
-}
+        Map<String, Long> =
+    guardNamespaces(guardFromEpochs(
+        epochs.map { it.toCore() }))
 
 /** Stale-package guard: a non-tombstone record for
  *  a wiped namespace stamped at or before the epoch
- *  is rejected wherever it arrives. Genuinely new
- *  data after the epoch lands normally. */
+ *  is rejected wherever it arrives — the core's
+ *  wipeStaleGuardRejects over the same guard. */
 fun wipeRejectsRecord(record: SyncRecord,
-                      epochs: List<WipeEpoch>): Boolean {
-    if (record.deleted) return false
-    if (record.category == SyncCategory.WIPE.id)
-        return false
-    val guard = wipeGuardByNamespace(epochs)[
-        record.category] ?: return false
-    return record.updatedAt <= guard
-}
+                      epochs: List<WipeEpoch>): Boolean =
+    wipeStaleGuardRejects(record, guardFromEpochs(
+        epochs.map { it.toCore() }))
 
 fun storedWipeEpochs(store: BookSyncStore):
         List<WipeEpoch> =
@@ -341,7 +333,11 @@ fun publishWipeUndo(ctx: Context,
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
-    if (text.length > 400_000) return false
+    // v222 (Step 5): the canonical measure — parcel
+    // bytes against the parcel budget (was the
+    // 400,000-char cap; R4).
+    if (parcelBytes(text) > PARCEL_BUDGET_BYTES)
+        return false
     for (peer in peers) {
         if (peer.appPackage.isBlank()) continue
         ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
@@ -469,7 +465,11 @@ fun publishWipeEpoch(ctx: Context,
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
-    if (text.length > 400_000) return false
+    // v222 (Step 5): the canonical measure — parcel
+    // bytes against the parcel budget (was the
+    // 400,000-char cap; R4).
+    if (parcelBytes(text) > PARCEL_BUDGET_BYTES)
+        return false
     // v157: wipe epoch to every auto peer
     // (browser + Intent Vault), not browser only.
     for (peer in peers) {
@@ -966,50 +966,38 @@ private fun WipeLevelRow(selected: Boolean,
 // ---- v216: §15 freshness / consent / scoped ----------
 // application + rule-10 undo (pure cores) --------------
 
-/** Freshness of a received epoch (sync-protocol §15
- *  rule 3): FRESH only when the fleet was in successful
- *  contact with the epoch's origin after the epoch was
- *  created (epoch.at >= last contact). Guard 0, no
- *  recorded contact, or an epoch predating the pairing
- *  are all STALE — recorded, never auto-applied. */
-enum class EpochFreshness { FRESH, STALE }
-
-fun epochFreshness(epochAtMs: Long,
-                   lastContactAtMs: Long?):
-        EpochFreshness =
-    if (lastContactAtMs != null && lastContactAtMs > 0L &&
-        epochAtMs >= lastContactAtMs)
-        EpochFreshness.FRESH
-    else EpochFreshness.STALE
-
-/** Whether a received epoch must wait for the user's
- *  own confirmation in Privacy & wipe (§15 rules 4–5):
- *  stale epochs always defer; a level-3 epoch from
- *  another app always defers (it takes effect only
- *  after unlock + confirm here); an epoch this app
- *  originated never defers (it was confirmed at
- *  creation). */
-fun epochNeedsConsent(epoch: WipeEpoch,
-                      freshness: EpochFreshness,
-                      originatedHere: Boolean): Boolean {
-    if (originatedHere) return false
-    if (freshness == EpochFreshness.STALE) return true
-    if (epoch.level >= 3) return true
-    return false
-}
+/** v222 (Commission 2, Step 4): freshness and the
+ *  landing decision are ADOPTED from EpochCore —
+ *  the local epochFreshness / epochNeedsConsent
+ *  functions and the local EpochFreshness enum are
+ *  deleted. The landing in SyncLauncher's consume
+ *  path calls the core's classifyEpochLanding
+ *  (with the sender's pairedAt — the input the
+ *  local 2-input form lacked: an epoch predating
+ *  the pairing is STALE) and epochAction (with
+ *  alreadyPending — a re-delivered deferred epoch
+ *  can never flip to APPLY). EpochFreshness itself
+ *  is the core's enum, via the SyncAliases
+ *  typealias. */
 
 /** §15 rule 2 applied to stored sync records: within
  *  the epoch's namespaces, only non-tombstone records
  *  stamped at or before the epoch are deleted; rows
  *  written after it — and tombstones, which carry the
  *  deletion itself — survive. Records in other
- *  namespaces are untouched. */
+ *  namespaces are untouched. The survival test is
+ *  the core's rowSurvivesEpoch — ADOPTION DELTA,
+ *  named: a non-tombstone row stamped 0 (ambiguous)
+ *  now SURVIVES (the core reads 0 as post-epoch);
+ *  the local form deleted it. Tombstones always
+ *  survive, as before (execution glue around the
+ *  core rule). */
 fun timeScopedRecords(records: List<SyncRecord>,
                       namespaces: Set<String>,
                       epochAtMs: Long): List<SyncRecord> =
     records.filter { r ->
         r.category !in namespaces || r.deleted ||
-            r.updatedAt > epochAtMs }
+            rowSurvivesEpoch(r.updatedAt, epochAtMs) }
 
 /** The §15 rule-6 status record: one line per epoch
  *  event, written BEFORE any deletion the event
@@ -1091,12 +1079,17 @@ data class PendingWipeEpoch(
 // ---- v216: undo (sync-protocol §15 rule 10) ----------
 
 /** The warning every undo offer carries (Barney's
- *  wording, sync-protocol §15 rule 10) — shown in
- *  substance verbatim wherever undo is offered. */
-const val UNDO_WARNING =
-    "Undo is only possible while another of your " +
-    "Boo(k) apps still holds a copy. Once the wipe " +
-    "has gone through your whole fleet, it's final."
+ *  wording, sync-protocol §15 rule 10) is the
+ *  core's UNDO_WARNING since v222 Step 4 — the
+ *  Step-0 fixture proved the local and core strings
+ *  byte-identical, so the import at the top of
+ *  this file carries it now and the local copy is
+ *  deleted. UNDO_NO_COPY and UNDO_NO_VERIFIER
+ *  below STAY app-side, flagged per the plan: the
+ *  core's UNDO_UNAVAILABLE_LINE covers a related
+ *  state in different words, and swapping it in
+ *  would silently change Barney's standing copy;
+ *  UNDO_NO_VERIFIER has no core counterpart. */
 
 /** The honest unavailable state: undo is never merely
  *  hidden — when no copy survives, the surface says
@@ -1118,39 +1111,32 @@ const val UNDO_NO_VERIFIER =
 
 /** The signed fleet record announcing an undo:
  *  namespace shared.wipe, id "undo-<epochId>", fields
- *  {v=1, epoch, at} (rule 10). Signed like every sync
- *  record by the package machinery around it. */
+ *  {v=1, epoch, at} (rule 10) — the core's
+ *  makeUndoRecord (v222 Step 4; the record carries
+ *  only the epoch id and the stamp, so building it
+ *  from a shell epoch is byte-identical to the
+ *  local form — fixture (e) proves it). */
 fun wipeUndoRecord(epochId: String, atMs: Long):
-        SyncRecord = SyncRecord(
-    SyncCategory.WIPE.id, "undo-$epochId", atMs,
-    fields = mapOf("v" to "1", "epoch" to epochId,
-        "at" to atMs.toString()))
+        SyncRecord = makeUndoRecord(
+    CoreWipeEpoch(epochId, emptyList(), atMs, 1),
+    atMs)
 
-/** Parse + validate an undo record. Anything malformed
- *  is not an undo. */
-fun parseWipeUndo(record: SyncRecord): String? {
-    if (record.category != SyncCategory.WIPE.id ||
-        record.deleted) return null
-    if (!record.id.startsWith("undo-")) return null
-    val f = record.fields
-    if (f["v"] != "1") return null
-    val epoch = f["epoch"] ?: return null
-    if (record.id != "undo-$epoch") return null
-    val at = f["at"]?.toLongOrNull() ?: return null
-    if (at != record.updatedAt || at <= 0) return null
-    return epoch
-}
+/** Parse + validate an undo record — the core's
+ *  undoEpochIdFromRecord, strictness equivalent to
+ *  the local form (fixture (e)). */
+fun parseWipeUndo(record: SyncRecord): String? =
+    undoEpochIdFromRecord(record)
 
 /** Undo verification (rule 10): the typed key must
  *  normalise and hash to the fleet recovery id this
- *  app recorded from a verified fleet package. No
- *  verifier recorded -> no undo can be authorised.
- *  Nothing weaker (PIN, biometric, unlock) is ever
- *  consulted here. */
+ *  app recorded from a verified fleet package —
+ *  the core's masterKeyVerified over the locally
+ *  derived key id. No verifier recorded -> no undo
+ *  can be authorised. Nothing weaker (PIN,
+ *  biometric, unlock) is ever consulted here. */
 fun undoKeyVerifies(typedKey: String,
-                    fleetRecoveryId: String?): Boolean {
-    if (fleetRecoveryId.isNullOrBlank()) return false
-    val normalised = normaliseRecoveryKey(typedKey)
-        ?: return false
-    return recoveryKeyId(normalised) == fleetRecoveryId
-}
+                    fleetRecoveryId: String?): Boolean =
+    masterKeyVerified(
+        normaliseRecoveryKey(typedKey)
+            ?.let { recoveryKeyId(it) },
+        fleetRecoveryId ?: "")

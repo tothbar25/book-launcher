@@ -1,4 +1,9 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.UNDO_WARNING
+import com.walhsys.bookcore.sync.filterSyncRecords
+import com.walhsys.bookcore.sync.generateRecoveryKey
+import com.walhsys.bookcore.sync.normaliseRecoveryKey
+import com.walhsys.bookcore.sync.recoveryKeyId
 
 import com.walhsys.bookcore.intent.Contribution
 import com.walhsys.bookcore.intent.ContributionBrain
@@ -6,6 +11,9 @@ import com.walhsys.bookcore.intent.ContributionEvidence
 import com.walhsys.bookcore.intent.ContributionLedger
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.DecayedWeight
+import com.walhsys.bookcore.sync.conceptHash
+import com.walhsys.bookcore.sync.conceptSyncFields
+import com.walhsys.bookcore.sync.snapshotFromConceptFields
 import com.walhsys.bookcore.intent.IntentProfile
 import com.walhsys.bookcore.intentsearch.CooldownTracker
 import com.walhsys.bookcore.intentsearch.EngineRequest
@@ -349,33 +357,72 @@ class V216Test {
         "wipe-test-$level-$at", setOf("learned"), at,
         level)
 
+    // v222 (Commission 2, Step 4 — pin re-oracled
+    // BY THE ADOPTION, disclosed in the v222
+    // HANDOVER): the local epochFreshness /
+    // epochNeedsConsent functions are deleted; the
+    // §15 decisions are EpochCore's. These two tests
+    // keep their original EXPECTED VALUES and now
+    // execute them against the core functions the
+    // production landing calls: classifyEpochLanding
+    // with pairedAt = 0 (the input the local form
+    // lacked; 0 = no pairing constraint) and
+    // epochAction, where "needs consent" is exactly
+    // action == DEFER_CONSENT with no applied /
+    // undone / pending / record-only inputs.
+    private fun coreFreshness(epochAt: Long,
+                              lastContact: Long?) =
+        com.walhsys.bookcore.sync.classifyEpochLanding(
+            epochAt, lastContact ?: 0L, 0L)
+
+    private fun coreNeedsConsent(e: WipeEpoch,
+            freshness: EpochFreshness,
+            originatedHere: Boolean): Boolean =
+        // v222: composed exactly as the production
+        // landing composes it — the originator
+        // exemption is the app's own branch, which
+        // stays ahead of the consent branch (the
+        // core's epochAction gates only its L3
+        // branch on isOriginator; a stale epoch
+        // from elsewhere defers, our own never
+        // asks us about itself).
+        !originatedHere &&
+            com.walhsys.bookcore.sync.epochAction(
+                freshness, e.level,
+                isOriginator = originatedHere,
+                alreadyApplied = false, undone = false,
+                recordOnlyChannel = false,
+                alreadyPending = false) ==
+                com.walhsys.bookcore.sync.EpochAction
+                    .DEFER_CONSENT
+
     @Test fun epochFreshnessRules() {
         // Rule 3: FRESH only when the origin was in
         // successful contact at or before the epoch.
         assertEquals(EpochFreshness.STALE,
-            epochFreshness(t0, null))
+            coreFreshness(t0, null))
         assertEquals(EpochFreshness.STALE,
-            epochFreshness(t0, 0L))
+            coreFreshness(t0, 0L))
         assertEquals(EpochFreshness.STALE,
-            epochFreshness(t0 - 1, t0))
+            coreFreshness(t0 - 1, t0))
         assertEquals(EpochFreshness.FRESH,
-            epochFreshness(t0, t0))
+            coreFreshness(t0, t0))
         assertEquals(EpochFreshness.FRESH,
-            epochFreshness(t0 + 5_000L, t0))
+            coreFreshness(t0 + 5_000L, t0))
     }
 
     @Test fun epochConsentRules() {
-        assertFalse(epochNeedsConsent(epoch(1, t0),
+        assertFalse(coreNeedsConsent(epoch(1, t0),
             EpochFreshness.FRESH, originatedHere = false))
-        assertFalse(epochNeedsConsent(epoch(2, t0),
+        assertFalse(coreNeedsConsent(epoch(2, t0),
             EpochFreshness.FRESH, originatedHere = false))
         // Stale always defers; level 3 from elsewhere
         // always defers; our own never does.
-        assertTrue(epochNeedsConsent(epoch(1, t0),
+        assertTrue(coreNeedsConsent(epoch(1, t0),
             EpochFreshness.STALE, originatedHere = false))
-        assertTrue(epochNeedsConsent(epoch(3, t0),
+        assertTrue(coreNeedsConsent(epoch(3, t0),
             EpochFreshness.FRESH, originatedHere = false))
-        assertFalse(epochNeedsConsent(epoch(3, t0),
+        assertFalse(coreNeedsConsent(epoch(3, t0),
             EpochFreshness.STALE, originatedHere = true))
     }
 

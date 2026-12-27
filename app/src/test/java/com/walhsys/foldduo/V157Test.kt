@@ -1,4 +1,16 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.ECOSYSTEM_APPS
+import com.walhsys.bookcore.sync.SYNC_EXTRA_CLAIMED
+import com.walhsys.bookcore.sync.SYNC_EXTRA_NONCE
+import com.walhsys.bookcore.sync.SYNC_EXTRA_PAIRING
+import com.walhsys.bookcore.sync.SYNC_EXTRA_PROOF
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_HELLO
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_PING
+import com.walhsys.bookcore.sync.SYNC_PROVIDER_PROVE
+import com.walhsys.bookcore.sync.generateSoftwareIdentity
+import com.walhsys.bookcore.sync.pairingCode
+import com.walhsys.bookcore.sync.parsePairingCode
+import com.walhsys.bookcore.sync.syncPendingKey
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -1,4 +1,5 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.intentNetworkHeadline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

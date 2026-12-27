@@ -116,7 +116,23 @@ fun CapsuleSurface(
         // byte the pre-v209 behaviour.
         hostMiniPlan: CapsuleMiniPlan? = null,
         rootModifier: Modifier = Modifier,
-        capsuleWrapperModifier: Modifier = Modifier) {
+        capsuleWrapperModifier: Modifier = Modifier,
+        // v222 (Block D): sheet-era hit-test
+        // exclusion. While true, this surface does
+        // not participate in hit-testing: the root
+        // touch-stream observer below is not
+        // attached and CapsuleRoot's expanded-state
+        // tap-outside catcher is not composed.
+        // Layout, drawing and the layout callbacks
+        // (including the host's onGloballyPositioned
+        // bounds recording) are untouched — only
+        // pointer participation is gated. When
+        // false, the composition is structurally
+        // identical to v221's (the codebase's
+        // v209/v212 optional-param idiom). Only the
+        // home host ever passes true, and only
+        // while its search sheet is open over Home.
+        suspendTouch: Boolean = false) {
     // The morph-running falling edge -> the Morph
     // settle, derived once here (see the header).
     // Composition-local: a rebuilt window starts a
@@ -134,7 +150,21 @@ fun CapsuleSurface(
             onTouchStreamActive(active)
         }
     }
-    Box(Modifier.pointerInput(Unit) {
+    // v222 (Block D): under suspendTouch the root
+    // Box carries NO pointerInput at all — the
+    // observer is not attached, so this surface
+    // contributes no node to the hit test during
+    // the sheet era. The observer never consumed
+    // anything (Initial pass, requireUnconsumed =
+    // false), so removing it changes nothing the
+    // user can feel except that downs it was
+    // observing now reach the sheet beneath
+    // unimpeded; its only consumer is the touch-
+    // stream-active report, whose home-host
+    // callback is a no-op. When suspendTouch is
+    // false the modifier is exactly v221's.
+    Box(if (suspendTouch) Modifier else
+        Modifier.pointerInput(Unit) {
         awaitEachGesture {
             // Initial pass, requireUnconsumed =
             // false, never consumes: observes the
@@ -186,6 +216,7 @@ fun CapsuleSurface(
             hostMiniPlan = hostMiniPlan,
             rootModifier = rootModifier,
             capsuleWrapperModifier =
-                capsuleWrapperModifier)
+                capsuleWrapperModifier,
+            suspendTouch = suspendTouch)
     }
 }

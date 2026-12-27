@@ -1,0 +1,20 @@
+== wipeEpochs ==
+shared.wipe d2lwZS0xNzAwMDAwMDAwMDAwLWExYjJjMw 1700000000000 0 YXQ=MTcwMDAwMDAwMDAwMA Y2F0ZWdvcmllcw=bGVhcm5lZA ZXBvY2g=d2lwZS0xNzAwMDAwMDAwMDAwLWExYjJjMw bGV2ZWw=MQ dg=MQ
+shared.wipe d2lwZS0xNzAwMDAwMTAwMDAwLWQ0ZTVmNg 1700000100000 0 YXQ=MTcwMDAwMDEwMDAwMA Y2F0ZWdvcmllcw=bGVhcm5lZCxib29rbWFya3Msc2V0dGluZ3M ZXBvY2g=d2lwZS0xNzAwMDAwMTAwMDAwLWQ0ZTVmNg bGV2ZWw=Mg dg=MQ
+shared.wipe d2lwZS0xNzAwMDAwMjAwMDAwLTA3ODlhYg 1700000200000 0 YXQ=MTcwMDAwMDIwMDAwMA Y2F0ZWdvcmllcw=bGVhcm5lZCxib29rbWFya3MsaGlzdG9yeSx0YWJzLHNldHRpbmdzLG1lZGlhLHBhc3N3b3Jkcyx0d29mYSxub3RlcyxldmVyeXRoaW5n ZXBvY2g=d2lwZS0xNzAwMDAwMjAwMDAwLTA3ODlhYg bGV2ZWw=Mw dg=MQ
+== parsed ==
+wipe-1700000000000-a1b2c3|[learned]|1700000000000|1
+wipe-1700000100000-d4e5f6|[bookmarks, learned, settings]|1700000100000|2
+wipe-1700000200000-0789ab|[bookmarks, everything, history, learned, media, notes, passwords, settings, tabs, twofa]|1700000200000|3
+== pending ==
+wipe-1700000100000-d4e5f6|Boo(k) Browser|bookmarks,learned,settings|2|1700000100000|1700000300000|STALE
+wipe-1700000000000-a1b2c3|Intent Vault|learned|1|1700000000000|1700000400000|FRESH
+== pending-parsed ==
+wipe-1700000100000-d4e5f6|Boo(k) Browser|[bookmarks, learned, settings]|2|1700000100000|1700000300000|STALE
+wipe-1700000000000-a1b2c3|Intent Vault|[learned]|1|1700000000000|1700000400000|FRESH
+== events ==
+wipe-1700000200000-0789ab|This device|bookmarks,everything,history,learned,media,notes,passwords,settings,tabs,twofa|3|1700000200000|1700000200000|FRESH|applied — your wipe on this device
+wipe-1700000100000-d4e5f6|Boo(k) Browser|bookmarks,learned,settings|2|1700000100000|1700000300000|STALE|waiting for your decision in Privacy & wipe
+== events-parsed ==
+wipe-1700000200000-0789ab|This device|[bookmarks, everything, history, learned, media, notes, passwords, settings, tabs, twofa]|3|1700000200000|1700000200000|FRESH|applied — your wipe on this device
+wipe-1700000100000-d4e5f6|Boo(k) Browser|[bookmarks, learned, settings]|2|1700000100000|1700000300000|STALE|waiting for your decision in Privacy & wipe

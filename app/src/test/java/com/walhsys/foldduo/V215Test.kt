@@ -1,4 +1,5 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.filterSyncRecords
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -10,6 +11,10 @@ import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.DecayedWeight
 import com.walhsys.bookcore.intent.ConceptMerge
 import com.walhsys.bookcore.intent.IntentSensitivity
+import com.walhsys.bookcore.sync.conceptHash
+import com.walhsys.bookcore.sync.conceptSyncFields
+import com.walhsys.bookcore.sync.knownConceptIds
+import com.walhsys.bookcore.sync.snapshotFromConceptFields
 import com.walhsys.bookcore.search.PredictionKind
 import com.walhsys.bookcore.search.PredictiveCandidate
 import com.walhsys.bookcore.search.PredictiveContext
@@ -58,8 +63,14 @@ class V215Test {
     // sources this build compiles (Route B /
     // shared-core work); the pin records the
     // compiled value, as it did at 0.2.0.
-    @Test fun coreVersionIs030() {
-        assertEquals("0.3.0",
+    // v222: renamed again — the canonical core
+    // moved to 0.4.0 with Engine's Step 5.3
+    // Brick B (item-rank facade), which this
+    // build's tree compiles; same recorded-value
+    // reconciliation, disclosed in the v222
+    // HANDOVER.
+    @Test fun coreVersionIs040() {
+        assertEquals("0.4.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

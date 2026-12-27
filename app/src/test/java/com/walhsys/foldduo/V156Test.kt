@@ -1,4 +1,9 @@
 package com.walhsys.foldduo
+import com.walhsys.bookcore.sync.dedupeRejectLog
+import com.walhsys.bookcore.sync.filterSyncRecords
+import com.walhsys.bookcore.sync.joinBackoffActive
+import com.walhsys.bookcore.sync.joinBackoffMs
+import com.walhsys.bookcore.sync.syncRefusalLabel
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,17 +94,38 @@ class V156Test {
         val level1Bad = wipeEpochRecord(epoch)
             .let { it.copy(fields = it.fields +
                 ("level" to "1")) }
-        assertNull(parseWipeEpoch(level1Bad))
+        // v222 RE-ORACLE (disclosed in the v222
+        // HANDOVER): v221's local parse refused
+        // this (its L1 == {learned} rule); the
+        // fleet-wide core parse binds level only
+        // to the everything marker (pinned above
+        // by `mismatch`), so an L1 epoch naming
+        // learned+passwords parses — the same
+        // named delta as the §15 fixture's
+        // parse.l1-extra case.
+        val parsedL1 = parseWipeEpoch(level1Bad)
+        assertEquals(1, parsedL1?.level)
+        assertEquals(epoch.categories,
+            parsedL1?.categories)
     }
 
     @Test fun tombstonesPerNamespace() {
         val epoch = newWipeEpoch(1, emptySet(),
             1000L, "ff")
         val tombs = wipeTombstones(epoch)
+        // v222 RE-ORACLE (disclosed in the v222
+        // HANDOVER): the canonical WipeCat table
+        // puts the Intent Profile namespaces
+        // under LEARNED (v221's local table had
+        // them under SETTINGS), so a learned
+        // epoch's tombstones cover the profile
+        // too — the §15 fixture's named delta.
         assertEquals(
             setOf("shared.intent.concepts",
                 "browser.suggestions",
-                "launcher.suggestions"),
+                "launcher.suggestions",
+                "shared.intent.profile",
+                "shared.profile"),
             tombs.map { it.category }.toSet())
         assertTrue(tombs.all { it.deleted &&
             it.id == "wipe:${epoch.id}" &&

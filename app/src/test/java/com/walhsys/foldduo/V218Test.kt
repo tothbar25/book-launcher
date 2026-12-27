@@ -355,62 +355,85 @@ class V218Test {
 
     /** The length model: envelope + base64
      *  of (payload + the 16-byte GCM tag),
-     *  4 chars per 3 bytes rounded up. */
+     *  4 chars per 3 bytes rounded up.
+     *  v222 RE-ORACLE (disclosed in the v222
+     *  HANDOVER): the v218 local length function
+     *  (syncPackageTextLength) was retired with
+     *  the char-cap planner; the core's
+     *  estimatePackageChars is the same model
+     *  with the header allowance as a named
+     *  constant (16,000) instead of a per-call
+     *  envelope argument, and parcelBytes is
+     *  the parcel-byte measure the adoption
+     *  adds. The base64 arithmetic pinned here
+     *  is byte-identical to the v218 pins. */
     @Test fun packageTextLengthMatchesEnvelopeMath() {
-        assertEquals(100 + 24,
-            syncPackageTextLength(0, 100))
-        assertEquals(100 + 24,
-            syncPackageTextLength(2, 100))
-        assertEquals(100 + 28,
-            syncPackageTextLength(3, 100))
-        assertEquals(500,
-            syncPackageTextLength(0, 476))
+        assertEquals(16_000 + 24,
+            com.walhsys.bookcore.sync
+                .estimatePackageChars(0))
+        assertEquals(16_000 + 24,
+            com.walhsys.bookcore.sync
+                .estimatePackageChars(2))
+        assertEquals(16_000 + 28,
+            com.walhsys.bookcore.sync
+                .estimatePackageChars(3))
+        assertEquals(2L * 3 + 2_048L,
+            com.walhsys.bookcore.sync
+                .parcelBytes("abc"))
     }
 
     /** Chunk planning over whole updates:
      *  everything that fits travels in one
      *  group; a set that does not fit splits
      *  at update boundaries, every group in
-     *  cap; one update that cannot fit alone
-     *  refuses the plan (null) — records are
-     *  never split. */
+     *  cap; records are never split.
+     *  v222 RE-ORACLE (disclosed in the v222
+     *  HANDOVER): planSyncPublishChunks was
+     *  retired with the char-cap planner; the
+     *  core's planChunks plans against the
+     *  parcel-byte budget (PublishCore). TWO
+     *  deliberate behaviour changes ride with
+     *  the adoption and are pinned here in
+     *  their new form: (1) a single update too
+     *  large for any package is NO LONGER a
+     *  refused plan (null — the old refusal
+     *  silently stranded the whole publish);
+     *  it travels alone, over budget, and is
+     *  REPORTED via oversizedChunkGroups;
+     *  (2) an empty publish plans as ONE
+     *  empty group (the have-only package),
+     *  not zero groups. */
     @Test fun chunkPlannerGroupsWholeUpdatesInCap() {
         val fixed = 200
-        val envelope = 800
-        val lines = listOf(1_000, 2_000, 1_500)
-        val whole = syncPackageTextLength(
-            fixed + lines.sum(), envelope)
-        // A cap that holds the whole set
-        // (plus the planning margin): one
-        // group, all indices, in order.
+        // Small set: one group, all indices,
+        // in order.
         assertEquals(listOf(listOf(0, 1, 2)),
-            planSyncPublishChunks(lines, fixed,
-                envelope,
-                whole +
-                    SYNC_CHUNK_PLAN_MARGIN_CHARS))
-        // A cap that holds the first two
-        // updates but not all three: the
+            com.walhsys.bookcore.sync.planChunks(
+                intArrayOf(1_000, 2_000, 1_500),
+                fixed))
+        // A set whose first two updates fit a
+        // parcel but all three do not: the
         // split lands on the update boundary.
-        val twoCap = syncPackageTextLength(
-            fixed + lines[0] + lines[1], envelope) +
-            SYNC_CHUNK_PLAN_MARGIN_CHARS
         assertEquals(listOf(listOf(0, 1),
             listOf(2)),
-            planSyncPublishChunks(lines, fixed,
-                envelope, twoCap))
+            com.walhsys.bookcore.sync.planChunks(
+                intArrayOf(60_000, 60_000, 60_000),
+                fixed))
         // A single update too large for any
-        // package: no plan — refused, never
-        // split.
-        assertEquals(null,
-            planSyncPublishChunks(
-                listOf(500_000), fixed, envelope,
-                400_000))
-        // An empty publish plans to no
-        // groups (the single-package path
-        // owns it, as before).
-        assertEquals(emptyList<List<Int>>(),
-            planSyncPublishChunks(emptyList(),
-                fixed, envelope, 400_000))
+        // package: its own group, travelling
+        // alone over budget — and reported.
+        assertEquals(listOf(listOf(0)),
+            com.walhsys.bookcore.sync.planChunks(
+                intArrayOf(500_000), fixed))
+        assertEquals(listOf(0),
+            com.walhsys.bookcore.sync
+                .oversizedChunkGroups(
+                    intArrayOf(500_000), fixed))
+        // An empty publish plans as one empty
+        // group (the have-only package).
+        assertEquals(listOf(emptyList<Int>()),
+            com.walhsys.bookcore.sync.planChunks(
+                IntArray(0), fixed))
     }
 
     private fun syncSource(): String {
@@ -451,17 +474,26 @@ class V218Test {
         // broadcast follows it.
         val build = publish.indexOf(
             "buildSyncUpdates")
+        // v222 RE-ORACLE (disclosed in the v222
+        // HANDOVER): the retired char planner's
+        // name gives way to the core planner the
+        // Step-5 adoption calls; the pinned ORDER
+        // is unchanged — build, plan, the single
+        // commit, broadcast — and the gate stamp
+        // now provably follows the broadcast.
         val plan = publish.indexOf(
-            "planSyncPublishChunks")
+            "planChunks")
         val firstCommit = publish.indexOf(
             "commitSyncUpdates")
         val lastCommit = publish.lastIndexOf(
             "commitSyncUpdates")
         val send = publish.indexOf("sendBroadcast")
+        val stamp = publish.indexOf(
+            "store.lastPublishHash = hash")
         assertTrue(build >= 0 &&
             firstCommit > build &&
             plan > build && lastCommit > plan &&
-            send > lastCommit)
+            send > lastCommit && stamp > send)
     }
 
     // ---------- S4: Throwable coverage (pins) ----------

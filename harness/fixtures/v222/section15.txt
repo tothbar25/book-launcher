@@ -1,0 +1,37 @@
+fresh.2000.null=STALE
+fresh.2000.1000=FRESH
+fresh.2000.3000=STALE
+fresh.2000.0=STALE
+fresh.2000.2000=FRESH
+consent.l1.fresh.remote=false
+consent.l1.stale.remote=true
+consent.l3.fresh.remote=true
+consent.l3.stale.origin=false
+consent.l2.fresh.origin=false
+parse.l1=wipe-1000-aa|[learned]|1000|1
+parse.l2=wipe-1000-bb|[bookmarks, learned, settings]|1000|2
+parse.l3=wipe-1000-cc|[bookmarks, everything, history, learned, media, notes, passwords, settings, tabs, twofa]|1000|3
+parse.l1-extra=null
+parse.l2-everything=null
+parse.l3-noeverything=null
+parse.unknown-token=null
+parse.at-mismatch=null
+parse.no-prefix=null
+ns.l1=browser.suggestions,launcher.suggestions,shared.intent.concepts
+ns.settings=browser.discover,browser.extensions,browser.settings,shared.intent.profile,shared.profile
+tombstones.l1=shared.intent.concepts:wipe:wipe-1000-aa01:true,browser.suggestions:wipe:wipe-1000-aa01:true,launcher.suggestions:wipe:wipe-1000-aa01:true
+guard=browser.discover=2000,browser.extensions=2000,browser.settings=2000,browser.suggestions=1000,launcher.suggestions=1000,shared.intent.concepts=1000,shared.intent.profile=2000,shared.profile=2000
+rejects.old-suggestion=true
+rejects.new-suggestion=false
+rejects.tombstone=false
+rejects.wipe-record=false
+rejects.other-ns=false
+timescoped=after,tomb,other
+undo.serialised=shared.wipe dW5kby13aXBlLTEwMDAtYWE 5000 0 YXQ=NTAwMA ZXBvY2g=d2lwZS0xMDAwLWFh dg=MQ
+undo.parse=wipe-1000-aa
+undo.parse-mismatch=null
+event.local=wipe-1000-aa|Boo(k) Browser|learned,settings|2|1000|2000|STALE|waiting for your decision in Privacy & wipe
+event.local.parse=wipe-1000-aa|Boo(k) Browser|[learned, settings]|2|1000|2000|STALE|waiting for your decision in Privacy & wipe
+event.core=wipe-1000-aa|Boo(k) Browser|learned,settings|1000|2000|STALE|DEFER_CONSENT|2
+undo.warning.local=Undo is only possible while another of your Boo(k) apps still holds a copy. Once the wipe has gone through your whole fleet, it's final.
+undo.warning.core=Undo is only possible while another of your Boo(k) apps still holds a copy. Once the wipe has gone through your whole fleet, it's final.

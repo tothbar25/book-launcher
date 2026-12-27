@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 227; versionName = "0.221.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 228; versionName = "0.222.0" }
     // v196 (Step 5.1): the shared core is compiled INTO this
     // app from its single home outside this repo
     // (~/workspace/ecosystem/shared-core/kotlin — modules
@@ -24,7 +24,14 @@ android {
                 // shipped from its single home — same
                 // source-set pattern as the modules
                 // above, no fork.
-                "../../ecosystem/shared-core/kotlin/intent-search/src/main/kotlin")
+                "../../ecosystem/shared-core/kotlin/intent-search/src/main/kotlin",
+                // v222 (Commission 2, Block A Step 0): the
+                // profile-sync module (Brick A) — the fourth
+                // module on the same source-set pattern. The
+                // Launcher's own sync implementation is
+                // deleted step by step in this build; the
+                // production sync path becomes this module.
+                "../../ecosystem/shared-core/kotlin/profile-sync/src/main/kotlin")
         }
     }
     // v54: debug signing key persisted in the project. The

@@ -10,6 +10,7 @@ import com.walhsys.bookcore.search.PredictiveCandidate
 import com.walhsys.bookcore.search.PredictiveContext
 import com.walhsys.bookcore.search.PredictiveReason
 import com.walhsys.bookcore.search.PredictiveSearch
+import com.walhsys.bookcore.search.StoreTrigger
 import com.walhsys.bookcore.search.describeConcepts
 import java.util.Calendar
 
@@ -82,6 +83,25 @@ fun conceptDisplayName(conceptId: String): String {
 const val MAX_APP_CANDIDATES = 120
 const val MAX_COMPLETION_CANDIDATES_L = 220
 
+/** One app as a predictive DESTINATION candidate —
+ *  the single construction predictiveCandidates
+ *  and the v222 B1 bypass share, so a bypassed app
+ *  is scored exactly like a catalogued one. */
+fun appPredictiveCandidate(
+        app: AppEntry,
+        counts: Map<String, Int>,
+        pinnedPackages: Set<String>):
+        PredictiveCandidate = PredictiveCandidate(
+    id = "app:" + app.packageName,
+    label = app.label,
+    kind = PredictionKind.DESTINATION,
+    conceptIds = conceptsForApp(app.packageName,
+        app.label, app.category).take(3).toSet(),
+    uses = counts[app.packageName] ?: 0,
+    pinned = app.packageName in pinnedPackages,
+    matchWords = app.label + " " +
+        app.packageName.substringAfterLast('.'))
+
 fun predictiveCandidates(
         apps: List<AppEntry>,
         counts: Map<String, Int>,
@@ -97,16 +117,8 @@ fun predictiveCandidates(
                 counts[it.packageName] ?: 0 }
             .thenBy { it.label.lowercase() })
     for (app in sorted.take(MAX_APP_CANDIDATES)) {
-        out += PredictiveCandidate(
-            id = "app:" + app.packageName,
-            label = app.label,
-            kind = PredictionKind.DESTINATION,
-            conceptIds = conceptsForApp(app.packageName,
-                app.label, app.category).take(3).toSet(),
-            uses = counts[app.packageName] ?: 0,
-            pinned = app.packageName in pinnedPackages,
-            matchWords = app.label + " " +
-                app.packageName.substringAfterLast('.'))
+        out += appPredictiveCandidate(app, counts,
+            pinnedPackages)
     }
     for (s in deepSettings) {
         out += PredictiveCandidate(
@@ -666,6 +678,77 @@ fun timedPredictPass(
  *  executed pass leaves its timing line in
  *  DiagLog (the caller runs this off the main
  *  thread — see the search overlay). */
+/** v222 (Block B1 — candidate-cap inclusion): the
+ *  apps whose FULL label, in the core's name
+ *  normal form (PredictiveSearch.foldedTokens —
+ *  the tier brick's one normal form: full token
+ *  list, stop words kept, accent-folded), equals
+ *  the typed query's, and which the usage-capped
+ *  catalogue (MAX_APP_CANDIDATES) did not already
+ *  include. They BYPASS the cap and join the
+ *  candidate list handed to predict() for this
+ *  keystroke; the cap itself is NOT raised, so the
+ *  general path's per-keystroke latency shape is
+ *  unchanged (the bypass set is bounded by
+ *  exact-name collisions — a handful at most).
+ *  B1 asserts INCLUSION only: that the exact app
+ *  is scored. The crowning (tier 0, index 0) is
+ *  the core tier's claim (Block B3) — the two are
+ *  kept separate in the tests, as the audit ruled. */
+fun exactCapBypassCandidates(
+        apps: List<AppEntry>,
+        counts: Map<String, Int>,
+        pinnedPackages: Set<String>,
+        query: String,
+        base: List<PredictiveCandidate>):
+        List<PredictiveCandidate> {
+    val queryTokens = PredictiveSearch.foldedTokens(
+        query)
+    if (queryTokens.isEmpty()) return emptyList()
+    val included = base.mapTo(mutableSetOf()) { it.id }
+    return apps.filter { app ->
+        "app:" + app.packageName !in included &&
+            PredictiveSearch.foldedTokens(app.label) ==
+                queryTokens
+    }.map { appPredictiveCandidate(it, counts,
+        pinnedPackages) }
+}
+
+/** v222 (Block B2 — Play Store search row): the
+ *  row's trigger is the tier brick's core
+ *  predicate and NOTHING host-local: all five
+ *  audit conditions live in StoreTrigger.evaluate
+ *  (typed query; no installed exact match against
+ *  the FULL installed list; no installed strong
+ *  name match — with the HQ-ruled single-char
+ *  grid-semantics clause Engine folded in; no
+ *  describe-it hit, computed here from the
+ *  surface's own describeConceptsFor; 1–4
+ *  tokens). The host contributes only its full
+ *  installed label list and its describe verdict. */
+fun playStoreRowVisible(query: String,
+                        installedLabels: List<String>):
+        Boolean =
+    StoreTrigger.evaluate(query, installedLabels,
+        hasDescribeHit = describeConceptsFor(query)
+            .isNotEmpty())
+
+/** The Play row's links: the SEARCH form for the
+ *  typed name, never a details/package form (the
+ *  direct-listing variant stays dropped — Barney,
+ *  27 Dec 17:49). market:// first, the Play web
+ *  search as fallback; the caller walks them in
+ *  submitGoogle's try-chain style. */
+fun playStoreSearchLink(name: String): String =
+    "market://search?q=" +
+        java.net.URLEncoder.encode(name, "UTF-8") +
+        "&c=apps"
+
+fun playStoreWebSearchLink(name: String): String =
+    "https://play.google.com/store/search?q=" +
+        java.net.URLEncoder.encode(name, "UTF-8") +
+        "&c=apps"
+
 fun launcherPredict(context: Context, prefs: Prefs,
                     prefix: String,
                     candidates: List<PredictiveCandidate>):

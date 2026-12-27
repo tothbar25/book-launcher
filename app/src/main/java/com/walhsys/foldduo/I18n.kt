@@ -101,6 +101,8 @@ private val I18N_CHUNK_0: Map<String, List<String>> by lazy { mapOf(
 "Boo(k) Launcher" to listOf("Boo(k) Launcher","","","","","","","","","","","","","","","","","",""),
 "Sync" to listOf("Szinkron","","","","","","","","","","","","","","","","","",""),
 "Support Boo(k)" to listOf("Boo(k) támogatása","","","","","","","","","","","","","","","","","",""),
+"Search Play Store for" to listOf("Keresés a Play Áruházban erre:","","","","","","","","","","","","","","","","","",""),
+"Google Play · not on this phone" to listOf("Google Play · nincs ezen a telefonon","","","","","","","","","","","","","","","","","",""),
 "Voluntary tip via Google Play" to listOf("Önkéntes borravaló Google Playen keresztül","","","","","","","","","","","","","","","","","",""),
 "A voluntary tip to support development. Every feature stays free for everyone — nothing is ever locked behind a tip." to listOf("Önkéntes borravaló a fejlesztés támogatására. Minden funkció mindenki számára ingyenes marad — semmi sincs borravaló mögé zárva.","","","","","","","","","","","","","","","","","",""),
 "tip" to listOf("borravaló","","","","","","","","","","","","","","","","","",""),

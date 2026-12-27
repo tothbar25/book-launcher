@@ -1,5 +1,6 @@
 package com.walhsys.foldduo
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -434,6 +435,37 @@ private object FeedCache {
     // v124 battery: failed/empty fetch backoff.
     var failedAt: Long = 0L
     var failedKey: String = ""
+    // v219 (L1): the disk half of this cache. The
+    // memory half dies with the process; the snapshot
+    // is restored once per process (restoredFromDisk)
+    // and re-saved on every landed fetch, so a cold
+    // start renders the last feed stale-then-refresh
+    // under the same 30-minute TTL instead of a
+    // spinner over nothing.
+    var restoredFromDisk: Boolean = false
+    fun restoreFromDisk(context: Context) {
+        if (restoredFromDisk) return
+        restoredFromDisk = true
+        val snap = DerivedHomeStore.loadFeed(context)
+            ?: return
+        if (items.isEmpty()) {
+            key = snap.key; items = snap.items
+            fetchedAt = snap.fetchedAt
+        }
+    }
+    fun persistToDisk(context: Context) {
+        if (items.isEmpty()) return
+        DerivedHomeStore.saveFeed(context,
+            FeedSnapshot(key, fetchedAt, items))
+    }
+}
+
+/** v219 (L6): the home-create witness's feed
+ *  warmth — cold = nothing to render yet, warm =
+ *  the feed has items (memory or restored disk). */
+internal fun feedCacheWarm(context: Context): Boolean {
+    FeedCache.restoreFromDisk(context)
+    return FeedCache.items.isNotEmpty()
 }
 
 private fun parseDateMs(raw: String): Long {
@@ -891,6 +923,11 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
                    compact: Boolean = false,
                    onPullRefresh: () -> Unit = {}) {
     val context = LocalContext.current
+    // v219 (L1): a cold process seeds from the
+    // persisted feed before the state below reads
+    // FeedCache, so the first frame has the last
+    // stories, not a spinner.
+    FeedCache.restoreFromDisk(context)
     val selectedIds = prefs.selectedNewsSources.filter { id ->
         newsSourceById(id).country in prefs.selectedCountries
     }.toSet().ifEmpty {
@@ -956,6 +993,7 @@ fun NativeNewsFeed(prefs: Prefs, refreshKey: Int, modifier: Modifier = Modifier,
             if (fetched.isNotEmpty()) {
                 items = fetched; FeedCache.key = cacheKey; FeedCache.items = fetched
                 FeedCache.fetchedAt = System.currentTimeMillis(); error = null
+                FeedCache.persistToDisk(context)
             } else if (items.isEmpty()) {
                 FeedCache.failedAt = System.currentTimeMillis()
                 FeedCache.failedKey = cacheKey

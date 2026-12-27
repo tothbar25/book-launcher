@@ -41,12 +41,31 @@ import java.util.Calendar
  * LearningStore.
  */
 
-/** Human label for a vocabulary concept ID:
- *  "rail-travel" -> "Rail travel". Derived from the
- *  ID itself — the vocabulary has no display names,
- *  and inventing prettier ones would fork it. (Same
- *  derivation as the Browser's adapter.) */
+/** v219 (T2-B, Route B adoption): the concept's
+ *  record in the shared vocabulary, resolved
+ *  against BOTH tables (describe concepts first,
+ *  then content topics) — the one lookup labels
+ *  and execution phrases share. */
+fun conceptRecord(conceptId: String):
+        Pair<String, String>? {
+    describeConcepts.firstOrNull { it.id == conceptId }
+        ?.let { return it.displayName to it.searchPhrase }
+    ContentTopics.byId(conceptId)
+        ?.let { return it.displayName to it.searchPhrase }
+    return null
+}
+
+/** Human label for a vocabulary concept ID.
+ *  v219 (T2-B): the ID-string derivation RETIRES
+ *  — labels come from the record's curated
+ *  displayName (Route B: "Wi-Fi", "Science &
+ *  space", "Phone calls", not "Wifi" / "Science
+ *  space" / "Call"). The ID derivation survives
+ *  only as the fallback for an id with no record
+ *  (never in the shipped vocabulary). */
 fun conceptDisplayName(conceptId: String): String {
+    conceptRecord(conceptId)?.first
+        ?.takeIf { it.isNotBlank() }?.let { return it }
     val words = conceptId.replace('-', ' ')
     return words.replaceFirstChar { it.uppercase() }
 }
@@ -196,27 +215,145 @@ fun predictiveReasonText(p: Prediction): String {
     return ""
 }
 
-/** v218 (S5, dead-taps trace): the canonical
- *  search text of a CONCEPT prediction — the
- *  concept's first vocabulary word (the same
- *  lookup chain the pick handler always used:
- *  describe-it target words, then Content
- *  Topics keywords, then the row label). A
- *  concept tap EXECUTES a search for this
- *  text (Barney's ruling, 27 Dec 10:12 — the
- *  trace's recommendation, §8's "the user
- *  gets the thing they mean"), so this text
- *  is also what the row shows as its target
- *  before the tap. */
+/** v219 (T2-B, executed-term trace — ROUTE B
+ *  ADOPTED, superseding the Route A interim
+ *  before it ever shipped): the search text of
+ *  a CONCEPT prediction is the vocabulary
+ *  record's curated searchPhrase (fallback:
+ *  its displayName, lowercased; then the row
+ *  label). Route A — execute the row's label —
+ *  was ruled interim by Barney ("A but just
+ *  until B is ready to implement"); the Engine
+ *  dept declared Route B ready during this
+ *  build (displayName + searchPhrase on both
+ *  vocabulary records, all 51 curated, golden
+ *  table frozen), so NO Route A code ships.
+ *  The pre-B chain — the first word of a
+ *  matching-vocabulary list — is deleted, not
+ *  kept as a fallback. The v218 chain executed
+ *  the first word of a matching-vocabulary list
+ *  (authored for recall, not as a search
+ *  phrase): "Gaming news" searched "game" and
+ *  landed on a retailer, and 31 of 51 concepts
+ *  diverged from their labels — five settings
+ *  concepts all searched "settings". Barney's
+ *  principle (27 Dec 13:08): the row's label
+ *  is the user's intent, so the label is what
+ *  executes — Route B realises it exactly:
+ *  the phrase IS the label's curated search
+ *  form (sole declared divergence: "Social"
+ *  searches "social media"). A concept tap
+ *  EXECUTES a search for this text (Barney's
+ *  decision (a) ruling), and the row's title
+ *  shows the same text before the tap. */
 fun conceptSearchText(p: Prediction): String {
     val cid = p.candidateId.removePrefix("concept:")
-    return describeConcepts
-        .firstOrNull { it.id == cid }
-        ?.targetWords?.firstOrNull()
-        ?: ContentTopics.byId(cid)
-            ?.keywords?.firstOrNull()
-        ?: p.label
+    val rec = conceptRecord(cid)
+    if (rec != null) {
+        if (rec.second.isNotBlank()) return rec.second
+        if (rec.first.isNotBlank())
+            return rec.first.lowercase()
+    }
+    return p.label
 }
+
+/** v219 (T1, tap-drop trace F1): the press
+ *  gate between the async prediction pipeline
+ *  and the visible list. A press is a down/up
+ *  pair separated by human time; the pipeline
+ *  lands a brand-new list per landing, and a
+ *  landing mid-press DISPOSES the pressed row
+ *  (candidate fell out) or DISPLACES it
+ *  (re-sort moved it) — Compose cancels the
+ *  press silently in both cases, which is
+ *  what ate Barney's filmed concept taps.
+ *  While any row press is in progress,
+ *  [offer] DEFERS the incoming list; when the
+ *  press ends, [endPress] returns the deferred
+ *  list for application. A press then always
+ *  completes against the list the user saw and
+ *  touched, and resolvePredictionPress's
+ *  honest cancel returns to meaning "already
+ *  gone when pressed". Pure: the overlay and
+ *  the tests drive exactly this. */
+class PredictionListGate {
+    private var pressActive = false
+    private var pending: List<Prediction>? = null
+    val isPressActive: Boolean get() = pressActive
+    fun beginPress() { pressActive = true }
+    /** Offer a landed list. Returns the list to
+     *  apply NOW, or null when a press is in
+     *  progress and the list was deferred. */
+    fun offer(new: List<Prediction>): List<Prediction>? =
+        if (pressActive) { pending = new; null }
+        else new
+    /** The press resolved (fired or cancelled):
+     *  returns the deferred list, if any, for
+     *  application after the press. */
+    fun endPress(): List<Prediction>? {
+        pressActive = false
+        val p = pending; pending = null; return p
+    }
+}
+
+/** v219 (T1, F2): one DiagLog line per press
+ *  outcome — the tap path gets the v217-S3
+ *  "never unmeasured" treatment. Kind and
+ *  outcome only; the query is NEVER included
+ *  (§8). */
+fun pressOutcomeLine(kind: String, resolved: Boolean,
+                     effect: String,
+                     occurred: Boolean): String =
+    "search-press kind=" + kind +
+    " outcome=" + (if (resolved) "resolved"
+        else "cancelled") +
+    " effect=" + effect +
+    " occurred=" + (if (occurred) "1" else "0")
+
+/** v219 (T1-D, D2): the press-ARRIVAL line —
+ *  logged when a press reaches a prediction row
+ *  (PressInteraction.Press), distinct from the
+ *  outcome line above. The pair separates the
+ *  three worlds on one diagnostics share:
+ *  arrival + cancelled + an assignment in flight
+ *  (F1's class), arrival + cancelled on a frozen
+ *  list (an ancestor claimed the press — D1's
+ *  class), and NO arrival despite filmed taps
+ *  (window-level delivery). Kind only, never
+ *  the query or the id (§8). */
+fun pressArrivalLine(kind: String): String =
+    "search-press-arrive kind=" + kind
+
+/** The kind token of a candidateId, for the
+ *  press-outcome line (never the id itself —
+ *  app ids are package names). */
+fun predictionKindToken(candidateId: String): String =
+    candidateId.substringBefore(':')
+
+/** v219 (T3-1a, ghosting trace): predictions
+ *  TAGGED with the query that produced them.
+ *  v217's async path created a stale-state
+ *  window: at the first keystroke the branch
+ *  flipped instantly to "Predicted for you"
+ *  while the list still held the zero-query
+ *  rows for the debounce + compute (~150-250
+ *  ms) — a new heading over another query's
+ *  rows. The branch now follows the TAG: it
+ *  flips only when the first emission FOR THE
+ *  NEW QUERY lands, so a heading never sits
+ *  over another query's rows. */
+data class TaggedPredictions(
+    val query: String,
+    val items: List<Prediction>)
+
+/** The query whose branch the panel renders:
+ *  always the tagged list's own query — never
+ *  the raw in-flight query. Pure contract:
+ *  branch flips exactly when an emission whose
+ *  tag equals the current query has landed. */
+fun predictiveBranchQuery(
+        tagged: TaggedPredictions): String =
+    tagged.query
 
 /** v218 (S5): what tapping a prediction DOES,
  *  decided purely — the handler executes

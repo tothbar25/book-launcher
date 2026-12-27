@@ -237,11 +237,18 @@ class V217Test {
         val section = mainSrc("PredictiveSection.kt")
         assertTrue("rows are keyed by candidateId",
             section.contains("key(p.candidateId)"))
+        // v219 (T1): the call sits one indent level
+        // deeper (the click path gained the press
+        // gate's end-press tail); the wiring it pins
+        // — identity resolution at release — is
+        // unchanged. Literal re-oracled to the
+        // current formatting, disclosed in the
+        // v219 HANDOVER.
         assertTrue("rows resolve the press by " +
             "identity at release",
             section.contains(
                 "resolvePredictionPress(\n" +
-                    "                        p.candidateId, " +
+                    "                            p.candidateId, " +
                     "predictions)"))
     }
 }

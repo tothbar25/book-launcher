@@ -123,6 +123,7 @@ object AppInventoryWatcher {
         if (registered) return
         registered = true
         val app = context.applicationContext
+        AppCache.persistContext = app
         try {
             val launcherApps =
                 app.getSystemService(LauncherApps::class.java)

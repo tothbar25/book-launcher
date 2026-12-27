@@ -1350,6 +1350,17 @@ class IslandOverlayService : Service(), LifecycleOwner,
         if (CrashGuard.safeModeArmed(this)) { stopSelf(); return }
         savedStateController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        // v219 (L4): seed the capsule's state from
+        // the persisted last derivation BEFORE the
+        // windows are born, so a cold birth's first
+        // derive reads the real notification set —
+        // not the empty-first blink the captures
+        // convicted. The listener reconciles on
+        // connect. (No-op in a warm process:
+        // IslandState only fills while empty.)
+        try { IslandState.seedPersistedDerivation(
+            DerivedHomeStore.loadCapsule(this))
+        } catch (e: Throwable) { }
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
         FoldPostureTracker.start(this)

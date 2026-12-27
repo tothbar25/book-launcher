@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Launcher/device-search core function: list + launch installed apps (Play QUERY_ALL_PACKAGES declaration: launcher). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- v219 (S-BATT): the Doze-whitelist exemption request (Settings > About & access > Battery exemption + the one-time prompt). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- v93: long-press Uninstall. ACTION_DELETE is
          silently refused without this (Barney: uninstall
          did nothing); Play declaration: launcher app

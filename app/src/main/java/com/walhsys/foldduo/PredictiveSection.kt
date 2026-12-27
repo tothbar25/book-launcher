@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +73,21 @@ fun PredictivePredictionsSection(
         title: String,
         predictions: List<Prediction>,
         apps: List<AppEntry>,
-        onPick: (Prediction) -> Unit) {
+        onPick: (Prediction) -> Unit,
+        // v219 (T1, tap-drop trace F1/F2): press
+        // lifecycle hooks. onPressStart fires when
+        // a row press begins (the overlay's gate
+        // then defers pipeline list landings until
+        // the press resolves); the pick/cancel
+        // paths below end the press AFTER the
+        // resolution, and a press the scrollable
+        // claims (PressInteraction.Cancel) ends
+        // via the interaction collector — so the
+        // gate can never stick. Defaults keep the
+        // section usable on other surfaces.
+        onPressStart: (Prediction) -> Unit = {},
+        onPressEnd: () -> Unit = {},
+        onPressCancelled: (Prediction) -> Unit = {}) {
     if (predictions.isEmpty()) return
     val theme = LocalDuoTheme.current
     Text(tr(title), color = theme.onSheet.copy(alpha = .75f),
@@ -85,18 +100,45 @@ fun PredictivePredictionsSection(
                 it.packageName ==
                     p.candidateId.removePrefix("app:") }
             else null
+        val interactionSource = remember {
+            androidx.compose.foundation.interaction
+                .MutableInteractionSource() }
+        androidx.compose.runtime.LaunchedEffect(
+                interactionSource) {
+            interactionSource.interactions.collect {
+                when (it) {
+                    is androidx.compose.foundation
+                        .interaction.PressInteraction
+                        .Press -> onPressStart(p)
+                    is androidx.compose.foundation
+                        .interaction.PressInteraction
+                        .Cancel -> onPressEnd()
+                    else -> { }
+                } } }
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .clickable {
+                .clickable(interactionSource =
+                        interactionSource,
+                    indication = androidx.compose.foundation
+                        .LocalIndication.current) {
                     // v217 (S2): resolve BY IDENTITY
                     // against the list as it stands
                     // at release — the pressed
                     // prediction, or an honest
                     // cancel when it is gone.
-                    resolvePredictionPress(
-                        p.candidateId, predictions)
-                        ?.let { onPick(it) } }
+                    // v219 (T1): under the press
+                    // gate the list cannot have
+                    // changed mid-press, so a null
+                    // here means the prediction was
+                    // already gone when pressed.
+                    val resolved =
+                        resolvePredictionPress(
+                            p.candidateId, predictions)
+                    if (resolved != null)
+                        onPick(resolved)
+                    else onPressCancelled(p)
+                    onPressEnd() }
                 .padding(horizontal = 10.dp,
                     vertical = 8.dp)) {
             if (app != null) {

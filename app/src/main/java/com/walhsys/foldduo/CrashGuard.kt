@@ -197,10 +197,31 @@ object CrashGuard {
     }
 }
 
+/** v219 (L6): this process's identity token —
+ *  Process.getStartUptimeMillis() is unique per
+ *  process birth, so one diagnostics paste can
+ *  separate whole-process death (new token) from
+ *  service-only restarts and activity-only
+ *  recreation (same token). */
+object ProcessBirth {
+    @Volatile var token: Long = -1L
+}
+
 /** Installs the crash guard before any activity/service runs. */
 class BookApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // v219 (L6): the process-birth line —
+        // first in onCreate, before any surface
+        // can log, so its token anchors the paste.
+        ProcessBirth.token = try {
+            android.os.Process.getStartUptimeMillis()
+        } catch (e: Throwable) { -1L }
+        try { DiagLog.log(this,
+            "process-birth pid=" +
+                android.os.Process.myPid() +
+                " startUptimeMs=" + ProcessBirth.token)
+        } catch (e: Throwable) { }
         // v125: diagnostics removed — purge the
         // persisted overlay-diagnostics ring and the
         // weather-tap diagnostic from older versions
@@ -226,11 +247,22 @@ class BookApplication : Application() {
         // process, event-driven (no polling) so newly installed
         // apps reach the library/search without a restart.
         try { AppInventoryWatcher.register(this) } catch (e: Throwable) { }
+        // v219 (L1): AppCache.store() persists the
+        // derived-home snapshot; it needs a context.
+        AppCache.persistContext = this
         // v60: custom language from process start, so
         // overlay/safe surfaces translate before Prefs.
         try { I18nState.applyChoice(
             getSharedPreferences("foldduo", MODE_PRIVATE)
                 .getString("languageChoiceV58", "system")
                 ?: "system") } catch (e: Throwable) { }
+    }
+    /** v219 (L5): trim manners at the process
+     *  level too — the Application outlives every
+     *  activity, so pressure is answered even with
+     *  no activity alive. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        applyIconTrim(level)
     }
 }

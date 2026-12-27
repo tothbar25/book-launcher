@@ -254,6 +254,74 @@ fun Modifier.homeEditTapOutside(pageEdit: Boolean, currentUserPage: Int,
 })
 }
 
+/** v219 (S-GATES, touch-down consumers trace):
+ *  the pull detector's touch-down gate decisions,
+ *  extracted pure so the decision is JVM-testable.
+ *  The trace convicted two gates drawn wider than
+ *  the behaviour they protect: the dock exclusion
+ *  covered the full 92dp rail strip (empty rail
+ *  above/below the dock swallowed pulls), and the
+ *  widget gate covered tap-only built-ins (the
+ *  For now / Suggested shelf) that have no drag
+ *  or scroll for a pull to steal. */
+data class GateRectF(val left: Float, val top: Float,
+                     val right: Float, val bottom: Float) {
+    fun contains(x: Float, y: Float): Boolean =
+        x >= left && x <= right &&
+            y >= top && y <= bottom
+}
+
+enum class PullGate { EDIT, MULTI, WIDGET, ISLAND,
+                      DOCK, PAGE }
+
+/** The gate a down dies at, or null when the down
+ *  is tracked. Attribution order only — every
+ *  non-null result skips the down identically. */
+fun pullDownGate(pageEdit: Boolean,
+                 guardBusy: Boolean,
+                 multiFinger: Boolean,
+                 onGatedWidget: Boolean,
+                 inIsland: Boolean,
+                 inDock: Boolean,
+                 touchedCode: Int?): PullGate? = when {
+    pageEdit || guardBusy -> PullGate.EDIT
+    multiFinger -> PullGate.MULTI
+    onGatedWidget -> PullGate.WIDGET
+    inIsland -> PullGate.ISLAND
+    inDock -> PullGate.DOCK
+    touchedCode == null || touchedCode < 0 ->
+        PullGate.PAGE
+    else -> null
+}
+
+/** (a) The dock gate hits ONLY inside the dock's
+ *  actual published bounds; empty rail misses.
+ *  Before the dock has ever laid out (no bounds
+ *  published), the caller's strip test stands as
+ *  the conservative fallback. */
+fun dockGateHit(rootX: Float, rootY: Float,
+                dock: GateRectF?,
+                fallbackStripHit: Boolean): Boolean =
+    dock?.contains(rootX, rootY) ?: fallbackStripHit
+
+/** (b) The widget gate hits only inside a
+ *  NON-exempt widget's bounds. Tap-only built-ins
+ *  publish PULL-EXEMPT (the Suggested shelf);
+ *  native hosted widgets stay gated (v135: they
+ *  own their touches and may scroll). */
+fun widgetGateHit(rootX: Float, rootY: Float,
+                  bounds: Map<Int, GateRectF>,
+                  exemptIds: Set<Int>): Boolean =
+    bounds.any { (id, b) ->
+        id !in exemptIds && b.contains(rootX, rootY) }
+
+/** (c) Every gate maps to a GestureStats id, so a
+ *  gate-skipped down is RECORDED (as BLOCKED)
+ *  instead of vanishing — the class is diagnosable
+ *  from the device next time. */
+fun gateStatsId(gate: PullGate): String =
+    "gate-" + gate.name.lowercase()
+
 @Composable
 fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
                               sideDock: Boolean, dockRight: Boolean,
@@ -293,7 +361,8 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
     // scroll inside the App Library half fired pull-up (drawer/Gemini).
     // Now the touched half's page decides: Library/Discover touches
     // are left entirely to their scrollable content. Never from the
-    // dock rail / bottom-dock strip either.
+    // dock surface itself either (v219 S-GATES: its published bounds,
+    // not the whole rail strip — empty rail pulls again).
     val slop = viewConfiguration.touchSlop
     val swipeThreshold = 72.dp.toPx()
     val railPx = 92.dp.toPx()
@@ -305,7 +374,12 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
             val downEvent = awaitPointerEvent(PointerEventPass.Initial)
             val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
             val start = down.position
-            val inDockZone = if (sideDock) {
+            // v219 (S-GATES a): the strip test survives
+            // ONLY as the fallback for "dock bounds not
+            // published yet"; the gate itself now tests
+            // the dock's actual bounds (below, once the
+            // root-converted start exists).
+            val stripHit = if (sideDock) {
                 if (dockRight) start.x > screenWidthPx() - railPx else start.x < railPx
             } else start.y > screenHeightPx() - bottomStripPx
             val touchedCode = codeAt(start.x, screenWidthPx())
@@ -322,14 +396,40 @@ fun Modifier.homePullGestures(prefs: Prefs, bookSpread: Boolean,
             // pull-up/down. Root-convert for widget
             // bounds (see editTapInsideGrid).
             val rootStart = start + rootOffset.value
-            val onWidget = DropZones.widgetBounds.values.any { b ->
-                rootStart.x >= b.left && rootStart.x <= b.right &&
-                    rootStart.y >= b.top && rootStart.y <= b.bottom }
-            if (pageEdit || InteractionGuard.widgetEditing ||
-                InteractionGuard.widgetResizing || InteractionGuard.iconDragging ||
-                downEvent.changes.count { it.pressed } > 1 ||
-                onWidget ||
-                inIslandZone || inDockZone || touchedCode == null || touchedCode < 0) continue
+            // v219 (S-GATES a/b/c): gate decisions via
+            // the pure seam. (a) dock = its published
+            // bounds, not the rail strip — empty rail
+            // pulls again. (b) widget = non-exempt
+            // bounds only — the tap-only Suggested
+            // shelf is pull-exempt; native widgets
+            // stay gated. (c) a skipped down RECORDS
+            // its gate in GestureStats before the
+            // continue (it used to record nothing).
+            val dockRect = DropZones.dockBounds?.let {
+                GateRectF(it.left, it.top, it.right,
+                    it.bottom) }
+            val inDockZone = dockGateHit(rootStart.x,
+                rootStart.y, dockRect, stripHit)
+            val widgetRects = DropZones.widgetBounds
+                .mapValues { (_, b) -> GateRectF(b.left,
+                    b.top, b.right, b.bottom) }
+            val onWidget = widgetGateHit(rootStart.x,
+                rootStart.y, widgetRects,
+                DropZones.widgetPullExempt)
+            val gate = pullDownGate(pageEdit,
+                InteractionGuard.widgetEditing ||
+                    InteractionGuard.widgetResizing ||
+                    InteractionGuard.iconDragging,
+                downEvent.changes.count {
+                    it.pressed } > 1,
+                onWidget, inIslandZone, inDockZone,
+                touchedCode)
+            if (gate != null) {
+                GestureStats.record(gestureCtx,
+                    gateStatsId(gate),
+                    GestureOutcome.BLOCKED)
+                continue
+            }
             val id = down.id
             val startTime = down.uptimeMillis
             var lastEventTime = startTime

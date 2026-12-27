@@ -35,7 +35,12 @@ class V196Test {
         // compiles the same canonical sources; this
         // assertion now records 0.2.0. Disclosed in
         // the v215 HANDOVER (baseline 13 -> 12).
-        assertEquals("0.2.0",
+        // v219: the canonical core's VERSION moved
+        // 0.2.0 -> 0.3.0 with the Route B /
+        // shared-core work the Launcher compiles
+        // (same recorded-value reconciliation as
+        // v215's, disclosed in the v219 HANDOVER).
+        assertEquals("0.3.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

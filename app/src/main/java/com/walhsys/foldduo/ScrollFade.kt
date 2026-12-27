@@ -101,17 +101,46 @@ private fun Modifier.edgeFade(
 /** Remaining scrollable distance; 0 before first layout
  *  (maxValue is Int.MAX_VALUE until measured) and whenever
  *  the content fits, so a fitting list never fades. */
-private fun ScrollState.endDistancePx(): Float {
-    val max = maxValue
-    return if (max <= 0 || max == Int.MAX_VALUE) 0f
-    else (max - value).coerceAtLeast(0).toFloat()
+private fun ScrollState.endDistancePx(): Float =
+    scrollEndDistancePx(maxValue, value, false)
+
+/** v219 (T3-cut, ghosting trace §2): the pure
+ *  end-distance contract. "Fits" (measured,
+ *  max <= 0) and "not yet measured"
+ *  (max == Int.MAX_VALUE) were CONFLATED: both
+ *  returned 0, so on the opening frames — and
+ *  across every branch flip, while the new
+ *  content is being measured — a straddling
+ *  row was HARD-CLIPPED at full alpha instead
+ *  of fading. A surface that knows its content
+ *  overflows passes [armUntilMeasured] = true:
+ *  unmeasured then reads as "more below"
+ *  (armed), while a measured fit still reads 0
+ *  and never fades. Default false everywhere:
+ *  other surfaces' settled fade behaviour is
+ *  NOT silently re-defaulted. */
+fun scrollEndDistancePx(maxValue: Int, value: Int,
+                        armUntilMeasured: Boolean):
+        Float = when {
+    maxValue == Int.MAX_VALUE ->
+        if (armUntilMeasured) Float.MAX_VALUE else 0f
+    maxValue <= 0 -> 0f
+    else -> (maxValue - value).coerceAtLeast(0)
+        .toFloat()
 }
+
+private fun ScrollState.endDistancePx(
+        armUntilMeasured: Boolean): Float =
+    scrollEndDistancePx(maxValue, value,
+        armUntilMeasured)
 
 fun Modifier.verticalScrollEdgeFade(
     state: ScrollState, fadeDp: Float = 36f,
-    bottomFadeDp: Float = fadeDp
+    bottomFadeDp: Float = fadeDp,
+    armEndFadeUntilMeasured: Boolean = false
 ): Modifier = edgeFade(true,
-    { state.value.toFloat() }, { state.endDistancePx() },
+    { state.value.toFloat() },
+    { state.endDistancePx(armEndFadeUntilMeasured) },
     fadeDp, bottomFadeDp)
 
 fun Modifier.horizontalScrollEdgeFade(
@@ -187,10 +216,14 @@ fun Modifier.verticalScrollEdgeFadeDistances(
  *  with the edge fade wired to the same state. */
 @Composable
 fun Modifier.verticalScrollWithEdgeFade(
-    fadeDp: Float = 36f
+    fadeDp: Float = 36f,
+    bottomFadeDp: Float = fadeDp,
+    armEndFadeUntilMeasured: Boolean = false
 ): Modifier {
     val state = rememberScrollState()
-    return verticalScrollEdgeFade(state, fadeDp).verticalScroll(state)
+    return verticalScrollEdgeFade(state, fadeDp,
+        bottomFadeDp, armEndFadeUntilMeasured)
+        .verticalScroll(state)
 }
 
 @Composable

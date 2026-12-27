@@ -3110,6 +3110,27 @@ object IslandState {
     var onChanged: (() -> Unit)? = null
     fun notifyChanged() { try { onChanged?.invoke() } catch (e: Exception) { } }
 
+    /** v219 (L4): seed a cold birth from the
+     *  persisted last derivation — the overlay's
+     *  first derive then reads the REAL notification
+     *  set (keys + content), not empty, and the
+     *  listener's reconcile/seed on connect replaces
+     *  or removes seeded events with the live truth.
+     *  Only ever fills an EMPTY state: a warm
+     *  process's live events are never overwritten
+     *  by a stale snapshot. */
+    fun seedPersistedDerivation(
+            records: List<CapsuleRecord>): Boolean {
+        if (records.isEmpty()) return false
+        if (events.value.isNotEmpty()) return false
+        events.value = records.map { capsuleEventOf(it) }
+        if (selectedKey.value == null)
+            selectedKey.value = records.first().key
+        syncCurrent()
+        notifyChanged()
+        return true
+    }
+
     /** Tap on the pancake: spring back out to the minimised
      *  capsule and restart the pop-up window before it
      *  squashes again. */
@@ -4257,6 +4278,10 @@ class IslandNotificationService : NotificationListenerService() {
         // against the state the capsule was
         // actually built from.
         rankingFingerprints = rankingFingerprintMap()
+        // v219 (L4): every landed seed is the next
+        // cold birth's derivation.
+        DerivedHomeStore.saveCapsule(this,
+            IslandState.events.value)
     }
     // v202 Item B: the last ranking fingerprint
     // per shade key — (effective importance,

@@ -53,8 +53,13 @@ class V215Test {
 
     // ---------- S1: §6 learning checkpoint ----------
 
-    @Test fun coreVersionIs020() {
-        assertEquals("0.2.0",
+    // v219: renamed from coreVersionIs020 — the
+    // canonical core's VERSION is 0.3.0 in the
+    // sources this build compiles (Route B /
+    // shared-core work); the pin records the
+    // compiled value, as it did at 0.2.0.
+    @Test fun coreVersionIs030() {
+        assertEquals("0.3.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

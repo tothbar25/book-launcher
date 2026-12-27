@@ -540,22 +540,29 @@ class V218Test {
         val games = prediction("concept:games",
             "Games", PredictionKind.CONCEPT,
             matched = listOf("games"))
-        assertEquals("game", conceptSearchText(games))
+        // v219 (T2-B, Route B adopted; the Route
+        // A interim never shipped): the executed
+        // term is the record's curated
+        // searchPhrase — "games" for the games
+        // concept — not the v218 chain's first
+        // vocabulary word ("game") and not the
+        // bare label.
+        assertEquals("games", conceptSearchText(games))
         assertEquals(
-            PredictionPickEffect.ExecuteSearch("game"),
+            PredictionPickEffect.ExecuteSearch("games"),
             predictionPickEffect(games, "game"))
         assertEquals(
-            PredictionPickEffect.ExecuteSearch("game"),
+            PredictionPickEffect.ExecuteSearch("games"),
             predictionPickEffect(games, "gameplay"))
         assertEquals(
-            PredictionPickEffect.ExecuteSearch("game"),
+            PredictionPickEffect.ExecuteSearch("games"),
             predictionPickEffect(games, ""))
         val gamingNews = prediction(
             "concept:gaming-news", "Gaming news",
             PredictionKind.CONCEPT,
             matched = listOf("gaming-news"))
         assertEquals(
-            PredictionPickEffect.ExecuteSearch("game"),
+            PredictionPickEffect.ExecuteSearch("gaming news"),
             predictionPickEffect(gamingNews, "game"))
     }
 
@@ -597,7 +604,10 @@ class V218Test {
             matched = listOf("games"))
         val completion = prediction("compl:games",
             "Games", PredictionKind.COMPLETION)
-        assertEquals("Games → game",
+        // v219 (T2-B): the title follows the
+        // executed term automatically — the
+        // concept row promises its searchPhrase.
+        assertEquals("Games → games",
             predictionRowTitle(concept))
         assertEquals("games",
             predictionRowTitle(completion))

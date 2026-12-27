@@ -3335,6 +3335,26 @@ class MainActivity : ComponentActivity() {
         // on-screen list never reloaded — new apps never
         // appeared in the library/search.
         val prefs = PrefsStore.get(this)
+        // v219 (L6): the home-create witness — one
+        // line per activity birth tying it to the
+        // process token and the cache warmth, so a
+        // single diagnostics paste separates
+        // whole-process death, service-only restart
+        // and activity-only recreation. (saved is
+        // recorded for completeness; with
+        // stateNotNeeded it is null on essentially
+        // every recreation — proc + warmth convict.)
+        HomeCreateMark.startMs =
+            System.currentTimeMillis()
+        HomeCreateMark.firstAppsLogged = false
+        DiagLog.log(this,
+            "home-create saved=" +
+            (if (savedInstanceState == null) "null"
+             else "bundle") +
+            " proc=" + ProcessBirth.token +
+            " apps=" + (AppCache.apps?.size ?: -1) +
+            " feed=" + (if (feedCacheWarm(this))
+                "warm" else "cold"))
         setContent {
             // v10: launcher colour scheme (Boo(k) Dark default) drives Material
             // too, so dialogs/buttons/switches match instead of purple.
@@ -3481,6 +3501,15 @@ class MainActivity : ComponentActivity() {
         IslandState.launcherForeground.value = true
         IslandOverlayService.refreshNow(this)
     }
+    /** v219 (L5): memory-pressure manners — the
+     *  trace found NO trim handler anywhere in the
+     *  tree, so under pressure the app shed nothing
+     *  and held its full footprint until chosen.
+     *  The icon cache is the named target. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        applyIconTrim(level)
+    }
     override fun onStop() { IslandState.launcherForeground.value = false
         // v39: show the overlay NOW so a capsule already on
         // the launcher crosses to the app seamlessly.
@@ -3511,8 +3540,17 @@ object AppCache {
     /** v63: category override changed — reload the list,
      *  keep decoded icons. */
     fun invalidateAppsOnly() { dirty = true; generation++ }
+    /** v219 (L1): a context for persisting the
+     *  derived-home snapshot from [store], which
+     *  itself is context-free. Set by the watcher
+     *  registration and BookApplication. */
+    @Volatile var persistContext: Context? = null
     fun store(loaded: List<AppEntry>, fp: Int) {
-        apps = loaded; fingerprint = fp; dirty = false }
+        apps = loaded; fingerprint = fp; dirty = false
+        // v219 (L1): every landed derivation is the
+        // next cold start's seed.
+        persistContext?.let {
+            DerivedHomeStore.saveApps(it, loaded) } }
 }
 
 private enum class Screen { Home, HiddenApps }
@@ -3521,8 +3559,62 @@ enum class SearchMode { Device, Google }
 @Composable
 fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
     val context = LocalContext.current
-    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    // v219 (L2 + L1, home-reload trace §3): seed
+    // SYNCHRONOUSLY — the warm process cache first
+    // (SearchActivity already did this; LauncherRoot
+    // seeded emptyList() and composed an app-less
+    // home on EVERY recreation, warm or cold), then
+    // the persisted derived-home snapshot, so a cold
+    // process also opens with the last known list
+    // and heals via the fingerprint check below.
+    var apps by remember { mutableStateOf(
+        AppCache.apps
+            ?: DerivedHomeStore.loadSeedApps(context)
+                .takeIf { it.isNotEmpty() }
+            ?: emptyList()) }
     var screen by remember { mutableStateOf(Screen.Home) }
+    // v219 (S-BATT): the ONE-TIME Doze-exemption
+    // prompt. The decision is computed once per
+    // composition birth from the persisted asked
+    // flag + the live exemption state; dismissal
+    // and decision both persist asked, so it can
+    // never repeat. Never during the first-run
+    // wizard. The same action lives permanently
+    // in Settings > About & access > Battery
+    // exemption.
+    var batteryPromptOpen by remember {
+        mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!prefs.setupWizardPending &&
+            batteryPromptDecision(
+                BatteryExemption.asked(context),
+                BatteryExemption.isExempt(context))
+                == BatteryPromptDecision.SHOW)
+            batteryPromptOpen = true
+    }
+    if (batteryPromptOpen) {
+        AlertDialog(
+            onDismissRequest = {
+                BatteryExemption.markAsked(context)
+                batteryPromptOpen = false },
+            containerColor = LocalDuoTheme.current.sheetSolid,
+            title = { Text(tr("Let Boo(k) stay alive in the background?")) },
+            text = { Text(tr("Android's battery saver can stop Boo(k) while you use other apps, so coming home can look like a reload. Exempting Boo(k) from battery optimisation helps it stay ready. This is Android's own switch — Boo(k) gains no other access, and you can change it any time in Settings › About & access › Battery exemption.")) },
+            confirmButton = {
+                Button(onClick = {
+                    BatteryExemption.markAsked(context)
+                    batteryPromptOpen = false
+                    try { context.startActivity(
+                        BatteryExemption.requestIntent(context)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Throwable) { }
+                }) { Text(tr("Exempt Boo(k)")) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    BatteryExemption.markAsked(context)
+                    batteryPromptOpen = false
+                }) { Text(tr("Not now")) } })
+    }
     // v15: settings lives in SettingsActivity (own task, in Recents).
     fun openSettings(section: String? = null) {
         try {
@@ -3593,6 +3685,18 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
         prefs.iconScope, prefs.iconShape, AppCache.generation) {
         apps = withContext(Dispatchers.IO) {
             refreshAppsIfStale(context) }
+        // v219 (L6): the first-populated witness —
+        // how long the visible emptiness lasted on
+        // this activity birth, once per birth.
+        if (apps.isNotEmpty() &&
+            !HomeCreateMark.firstAppsLogged) {
+            HomeCreateMark.firstAppsLogged = true
+            DiagLog.log(context,
+                "home-first-apps n=" + apps.size +
+                " afterMs=" +
+                (System.currentTimeMillis() -
+                    HomeCreateMark.startMs))
+        }
     }
     // v62 belt and braces: cheap fingerprint check on home
     // press, in case a package callback was missed while the
@@ -7582,6 +7686,12 @@ object DropZones {
      *  gestures never also fire). Keyed by widget id. */
     val widgetBounds =
         mutableMapOf<Int, androidx.compose.ui.geometry.Rect>()
+    /** v219 (S-GATES b): widget ids whose bounds are
+     *  PULL-EXEMPT — tap-only built-ins (the Suggested
+     *  / For now shelf) with no scroll or drag surface
+     *  for a pull to steal. Native hosted widgets are
+     *  never in this set: they own their touches. */
+    val widgetPullExempt = mutableSetOf<Int>()
     /** v58: user pages currently on screen (book spread = two). */
     var visiblePages: Set<Int> = emptySet()
     fun gridAt(center: Offset): Pair<GridGeom, Pair<Int, Int>>? {
@@ -10058,10 +10168,19 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                            editMode: Boolean) {
     val context = LocalContext.current
     val theme = LocalDuoTheme.current
+    // v219 (L1): seed from the persisted last
+    // computed shelf (packages + order + reason) —
+    // the shelf was per-composition state starting
+    // empty, so it blanked-then-populated on EVERY
+    // recreation, warm or cold. The recompute below
+    // still runs and replaces it when it lands.
     var suggested by remember(apps) {
-        mutableStateOf<List<AppEntry>>(emptyList()) }
+        mutableStateOf(
+            DerivedHomeStore.loadShelfApps(context,
+                apps)) }
     var topReason by remember(apps) {
-        mutableStateOf<String?>(null) }
+        mutableStateOf<String?>(
+            DerivedHomeStore.loadShelf(context)?.reason) }
     val prefs = PrefsStore.get(context)
     LaunchedEffect(apps, SuggestionRefresh.tick,
         prefs.intentShowReasons) {
@@ -10088,6 +10207,10 @@ fun SuggestedWidgetContent(apps: List<AppEntry>,
                 IntentStore.rankingFor(context,
                     suggested.first(), apps)?.let {
                     IntentStore.reasonText(it, apps) } }
+        // v219 (L1): a landed shelf is the next
+        // recreation's seed.
+        DerivedHomeStore.saveShelf(context,
+            suggested.map { it.packageName }, topReason)
     }
     val count = suggestedWidgetCount(nativeCols, nativeRows)
     val shown = suggested.take(count)
@@ -10354,6 +10477,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
     DisposableEffect(placed.widgetId) {
         onDispose {
             DropZones.widgetBounds.remove(placed.widgetId)
+            DropZones.widgetPullExempt.remove(placed.widgetId)
             // v56: a root drag session for this widget owns
             // the gates until drop/cancel, even if this page
             // unmounts mid page-turn.
@@ -10598,10 +10722,22 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
             // reserved-zone check (visible pages only;
             // off-screen pager pages report off-screen
             // bounds that no on-screen touch matches).
-            if (placed.page in DropZones.visiblePages)
+            if (placed.page in DropZones.visiblePages) {
                 DropZones.widgetBounds[placed.widgetId] =
                     it.boundsInRoot()
-            else DropZones.widgetBounds.remove(placed.widgetId) }
+                // v219 (S-GATES b): the Suggested shelf
+                // is tap-only — its bounds publish
+                // pull-exempt; every other widget
+                // (native hosted) stays gated.
+                if (isSuggestedWidget(placed.widgetId))
+                    DropZones.widgetPullExempt
+                        .add(placed.widgetId)
+                else DropZones.widgetPullExempt
+                    .remove(placed.widgetId)
+            } else {
+                DropZones.widgetBounds.remove(placed.widgetId)
+                DropZones.widgetPullExempt
+                    .remove(placed.widgetId) } }
         .onSizeChanged { containerWidthPx = it.width.coerceAtLeast(1) }) {
         // Snap placeholder left behind while the widget is dragged.
         val draggingThis = WidgetDragState.widgetId == placed.widgetId
@@ -11263,7 +11399,7 @@ fun WidgetView(prefs: Prefs, placed: PlacedWidget, widgetHost: AppWidgetHost,
                 }, properties = PopupProperties(
                     focusable = true,
                     dismissOnClickOutside = true)) {
-                Surface(shape = RoundedCornerShape(28.dp), color = theme.sheet,
+                Surface(shape = RoundedCornerShape(28.dp), color = theme.sheetSolid, // v219 (T3-1b): opaque — theme.sheet is translucent in every scheme and the home/previous app bled through (the v175 capsule lesson); sheetSolid is the opaque sibling
                     shadowElevation = 12.dp,
                     modifier = Modifier.widthIn(max = panelMaxDp.dp)
                         .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
@@ -14481,8 +14617,15 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
             learnFromSearchQuery(PrefsStore.get(context), query)
         }
     }
-    fun submitGoogle(rawText: String = query) {
-        val text = rawText.trim(); if (text.isEmpty()) return
+    // v219 (T1, F3): returns whether an activity
+    // actually STARTED. v218's ExecuteSearch branch
+    // set occurred = true unconditionally while
+    // this swallowed every candidate's failure —
+    // the §7 count/fold could record an execution
+    // that visibly never happened. Other callers
+    // ignore the result, as before.
+    fun submitGoogle(rawText: String = query): Boolean {
+        val text = rawText.trim(); if (text.isEmpty()) return false
         learnFromSearchQuery(PrefsStore.get(context), text)
         RecentSearches.save(context, text)
         onDismiss()
@@ -14494,8 +14637,9 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                 Uri.parse(providerSearchUrl(provider, text))))
         for (i in candidates) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { context.startActivity(i); return } catch (e: Exception) { }
+            try { context.startActivity(i); return true } catch (e: Exception) { }
         }
+        return false
     }
     // v15 in-app voice search (see openVoiceSearch for the v14 failure).
     var listening by remember { mutableStateOf(false) }
@@ -14678,7 +14822,7 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
             // scroll area takes what remains, so the bar
             // can never be squashed by a reserve
             // misestimate again.
-            Surface(shape = RoundedCornerShape(28.dp), color = theme.sheet,
+            Surface(shape = RoundedCornerShape(28.dp), color = theme.sheetSolid, // v219 (T3-1b): opaque — theme.sheet is translucent in every scheme and the home/previous app bled through (the v175 capsule lesson); sheetSolid is the opaque sibling
                 shadowElevation = 16.dp,
                 modifier = Modifier.weight(1f, fill = false)
                     .fillMaxWidth()
@@ -14917,11 +15061,43 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         // and its result never lands —
                         // only the latest query's list
                         // is ever assigned.
+                        // v219 (T3-1a): predictions
+                        // are TAGGED with the query
+                        // that produced them; the
+                        // branch below follows the
+                        // tag, so a heading never
+                        // sits over another query's
+                        // rows during the debounce +
+                        // compute window.
+                        // v219 (T1): landings pass
+                        // through the press gate —
+                        // while a row press is in
+                        // progress the new list is
+                        // DEFERRED, so the pressed
+                        // row can neither be
+                        // disposed nor displaced
+                        // mid-press (the filmed
+                        // dropped concept taps).
                         var predictions by remember {
-                            mutableStateOf<List<
-                                com.walhsys.bookcore
-                                    .search.Prediction>>(
-                                emptyList()) }
+                            mutableStateOf(
+                                TaggedPredictions("",
+                                    emptyList())) }
+                        val predictionGate = remember {
+                            PredictionListGate() }
+                        var pendingPredictionTag by
+                            remember { mutableStateOf("") }
+                        fun applyPredictionLanding(
+                                landed: TaggedPredictions) {
+                            val applied = predictionGate
+                                .offer(landed.items)
+                            if (applied != null)
+                                predictions =
+                                    TaggedPredictions(
+                                        landed.query,
+                                        applied)
+                            else pendingPredictionTag =
+                                landed.query
+                        }
                         LaunchedEffect(query,
                             predictiveCatalogue,
                             SuggestionRefresh.tick) {
@@ -14932,13 +15108,15 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 launcherPredict(context,
                                     prefs, query,
                                     predictiveCatalogue) }
-                            predictions = result
+                            applyPredictionLanding(
+                                TaggedPredictions(
+                                    query, result))
                         }
                         val predictiveTracker = remember {
                             PredictiveSessionTracker() }
                         LaunchedEffect(predictions) {
                             predictiveTracker.noteShown(
-                                predictions.map {
+                                predictions.items.map {
                                     it.candidateId }) }
                         DisposableEffect(Unit) {
                             onDispose {
@@ -15050,9 +15228,20 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     // the dead tap.
                                     if (effect.text
                                             .isNotBlank()) {
-                                        submitGoogle(
-                                            effect.text)
-                                        occurred = true
+                                        // v219 (T1, F3):
+                                        // occurred is
+                                        // whether an
+                                        // activity
+                                        // actually
+                                        // started —
+                                        // the §7 count
+                                        // and fold
+                                        // below gate
+                                        // on exactly
+                                        // this.
+                                        occurred =
+                                            submitGoogle(
+                                                effect.text)
                                     }
                                 }
                                 is PredictionPickEffect
@@ -15069,6 +15258,19 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                     // is counted.
                                 }
                             }
+                            // v219 (T1, F2): one
+                            // DiagLog line per press
+                            // outcome — kind and
+                            // effect only, never the
+                            // query (§8).
+                            DiagLog.log(context,
+                                pressOutcomeLine(
+                                    predictionKindToken(
+                                        p.candidateId),
+                                    true,
+                                    effect.javaClass
+                                        .simpleName,
+                                    occurred))
                             if (occurred) {
                                 predictiveTracker
                                     .noteAccepted()
@@ -15090,16 +15292,77 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                                     context))
                             }
                         }
-                        Column(Modifier.heightIn(max = contentMaxDp)
-                            .verticalScrollWithEdgeFade()) {
-                            if (q.isEmpty() && categoryFilter == null) {
-                                // v215 (§8): zero-query
-                                // predictions, inside the
-                                // search UI only.
-                                PredictivePredictionsSection(
+                        // v219 (T3-1a): the branch
+                        // follows the TAGGED list's
+                        // query, not the raw in-flight
+                        // query — it flips only when
+                        // the first emission for the
+                        // new query lands.
+                        val branchQ =
+                            predictiveBranchQuery(
+                                predictions)
+                        // v219 (T1-D, D1 —
+                        // zero-query trace §5/§7):
+                        // the zero-query Likely
+                        // shelf renders OUTSIDE the
+                        // scrollable column below.
+                        // The verticalScroll ancestor
+                        // was the one element in
+                        // these rows' press path
+                        // with silent press-cancel
+                        // power (exposure convicted,
+                        // mechanism not — D2's
+                        // arrival lines are the
+                        // instrument that closes
+                        // it). The scroll region
+                        // starts beneath the shelf;
+                        // everything below it keeps
+                        // its scroll behaviour.
+                        if (branchQ.isEmpty() &&
+                            categoryFilter == null) {
+PredictivePredictionsSection(
                                     "Likely right now",
-                                    predictions, apps,
-                                    ::onPredictionPick)
+                                    predictions.items, apps,
+                                    ::onPredictionPick,
+                                    onPressStart = { ap ->
+                                        // v219 (T1-D, D2):
+                                        // the ARRIVAL
+                                        // line, logged
+                                        // when the press
+                                        // reaches the
+                                        // row — brackets
+                                        // the outcome
+                                        // line so a
+                                        // share separates
+                                        // arrival worlds.
+                                        DiagLog.log(context,
+                                            pressArrivalLine(
+                                                predictionKindToken(
+                                                    ap.candidateId)))
+                                        predictionGate
+                                            .beginPress() },
+                                    onPressEnd = {
+                                        predictionGate
+                                            .endPress()
+                                            ?.let { deferred ->
+                                                predictions =
+                                                    TaggedPredictions(
+                                                        pendingPredictionTag,
+                                                        deferred) } },
+                                    onPressCancelled = { cp ->
+                                        DiagLog.log(context,
+                                            pressOutcomeLine(
+                                                predictionKindToken(
+                                                    cp.candidateId),
+                                                false,
+                                                "none",
+                                                false)) })
+                        }
+                        Column(Modifier.heightIn(max = contentMaxDp)
+                            .verticalScrollWithEdgeFade(
+                                bottomFadeDp = 54f,
+                                armEndFadeUntilMeasured = true)) {
+                            if (branchQ.isEmpty() && categoryFilter == null) {
                                 // Suggested: ONE row by default, chevron
                                 // expands to the full grid (tasteful,
                                 // easy to revert — Barnabas was unsure).
@@ -15205,8 +15468,41 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 // its concept IDs only.
                                 PredictivePredictionsSection(
                                     "Predicted for you",
-                                    predictions, apps,
-                                    ::onPredictionPick)
+                                    predictions.items, apps,
+                                    ::onPredictionPick,
+                                    onPressStart = { ap ->
+                                        // v219 (T1-D, D2):
+                                        // the ARRIVAL
+                                        // line, logged
+                                        // when the press
+                                        // reaches the
+                                        // row — brackets
+                                        // the outcome
+                                        // line so a
+                                        // share separates
+                                        // arrival worlds.
+                                        DiagLog.log(context,
+                                            pressArrivalLine(
+                                                predictionKindToken(
+                                                    ap.candidateId)))
+                                        predictionGate
+                                            .beginPress() },
+                                    onPressEnd = {
+                                        predictionGate
+                                            .endPress()
+                                            ?.let { deferred ->
+                                                predictions =
+                                                    TaggedPredictions(
+                                                        pendingPredictionTag,
+                                                        deferred) } },
+                                    onPressCancelled = { cp ->
+                                        DiagLog.log(context,
+                                            pressOutcomeLine(
+                                                predictionKindToken(
+                                                    cp.candidateId),
+                                                false,
+                                                "none",
+                                                false)) })
                                 // v146 describe-it best matches:
                                 // explained, tap learns the
                                 // choice on-device (concept
@@ -17299,6 +17595,38 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             Text("Boo(k) Launcher " + changelogEntries.first().version,
                 color = theme.onSheet.copy(alpha = .55f), fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 14.dp))
+        }
+        if (section == "about" && sub == "battery")
+            SettingsCard("check", "Battery exemption") {
+            // v219 (S-BATT): the persistent home of
+            // the exemption action — the one-time
+            // prompt points here, and the state is
+            // read live every time this card
+            // composes, so granting (or revoking)
+            // in system settings is reflected on
+            // return.
+            val battExempt = BatteryExemption
+                .isExempt(context)
+            Text(tr(batteryRowStateText(battExempt)),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            if (!battExempt) Button(onClick = {
+                try { context.startActivity(
+                    BatteryExemption.requestIntent(context)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Throwable) { }
+            }, shape = RoundedCornerShape(50)) {
+                Text(tr("Exempt Boo(k)")) }
+            else OutlinedButton(onClick = {
+                try { context.startActivity(
+                    Intent(Settings
+                        .ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Throwable) { }
+            }, shape = RoundedCornerShape(50)) {
+                Text(tr("Battery optimisation settings"),
+                    color = theme.onSheet) }
         }
         if (section == "about" && sub == "diagnostics")
             SettingsCard("about", "Share diagnostics") {

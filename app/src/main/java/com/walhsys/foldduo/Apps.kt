@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
 @Immutable
@@ -179,6 +180,12 @@ object IconBitmapCache {
     fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
     fun put(key: String, value: ImageBitmap) { synchronized(cache) { cache.put(key, value) } }
     fun clear() { synchronized(cache) { cache.evictAll() } }
+    /** v219 (L5): memory-pressure shedding — the
+     *  trim policy's hands. Halve under moderate
+     *  pressure, empty under critical. */
+    fun trimToHalf() {
+        synchronized(cache) {
+            cache.trimToSize(16 * 1024 * 1024) } }
     /** v62: evict one package's icons (install/update/remove)
      *  without forcing a full icon re-decode. */
     fun removePackage(pkg: String) {
@@ -187,6 +194,74 @@ object IconBitmapCache {
                 .filter { it.startsWith("$pkg/") }
                 .forEach { cache.remove(it) }
         }
+    }
+}
+
+/**
+ * v219 (L3): DISK ICON CACHE — the cold start's
+ * remaining visible cost after the derived-home
+ * snapshot (L1) was per-cold-start icon DECODE from
+ * packages. Decoded icons are written here once,
+ * keyed by package + package version + the full
+ * icon-style key (variant/shape/signature/size ride
+ * in the caller's key), so a cold process warms the
+ * memory Lru from files instead of decoding. An app
+ * update changes its version and misses cleanly; a
+ * style change changes the key. Files live in
+ * files/iconcache — derived cache, safe to lose.
+ */
+object IconDiskCache {
+    private fun dir(context: Context) =
+        java.io.File(context.filesDir, "iconcache")
+            .apply { mkdirs() }
+    private fun fileFor(context: Context, key: String):
+            java.io.File {
+        val safe = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val name = if (safe.length <= 120) safe
+            else safe.take(80) + "_" +
+                Integer.toHexString(key.hashCode())
+        return java.io.File(dir(context), "$name.png")
+    }
+    fun get(context: Context, key: String):
+            ImageBitmap? = try {
+        val f = fileFor(context, key)
+        if (!f.exists()) null else
+            android.graphics.BitmapFactory.decodeFile(
+                f.absolutePath)?.asImageBitmap()
+    } catch (e: Throwable) { null }
+    fun put(context: Context, key: String,
+            bitmap: ImageBitmap) {
+        try {
+            val f = fileFor(context, key)
+            val tmp = java.io.File(f.parentFile,
+                f.name + ".tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                bitmap.asAndroidBitmap().compress(
+                    android.graphics.Bitmap.CompressFormat
+                        .PNG, 100, out) }
+            tmp.renameTo(f)
+        } catch (e: Throwable) { }
+    }
+}
+
+/** v219 (L5): the trim policy, pure — which icon
+ *  cache action a trim level earns. RUNNING_LOW and
+ *  above halve; COMPLETE (and the legacy
+ *  onLowMemory, level 80) empties; below that,
+ *  nothing. The disk icon cache (L3) is NOT
+ *  touched: shedding memory must not cost the
+ *  cold start its files. */
+fun iconTrimAction(level: Int): Int = when {
+    level >= 80 -> 2 // empty
+    level >= android.content.ComponentCallbacks2
+        .TRIM_MEMORY_RUNNING_LOW -> 1 // halve
+    else -> 0
+}
+
+fun applyIconTrim(level: Int) {
+    when (iconTrimAction(level)) {
+        2 -> IconBitmapCache.clear()
+        1 -> IconBitmapCache.trimToHalf()
     }
 }
 
@@ -239,6 +314,27 @@ fun loadApps(context: Context): List<AppEntry> {
                     "$baseKey/original/" + iconConfig.shape)
                 var icon = IconBitmapCache.get(
                     "$baseKey/" + iconConfig.signature)
+                // v219 (L3): warm from the disk icon
+                // cache before paying a package
+                // decode. The disk key carries the
+                // package's version, so an updated
+                // app misses and re-decodes.
+                val pkgVersion = try {
+                    pm.getPackageInfo(r.pkg, 0)
+                        .longVersionCode } catch (e: Exception) { -1L }
+                val diskBase = "${r.pkg}@$pkgVersion/$baseKey"
+                if (originalIcon == null) {
+                    originalIcon = IconDiskCache.get(context,
+                        "$diskBase/original/" + iconConfig.shape)
+                    originalIcon?.let { IconBitmapCache.put(
+                        "$baseKey/original/" + iconConfig.shape, it) }
+                }
+                if (icon == null) {
+                    icon = IconDiskCache.get(context,
+                        "$diskBase/" + iconConfig.signature)
+                    icon?.let { IconBitmapCache.put(
+                        "$baseKey/" + iconConfig.signature, it) }
+                }
                 if (originalIcon == null || icon == null) try {
                     val original = r.info.getIcon(0)
                     if (originalIcon == null) {
@@ -248,6 +344,9 @@ fun loadApps(context: Context): List<AppEntry> {
                         originalIcon?.let {
                             IconBitmapCache.put(
                                 "$baseKey/original/" +
+                                    iconConfig.shape, it)
+                            IconDiskCache.put(context,
+                                "$diskBase/original/" +
                                     iconConfig.shape, it) }
                     }
                     if (icon == null) {
@@ -269,7 +368,10 @@ fun loadApps(context: Context): List<AppEntry> {
                             else styled)?.asImageBitmap()
                             ?: originalIcon)
                         icon?.let { IconBitmapCache.put(
-                            "$baseKey/" + iconConfig.signature, it) }
+                            "$baseKey/" + iconConfig.signature, it)
+                            IconDiskCache.put(context,
+                                "$diskBase/" +
+                                    iconConfig.signature, it) }
                     }
                 } catch (e: Exception) { }
                 val installedAt = try {

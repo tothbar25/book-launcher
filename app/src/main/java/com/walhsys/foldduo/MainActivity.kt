@@ -6361,6 +6361,30 @@ fun ClockWidget(prefs: Prefs? = null, scale: Float = 1f, onLongPress: () -> Unit
         if (android.text.format.DateFormat.is24HourFormat(clockContext))
             "HH:mm" else "h:mm", Locale.getDefault()).format(now)
     val date = SimpleDateFormat("EEEE d MMMM", I18nState.locale()).format(now)
+    // v218 (S6, Barney): the DATE portion is its
+    // own tap target — it opens the calendar app
+    // at the current date (openCalendarAtDate;
+    // inert when no calendar app answers). Until
+    // now the whole block was one tap target and
+    // a date tap opened the CLOCK app like any
+    // other part. The time portion and the rest
+    // of the block keep the container's behaviour
+    // (tap = clock app, long-press = settings);
+    // the date's own target also carries the
+    // long-press, so settings stay reachable
+    // from the whole block. Settings/wizard
+    // previews (prefs == null) stay decorative.
+    val dateTap = if (prefs == null) Modifier
+        else Modifier.combinedClickable(
+            onClick = {
+                openCalendarAtDate(clockContext,
+                    System.currentTimeMillis()) },
+            onClickLabel = tr("Open calendar app"),
+            onLongClickLabel = tr("Clock settings"),
+            onLongClick = {
+                if (!InteractionGuard
+                        .longPressSuppressed()) {
+                    Haptics.pickup(); onLongPress() } })
     val style = prefs?.clockStyle ?: "classic"
     val theme = LocalDuoTheme.current
     // v16 compact clock block; v17 long-press -> clock settings;
@@ -6408,7 +6432,8 @@ fun ClockWidget(prefs: Prefs? = null, scale: Float = 1f, onLongPress: () -> Unit
                         fontWeight = FontWeight.Light, maxLines = 1)
                     Text(date, color = theme.homeDim,
                         fontSize = (15 * scale).sp, lineHeight = (20 * scale).sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.then(dateTap))
                 }
             }
             "minimal" -> Text(time, color = theme.homeText,
@@ -6429,7 +6454,8 @@ fun ClockWidget(prefs: Prefs? = null, scale: Float = 1f, onLongPress: () -> Unit
                     maxLines = 1)
                 Text(date, color = theme.homeDim,
                     fontSize = (16 * scale).sp, lineHeight = (21 * scale).sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.then(dateTap))
             }
         }
         if (prefs != null) ClockExtras(prefs, scale)
@@ -14929,86 +14955,139 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         fun onPredictionPick(
                                 p: com.walhsys.bookcore
                                     .search.Prediction) {
-                            predictiveTracker.noteAccepted()
-                            // §8: only the CHOSEN result's
-                            // concept IDs fold, at
-                            // EXPLICIT — the typed text
-                            // never does.
-                            if (prefs.learningConsented &&
-                                prefs.learnFromSearch)
-                                LearningStore.foldExplicitPick(
-                                    context,
-                                    p.matchedConceptIds,
-                                    IntentStore.sensitivity(
-                                        context))
-                            when {
-                                p.candidateId.startsWith(
-                                    "app:") -> {
-                                    val target = apps
-                                        .firstOrNull {
-                                            it.packageName ==
-                                                p.candidateId
-                                                    .removePrefix(
-                                                        "app:") }
-                                    if (target != null) {
-                                        onDismiss()
-                                        launchApp(context,
-                                            target)
-                                    } }
-                                p.candidateId.startsWith(
-                                    "setting:") -> {
-                                    val sid = p.candidateId
-                                        .removePrefix(
-                                            "setting:")
-                                    val st =
-                                        (androidDeepSettings +
-                                            bookDeepSettings())
-                                            .firstOrNull {
-                                                it.id == sid }
-                                    if (st != null) {
-                                        onDismiss()
-                                        if (st.route != null)
-                                            SettingsLaunchRequest
-                                                .pendingSection =
-                                                st.route
-                                        else try {
-                                            context.startActivity(
-                                                Intent(
-                                                    st.androidAction)
-                                                    .addFlags(
-                                                        Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        } catch (e: Exception) {
-                                            try {
-                                                context.startActivity(
-                                                    Intent(Settings.ACTION_SETTINGS)
-                                                        .addFlags(
-                                                            Intent.FLAG_ACTIVITY_NEW_TASK))
-                                            } catch (e2: Exception) { }
-                                        }
-                                    } }
-                                p.candidateId.startsWith(
-                                    "concept:") -> {
-                                    val cid = p.candidateId
-                                        .removePrefix(
-                                            "concept:")
-                                    query =
-                                        describeConcepts
-                                            .firstOrNull {
-                                                it.id == cid }
-                                            ?.targetWords
-                                            ?.firstOrNull()
-                                            ?: com.walhsys
-                                                .bookcore.search
-                                                .ContentTopics
-                                                .byId(cid)
-                                                ?.keywords
-                                                ?.firstOrNull()
-                                            ?: p.label
+                            // v218 (S5, dead-taps trace):
+                            // the effect is decided
+                            // FIRST, by the pure
+                            // predictionPickEffect —
+                            // and the §7 acceptance
+                            // count + the EXPLICIT
+                            // fold run BELOW the
+                            // branch, only when an
+                            // effect actually
+                            // occurred. v217 ran both
+                            // at handler entry, so a
+                            // dead tap (a rewrite to
+                            // the string already in
+                            // the box) taught the
+                            // engine and inflated the
+                            // scoreboard with a
+                            // choice the user never
+                            // perceived.
+                            val effect =
+                                predictionPickEffect(
+                                    p, query)
+                            var occurred = false
+                            when (effect) {
+                                is PredictionPickEffect
+                                    .Navigate -> {
+                                    when {
+                                        p.candidateId.startsWith(
+                                            "app:") -> {
+                                            val target = apps
+                                                .firstOrNull {
+                                                    it.packageName ==
+                                                        p.candidateId
+                                                            .removePrefix(
+                                                                "app:") }
+                                            if (target != null) {
+                                                onDismiss()
+                                                launchApp(context,
+                                                    target)
+                                                occurred = true
+                                            } }
+                                        p.candidateId.startsWith(
+                                            "setting:") -> {
+                                            val sid = p.candidateId
+                                                .removePrefix(
+                                                    "setting:")
+                                            val st =
+                                                (androidDeepSettings +
+                                                    bookDeepSettings())
+                                                    .firstOrNull {
+                                                        it.id == sid }
+                                            if (st != null) {
+                                                onDismiss()
+                                                if (st.route != null)
+                                                    SettingsLaunchRequest
+                                                        .pendingSection =
+                                                        st.route
+                                                else try {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            st.androidAction)
+                                                            .addFlags(
+                                                                Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                } catch (e: Exception) {
+                                                    try {
+                                                        context.startActivity(
+                                                            Intent(Settings.ACTION_SETTINGS)
+                                                                .addFlags(
+                                                                    Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    } catch (e2: Exception) { }
+                                                }
+                                                occurred = true
+                                            } }
+                                    }
                                 }
-                                p.candidateId.startsWith(
-                                    "compl:") ->
-                                    query = p.candidateId
-                                        .removePrefix("compl:")
+                                is PredictionPickEffect
+                                    .ExecuteSearch -> {
+                                    // v218 (S5): a concept
+                                    // tap EXECUTES the
+                                    // search for the
+                                    // concept's canonical
+                                    // text through the
+                                    // existing submit
+                                    // path (Barney's
+                                    // ruling, 27 Dec —
+                                    // the trace's
+                                    // recommendation,
+                                    // §8's "the thing
+                                    // they mean"). It
+                                    // fires even when
+                                    // the text equals
+                                    // the current query:
+                                    // that equality was
+                                    // the dead tap.
+                                    if (effect.text
+                                            .isNotBlank()) {
+                                        submitGoogle(
+                                            effect.text)
+                                        occurred = true
+                                    }
+                                }
+                                is PredictionPickEffect
+                                    .RewriteQuery -> {
+                                    query = effect.text
+                                    occurred = true
+                                }
+                                PredictionPickEffect
+                                    .NoEffect -> {
+                                    // A completion equal
+                                    // to the query: no
+                                    // visible effect
+                                    // exists, and none
+                                    // is counted.
+                                }
+                            }
+                            if (occurred) {
+                                predictiveTracker
+                                    .noteAccepted()
+                                // §8: only the CHOSEN
+                                // result's concept IDs
+                                // fold, at EXPLICIT —
+                                // the typed text never
+                                // does, and (v218) a
+                                // no-effect pick is
+                                // not a choice.
+                                if (prefs.learningConsented &&
+                                    prefs.learnFromSearch)
+                                    LearningStore
+                                        .foldExplicitPick(
+                                            context,
+                                            p.matchedConceptIds,
+                                            IntentStore
+                                                .sensitivity(
+                                                    context))
                             }
                         }
                         Column(Modifier.heightIn(max = contentMaxDp)

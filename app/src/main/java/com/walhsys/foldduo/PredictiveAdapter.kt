@@ -141,14 +141,31 @@ fun predictiveCandidates(
 
 /** Plain Why-this? sentence from the core's reason
  *  codes — the codes are the honest raw material
- *  (§7: reasons name real signals). At most three
- *  phrases, strongest first. (Same rendering as the
- *  Browser's adapter, with Launcher wording for
- *  PINNED: a pinned app, not a bookmark.) */
+ *  (§7: reasons name real signals).
+ *  v218 (S5, dead-taps trace §3): ONE phrase only —
+ *  the FIRST reason the core emits. The v217
+ *  renderer stacked up to three phrases, which
+ *  double-named the same match ("Matches what you
+ *  typed · Matches Gaming news · Yo…", truncated
+ *  mid-word by the one-line ellipsis). Reason
+ *  ORDER and match/concept mutual exclusion are
+ *  the core's to own (HQ ruling, 27 Dec 10:11),
+ *  and the amended core SHIPPED with this
+ *  build (PREDICTIVE-REASONS-HANDOVER, 27 Dec):
+ *  reasons arrive strongest-first in
+ *  contribution order with same-match
+ *  duplicates excluded, so the core's first
+ *  phrase IS the strongest by construction.
+ *  This renderer deliberately carries NO local
+ *  priority table that would fork those
+ *  semantics: it renders reasons[0], per the
+ *  amended core's adapter contract.
+ *  (Same rendering shape as the Browser's
+ *  adapter, with Launcher wording for PINNED: a
+ *  pinned app, not a bookmark.) */
 fun predictiveReasonText(p: Prediction): String {
-    val parts = mutableListOf<String>()
     for (r in p.reasons) {
-        parts += when (r) {
+        return when (r) {
             PredictiveReason.EXACT ->
                 "Matches what you typed"
             PredictiveReason.PREFIX ->
@@ -175,10 +192,111 @@ fun predictiveReasonText(p: Prediction): String {
             PredictiveReason.PINNED -> "Pinned by you"
             PredictiveReason.MOMENT -> "Likely right now"
         }
-        if (parts.size >= 3) break
     }
-    return parts.joinToString(" · ")
+    return ""
 }
+
+/** v218 (S5, dead-taps trace): the canonical
+ *  search text of a CONCEPT prediction — the
+ *  concept's first vocabulary word (the same
+ *  lookup chain the pick handler always used:
+ *  describe-it target words, then Content
+ *  Topics keywords, then the row label). A
+ *  concept tap EXECUTES a search for this
+ *  text (Barney's ruling, 27 Dec 10:12 — the
+ *  trace's recommendation, §8's "the user
+ *  gets the thing they mean"), so this text
+ *  is also what the row shows as its target
+ *  before the tap. */
+fun conceptSearchText(p: Prediction): String {
+    val cid = p.candidateId.removePrefix("concept:")
+    return describeConcepts
+        .firstOrNull { it.id == cid }
+        ?.targetWords?.firstOrNull()
+        ?: ContentTopics.byId(cid)
+            ?.keywords?.firstOrNull()
+        ?: p.label
+}
+
+/** v218 (S5): what tapping a prediction DOES,
+ *  decided purely — the handler executes
+ *  exactly this, and the §7 acceptance count
+ *  + the EXPLICIT fold run only for an
+ *  effect that actually occurs (the trace's
+ *  honest-learning conviction: v217 counted
+ *  and folded at handler entry, so dead taps
+ *  taught the engine and inflated the
+ *  scoreboard). */
+sealed interface PredictionPickEffect {
+    /** app:/setting: — navigate there. */
+    data object Navigate : PredictionPickEffect
+    /** concept: — execute a search for
+     *  [text] through the overlay's existing
+     *  search-submit path. Fires even when
+     *  [text] equals the current query —
+     *  that equality was the dead tap. */
+    data class ExecuteSearch(
+        val text: String) : PredictionPickEffect
+    /** compl: — rewrite the query to [text]
+     *  (Barney: the rewrite itself is fine;
+     *  it is labelled pre-tap by the row). */
+    data class RewriteQuery(
+        val text: String) : PredictionPickEffect
+    /** No visible effect exists for this
+     *  pick (a completion equal to the
+     *  current query): the handler does
+     *  nothing AND counts nothing. The core
+     *  owns excluding such completions at
+     *  emission (HQ ruling (b)); until the
+     *  amended core lands, this is the
+     *  handler's honest floor. */
+    data object NoEffect : PredictionPickEffect
+}
+
+/** The pick decision for [p] at
+ *  [currentQuery] — see [PredictionPickEffect]. */
+fun predictionPickEffect(
+        p: Prediction,
+        currentQuery: String):
+        PredictionPickEffect = when {
+    p.candidateId.startsWith("app:") ||
+        p.candidateId.startsWith("setting:") ->
+        PredictionPickEffect.Navigate
+    p.candidateId.startsWith("concept:") ->
+        PredictionPickEffect.ExecuteSearch(
+            conceptSearchText(p))
+    p.candidateId.startsWith("compl:") -> {
+        val word = p.candidateId
+            .removePrefix("compl:")
+        if (word == currentQuery)
+            PredictionPickEffect.NoEffect
+        else PredictionPickEffect.RewriteQuery(word)
+    }
+    else -> PredictionPickEffect.NoEffect
+}
+
+/** v218 (S5): the row's title, shaped so a
+ *  rewrite/execute row says what it does
+ *  BEFORE the tap (the trace's predictability
+ *  conviction — v217's rows gave no signal,
+ *  and a concept row and a completion row
+ *  could render the identical label with
+ *  opposite behaviour: "Games" x 2).
+ *  - concept: "<Label> → <search text>" —
+ *    the tap searches for that text.
+ *  - compl: the completion word itself, in
+ *    its query form — the tap makes the
+ *    query exactly this.
+ *  - destinations: the label, unchanged. */
+fun predictionRowTitle(p: Prediction): String =
+    when {
+        p.candidateId.startsWith("concept:") ->
+            p.label + " → " +
+                conceptSearchText(p)
+        p.candidateId.startsWith("compl:") ->
+            p.candidateId.removePrefix("compl:")
+        else -> p.label
+    }
 
 /** §8 privacy gate for the Launcher search surface.
  *  ALL must hold before the core is called at all. */

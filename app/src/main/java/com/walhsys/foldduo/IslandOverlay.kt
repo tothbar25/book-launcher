@@ -4288,9 +4288,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  incoming window. Called ONLY by the
      *  beats the pure core licenses: the
      *  incoming window's presented signal
-     *  (at=presented), the expansion's
-     *  frame-beat fallback (at=framebeat),
-     *  or a flush (at=flush). The core has
+     *  (at=presented), a handoff's
+     *  frame-beat fallback (at=framebeat —
+     *  the expansion's and, from v218, the
+     *  landing's), or a flush (at=flush).
+     *  The core has
      *  already disarmed by the time this
      *  runs, so the retirement issues
      *  exactly once. The witness line for
@@ -4655,11 +4657,18 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  3. the SHEET window's retirement is
      *     armed on the shared present-
      *     before-remove core: it hides
-     *     only when the standing window's
+     *     when the standing window's
      *     presented signal arrives (its
      *     branch witness + the frame beat,
-     *     onBranchWitness), or when a
-     *     superseding beat flushes it.
+     *     onBranchWitness), when the
+     *     landing's own two-frame-beat
+     *     fallback completes it (v218 —
+     *     the siblings' insurance, which
+     *     this handoff previously lacked:
+     *     the incoming branch's witness
+     *     cannot be promised here either),
+     *     or when a superseding beat
+     *     flushes it.
      *  sheetActive is NOT flipped in this
      *  beat: the sheet window still
      *  presents the sheet span until it
@@ -4701,6 +4710,49 @@ class IslandOverlayService : Service(), LifecycleOwner,
         handoffRetireView = root
         handoffPresentedView = mini
         presentBeforeRemove.arm()
+        // v218 (post-close touch-block trace):
+        // the two-frame-beat fallback the
+        // siblings already carried — the
+        // landing was the ONE handoff without
+        // it, and its outgoing window is the
+        // only full-screen TOUCHABLE one in
+        // the stack, so a stalled retirement
+        // here is a total touch block for the
+        // whole Mini dwell (the filmed Gboard
+        // starvation: taps freed only at the
+        // Pancake command's flush). The
+        // incoming standing branch is laid
+        // out permanently and this beat
+        // changes neither its position nor
+        // its size, so its witness change-
+        // event cannot be promised; if it
+        // does not re-fire, the second frame
+        // beat completes the handoff through
+        // the shared core (exactly-once is
+        // the core's), and the witness line
+        // records which trigger completed it.
+        // The presented signal remains the
+        // normal path. The beat decision is
+        // the pure CapsuleLandingFrameBeat;
+        // this host block only posts the
+        // beats and re-posts while the core
+        // stays armed for this pair.
+        val landingBeat =
+            CapsuleLandingFrameBeat()
+        mini.postOnAnimation(object : Runnable {
+            override fun run() {
+                if (landingBeat.onBeat(
+                        presentBeforeRemove,
+                        handoffPresentedView ===
+                            mini))
+                    completeHandoff("framebeat")
+                else if (presentBeforeRemove
+                        .isArmed &&
+                        handoffPresentedView ===
+                            mini)
+                    mini.postOnAnimation(this)
+            }
+        })
         emitContentWitness("apply", mini,
             appliedRectOf(want))
         return true
@@ -4837,8 +4889,8 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *     the sheet's presented signal
      *     (its branch witness + frame
      *     beat). For THIS direction the
-     *     host adds a fallback the landing
-     *     does not need: two frame beats
+     *     host adds the two-frame-beat
+     *     fallback: two frame beats
      *     on the sheet complete the
      *     handoff (at=framebeat) if the
      *     branch witness has not fired —
@@ -4847,7 +4899,14 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *     witness whose firing the tree
      *     cannot promise, and a standing
      *     window left up would sit over
-     *     the growing card. The witness
+     *     the growing card. (v218: the
+     *     landing carries the same
+     *     insurance now — its witness
+     *     proved equally unpromised, and
+     *     the price of its stall was a
+     *     full-screen touchable window
+     *     standing over the app for the
+     *     whole Mini dwell.) The witness
      *     line records which trigger
      *     completed the handoff, so the
      *     device log says which path ran. */

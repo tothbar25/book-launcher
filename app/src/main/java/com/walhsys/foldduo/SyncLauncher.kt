@@ -473,15 +473,70 @@ fun appendSyncUpdates(store: BookSyncStore,
                       records: List<SyncRecord>):
         List<SyncUpdate> =
     synchronized(syncChainLock) {
+        val updates = buildSyncUpdates(store,
+            own, records)
+        commitSyncUpdates(store, updates)
+        updates
+    }
+
+/** v218 (diversion audit §6 item 2): the
+ *  BUILD half of the chain append, split
+ *  out of appendSyncUpdates: sign the
+ *  updates chained to the store's CURRENT
+ *  head WITHOUT persisting the chain
+ *  state. A caller that must know a
+ *  package's size before committing —
+ *  the publish path, whose cap check and
+ *  chunk planning run on the built
+ *  updates — builds speculatively here,
+ *  and the chain state moves only in
+ *  commitSyncUpdates, once the send is
+ *  known to be possible. Before this
+ *  split, publishSyncToBrowser appended
+ *  FIRST and cap-checked after, so every
+ *  over-cap trigger permanently grew the
+ *  signed log with updates nothing ever
+ *  carried. */
+fun buildSyncUpdates(store: BookSyncStore,
+                     own: SyncIdentity,
+                     records: List<SyncRecord>):
+        List<SyncUpdate> =
+    synchronized(syncChainLock) {
         var seq = store.logSeq + 1
         var prev = store.logHead
-        val updates = records.map { record ->
+        records.map { record ->
             createSyncUpdate(own, { keystoreSign(it) },
                 seq++, prev, record.updatedAt, record)
                 .also { prev = it.hash }
         }
-        store.commitChainState(seq - 1, prev)
-        updates
+    }
+
+/** v218: the COMMIT half of the chain
+ *  append: persist the chain state the
+ *  built updates end at — but only while
+ *  the store's head is still the head the
+ *  updates were chained to. If another
+ *  append landed in between, the built
+ *  updates are stale: refuse (false) and
+ *  the caller abandons them unsent; the
+ *  next trigger rebuilds on the new head.
+ *  An empty update list commits trivially
+ *  (nothing moved). */
+fun commitSyncUpdates(store: BookSyncStore,
+                      updates: List<SyncUpdate>):
+        Boolean =
+    synchronized(syncChainLock) {
+        if (updates.isEmpty()) true
+        else if (store.logHead !=
+                updates.first().prevHash ||
+                store.logSeq !=
+                updates.first().seq - 1) false
+        else {
+            store.commitChainState(
+                updates.last().seq,
+                updates.last().hash)
+            true
+        }
     }
 
 fun recordSiblingLink(store: BookSyncStore,
@@ -1710,7 +1765,7 @@ class SyncAppService : Service() {
                         if (data.dataAvail() > 0)
                             data.readString() ?: ""
                         else ""
-                    } catch (e: Exception) { "" }
+                    } catch (e: Throwable) { "" }
                     val r = SyncServerCore.prove(
                         this@SyncAppService, claimed,
                         proof, nonceEcho,
@@ -1728,7 +1783,15 @@ class SyncAppService : Service() {
                 }
                 else -> super.onTransact(code, data,
                     reply, flags)
-            } } catch (e: Exception) {
+            } } catch (e: Throwable) {
+                // v218 (S4): Throwable, not just
+                // Exception — an Error in a
+                // handshake handler (the trace's
+                // candidate 2 names the binder
+                // frame explicitly) must still
+                // answer code 0 + reason, never
+                // die uncaught on the binder
+                // thread.
                 if (code == TX_HELLO ||
                         code == TX_PROVE) {
                     try {
@@ -1736,7 +1799,7 @@ class SyncAppService : Service() {
                         reply?.writeInt(0)
                         reply?.writeString(
                             SYNC_REASON_NO_ANSWER)
-                    } catch (ignored: Exception) { }
+                    } catch (ignored: Throwable) { }
                     true
                 } else false
             }
@@ -1768,7 +1831,7 @@ class SyncProvider : ContentProvider() {
         val caller = callingPackage
         return when (method) {
             SYNC_PROVIDER_PING,
-            "intent-sync-status" -> {
+            "intent-sync-status" -> try {
                 // Presence only for a verified sibling
                 // (or ourselves); everyone else null.
                 val app = caller?.let {
@@ -1800,6 +1863,20 @@ class SyncProvider : ContentProvider() {
                         "wipe-epoch,support-tip," +
                         "intent-profile,revocation")
                 }
+            } catch (e: Throwable) {
+                // v218 (S4): the ping branch caught
+                // NOTHING — an Error here (the
+                // trace's candidate 2 covers the
+                // provider frame) died uncaught on
+                // the caller's binder thread. It now
+                // answers code 0 + reason like every
+                // other branch, per the v162 shared
+                // contract.
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, 0)
+                    putString(SYNC_EXTRA_REASON,
+                        SYNC_REASON_NO_ANSWER)
+                }
             }
             SYNC_PROVIDER_HELLO -> try {
                 val r = SyncServerCore.hello(ctx,
@@ -1818,7 +1895,9 @@ class SyncProvider : ContentProvider() {
                     putString(SYNC_EXTRA_PROOF, r.proof)
                     putString(SYNC_EXTRA_NONCE, r.nonce)
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // v218 (S4): Throwable, not just
+                // Exception (candidate 2's shape).
                 Bundle().apply {
                     putInt(SYNC_EXTRA_CODE, 0)
                     putString(SYNC_EXTRA_REASON,
@@ -1846,7 +1925,9 @@ class SyncProvider : ContentProvider() {
                     putString(SYNC_EXTRA_PAIRING,
                         r.pairing)
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // v218 (S4): Throwable, not just
+                // Exception (candidate 2's shape).
                 Bundle().apply {
                     putInt(SYNC_EXTRA_CODE, 0)
                     putString(SYNC_EXTRA_REASON,
@@ -1956,30 +2037,109 @@ fun publishSyncToBrowser(ctx: Context,
     val hash = syncRecordsContentHash(records)
     if (hash == store.lastPublishHash) return null
     val own = ensureSyncIdentity(store)
-    // Signed log: one update per record, chained
-    // to our persisted head (seq + prevHash) in ONE
-    // locked transaction (v191, audit H13).
-    val updates = appendSyncUpdates(store, own, records)
-    val log = SyncLog(updates)
-    val text = encryptSyncPayload(
-        serialiseSyncPayload(updates, log.haveVector()),
-        listOf(SyncCategory.LAUNCHER_SUGGESTIONS.id,
-            SyncCategory.INTENT.id,
-            SyncCategory.SETTINGS.id),
+    val categories = listOf(
+        SyncCategory.LAUNCHER_SUGGESTIONS.id,
+        SyncCategory.INTENT.id,
+        SyncCategory.SETTINGS.id)
+    // v218 (diversion audit §6 item 2): the cap
+    // outcome is decided BEFORE the chain state
+    // moves. The updates are built
+    // speculatively (buildSyncUpdates — signed,
+    // chained to the current head, NOT
+    // committed); the single package is tried
+    // first, exactly as before; only a package
+    // that fits — whole, or as a planned set
+    // of in-cap chunks — is committed
+    // (commitSyncUpdates) and broadcast. An
+    // over-cap publish that cannot be chunked
+    // appends NOTHING: v217 appended first and
+    // cap-checked after, so a stuck publish
+    // grew its own log on every trigger.
+    val updates = buildSyncUpdates(store, own,
+        records)
+    val fullPayload = serialiseSyncPayload(
+        updates, SyncLog(updates).haveVector())
+    val fullText = encryptSyncPayload(fullPayload,
+        categories,
         own, sign = { keystoreSign(it) },
         deviceRecipients = peers.map { it.identity },
         recoveryKeyNormalised = null,
         createdAt = System.currentTimeMillis())
-    if (text.length > 400_000) return null
+    val texts: List<String>
+    if (fullText.length <= 400_000) {
+        texts = listOf(fullText)
+    } else {
+        // The fleet's chunked route, in
+        // principle (audit §6 item 2): groups
+        // of WHOLE updates, each an ordinary
+        // package, planned by the pure
+        // planSyncPublishChunks over the real
+        // serialised sizes. The envelope is
+        // measured from the full encryption
+        // above (same sender / recipients /
+        // categories); the fixed payload part
+        // is the full set's, which over-
+        // estimates any group's have line.
+        val payloadLines = fullPayload
+            .lines().filter { it.isNotEmpty() }
+        val lineBytes = payloadLines.drop(2).map {
+            it.toByteArray(Charsets.UTF_8).size + 1 }
+        val payloadBytes = fullPayload
+            .toByteArray(Charsets.UTF_8).size
+        val fixedBytes = payloadBytes -
+            lineBytes.sum()
+        val envelopeChars = fullText.length -
+            syncPackageTextLength(payloadBytes, 0)
+        val groups = planSyncPublishChunks(
+            lineBytes, fixedBytes, envelopeChars,
+            400_000) ?: return null
+        // Every group's real text is verified
+        // against the cap before anything is
+        // committed or sent; a group that
+        // still does not fit aborts the whole
+        // publish, unsent and unappended.
+        val chunkTexts = mutableListOf<String>()
+        for (group in groups) {
+            val groupUpdates = group.map {
+                updates[it] }
+            val groupText = encryptSyncPayload(
+                serialiseSyncPayload(groupUpdates,
+                    SyncLog(groupUpdates)
+                        .haveVector()),
+                categories,
+                own, sign = { keystoreSign(it) },
+                deviceRecipients = peers.map {
+                    it.identity },
+                recoveryKeyNormalised = null,
+                createdAt =
+                    System.currentTimeMillis())
+            if (groupText.length > 400_000)
+                return null
+            chunkTexts += groupText
+        }
+        texts = chunkTexts
+    }
+    // The send is possible: NOW the chain
+    // state moves (once, for the whole
+    // publish — chunks share one chain), and
+    // only then does anything leave. If
+    // another append moved the head while
+    // this publish was being built, the
+    // commit refuses and nothing is sent;
+    // the next trigger rebuilds.
+    if (!commitSyncUpdates(store, updates))
+        return null
     // v157: every auto-recognised peer (browser +
     // Intent Vault), not browser only. The package
     // is encrypted to exactly those peers' keys.
-    for (peer in peers) {
-        if (peer.appPackage.isBlank()) continue
-        ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
-            .setPackage(peer.appPackage)
-            .putExtra("bookSyncPackage", text)
-            .putExtra("bookSyncAutomatic", true))
+    for (text in texts) {
+        for (peer in peers) {
+            if (peer.appPackage.isBlank()) continue
+            ctx.sendBroadcast(Intent(SYNC_APP_ACTION)
+                .setPackage(peer.appPackage)
+                .putExtra("bookSyncPackage", text)
+                .putExtra("bookSyncAutomatic", true))
+        }
     }
     store.lastPublishHash = hash
     store.lastAt = System.currentTimeMillis()
@@ -2490,26 +2650,50 @@ class SyncAppReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context,
                            intent: Intent?) {
         if (intent?.action != SYNC_APP_ACTION) return
-        // v216 (crash-loop fix): safe mode gates the
-        // receiver too — while armed, a sync broadcast
-        // starts no work at all.
-        if (!syncWorkAllowed(ctx)) return
-        val pkg = intent.getStringExtra("bookSyncPackage")
-        if (pkg.isNullOrBlank() ||
-                !pkg.startsWith("BOOKSYNC/")) return
-        val pending = goAsync()
-        Thread {
-            try {
-                consumeSyncFromApp(ctx,
-                    BookSyncStore(ctx), pkg)
-            } catch (e: Throwable) {
-                // Never crash the launcher for sync —
-                // v216: Throwable, not just Exception,
-                // so an Error in the sync workload
-                // drops the cycle instead of killing
-                // the process and arming the loop.
-            } finally { pending.finish() }
-        }.start()
+        // v218 (S4, vault-unlock crash trace
+        // candidate 2): the receiver's MAIN-THREAD
+        // frame is Throwable-caught too. The
+        // worker thread below has caught
+        // Throwable since v216, but the frame
+        // that runs HERE — unmarshalling a
+        // potentially ~800 KB string extra,
+        // the safe-mode gate, goAsync — had no
+        // catch at all: an Error landing in it
+        // (an OutOfMemoryError from the unparcel
+        // is the trace's named case) was an
+        // uncaught death on the main thread.
+        // An Error here now drops the broadcast,
+        // nothing more.
+        var pending: PendingResult? = null
+        try {
+            // v216 (crash-loop fix): safe mode gates
+            // the receiver too — while armed, a sync
+            // broadcast starts no work at all.
+            if (!syncWorkAllowed(ctx)) return
+            val pkg = intent
+                .getStringExtra("bookSyncPackage")
+            if (pkg.isNullOrBlank() ||
+                    !pkg.startsWith("BOOKSYNC/"))
+                return
+            val result = goAsync()
+            pending = result
+            Thread {
+                try {
+                    consumeSyncFromApp(ctx,
+                        BookSyncStore(ctx), pkg)
+                } catch (e: Throwable) {
+                    // Never crash the launcher for
+                    // sync — v216: Throwable, not
+                    // just Exception, so an Error in
+                    // the sync workload drops the
+                    // cycle instead of killing the
+                    // process and arming the loop.
+                } finally { result.finish() }
+            }.start()
+        } catch (e: Throwable) {
+            try { pending?.finish() }
+            catch (ignored: Throwable) { }
+        }
     }
 }
 

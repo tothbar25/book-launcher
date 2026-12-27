@@ -299,6 +299,50 @@ fun openCalendarApp(context: Context) {
     }
 }
 
+/** v218 (S6, Barney via HQ 27 Dec 10:44): the
+ *  glance clock's DATE portion opens the
+ *  calendar app at the current date. The
+ *  intent is described by a pure spec so the
+ *  decision (action + target URI) executes
+ *  in tests; the standard calendar VIEW
+ *  intent on the calendar contract's time
+ *  URI is what every calendar app answers. */
+data class GlanceCalendarIntentSpec(
+    val action: String, val dataUri: String)
+
+fun glanceCalendarIntentSpec(nowMs: Long):
+        GlanceCalendarIntentSpec =
+    GlanceCalendarIntentSpec(
+        Intent.ACTION_VIEW,
+        "content://com.android.calendar/time/" +
+            nowMs)
+
+fun glanceCalendarIntent(nowMs: Long): Intent {
+    val spec = glanceCalendarIntentSpec(nowMs)
+    return Intent(spec.action)
+        .setData(Uri.parse(spec.dataUri))
+}
+
+/** Opens the default calendar at [nowMs].
+ *  No calendar app installed (or the intent
+ *  otherwise unanswerable) is a graceful
+ *  no-op: the resolve check answers first
+ *  and any start failure is swallowed —
+ *  returns whether the calendar opened.
+ *  The date tap target is simply inert when
+ *  this returns false. */
+fun openCalendarAtDate(context: Context,
+                       nowMs: Long): Boolean {
+    val intent = glanceCalendarIntent(nowMs)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (context.packageManager
+            .resolveActivity(intent, 0) == null)
+        return false
+    return try {
+        context.startActivity(intent); true
+    } catch (e: Exception) { false }
+}
+
 /** v45 (Barney): tapping the clock opens the clock
  *  app. Prefer the device clock app itself (Samsung /
  *  Google / AOSP), then the standard show-alarms

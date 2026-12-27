@@ -119,7 +119,16 @@ fun PredictivePredictionsSection(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.label, color = theme.onSheet,
+                // v218 (S5): the title is shaped
+                // by predictionRowTitle — a
+                // concept row shows the text its
+                // tap will search for, a
+                // completion row shows the query
+                // it will complete to; no two
+                // rows render one label with two
+                // different behaviours.
+                Text(predictionRowTitle(p),
+                    color = theme.onSheet,
                     fontSize = 15.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 Text(tr(predictiveReasonText(p)),

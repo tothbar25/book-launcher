@@ -833,6 +833,56 @@ class CapsulePresentBeforeRemove {
     }
 }
 
+/** v218: the LANDING handoff's frame-beat
+ *  fallback decision, pure — the insurance
+ *  the post-close touch-block trace
+ *  (launcher-capsule-postclose-touch-block-
+ *  trace-2026-12-27) convicted the landing
+ *  of lacking. Its two siblings (Small and
+ *  Expansion handoffs) already carried a
+ *  two-frame-beat fallback because the
+ *  incoming branch's witness "cannot be
+ *  promised"; the landing depended on the
+ *  same unpromised witness — the incoming
+ *  standing window's branch is laid out
+ *  permanently and the landing beat changes
+ *  neither its position nor its size, so its
+ *  change-event witness may never re-fire —
+ *  and when it did not, the full-screen
+ *  touchable SHEET window stood over the
+ *  app for the whole Mini dwell, eating
+ *  every touch, until the Pancake command's
+ *  flush released it.
+ *  The host posts frame beats on the
+ *  incoming standing window and feeds each
+ *  one here: the beat completes the handoff
+ *  through the shared core (onPresented —
+ *  the core still owns exactly-once) only
+ *  at the SECOND beat, and only while the
+ *  core is still armed for THIS pair
+ *  (pairMatches = the host's identity check
+ *  on its armed presented view). A presented
+ *  signal that lands first disarms the
+ *  core, and every later beat is a no-op;
+ *  a beat for a different pair never
+ *  touches the core at all. */
+class CapsuleLandingFrameBeat {
+    private var beats = 0
+
+    /** One frame beat ran on the incoming
+     *  window. Returns true for the ONE beat
+     *  that completes the handoff (the host
+     *  then issues the retirement at
+     *  "framebeat"). */
+    fun onBeat(core: CapsulePresentBeforeRemove,
+               pairMatches: Boolean): Boolean {
+        if (!pairMatches || !core.isArmed)
+            return false
+        beats++
+        return beats >= 2 && core.onPresented()
+    }
+}
+
 /** v213: WHICH window presents a geometry
  *  kind — the standing-window design's
  *  presenter table, pure. The overlay host

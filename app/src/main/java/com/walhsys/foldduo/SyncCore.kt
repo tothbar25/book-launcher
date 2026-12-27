@@ -621,6 +621,98 @@ fun syncRecordsContentHash(records: List<SyncRecord>):
         sb.toString().toByteArray(Charsets.UTF_8))
 }
 
+/** v218 (sync diversion/stranding audit,
+ *  2026-12-26, §6 item 2): the chunked
+ *  publish route's planning, pure. The
+ *  fleet's shape (the Vault's v0.5.16 fix):
+ *  when one signed package would exceed
+ *  the transport cap, the publish splits
+ *  into several ordinary packages, each
+ *  carrying a GROUP OF WHOLE UPDATES —
+ *  records are never split — broadcast in
+ *  order to every peer, with the publish
+ *  gate stamped only by the completed
+ *  broadcast route.
+ *  Length model, exact for this envelope:
+ *  a package's text is a fixed header (the
+ *  envelope: sender, recipients, nonce and
+ *  signature lines — [envelopeChars],
+ *  measured by the host from a real
+ *  encryption of the same sender /
+ *  recipients / categories) plus the
+ *  base64 of the AES-GCM ciphertext, whose
+ *  byte length is the payload's UTF-8
+ *  length + the 16-byte GCM tag, base64
+ *  being 4 chars per 3 bytes rounded up
+ *  (syncB64 never wraps). A group's
+ *  payload is [payloadFixedBytes] (the
+ *  BOOKLOG header + have-vector line —
+ *  the host passes the FULL set's fixed
+ *  part, which over-estimates any group's:
+ *  a subgroup's have line is never longer)
+ *  plus the sum of its updates' serialised
+ *  line lengths. Planning runs against
+ *  cap − [SYNC_CHUNK_PLAN_MARGIN_CHARS]
+ *  so the one inexact input (an ECDSA
+ *  signature's DER length wobbles by a
+ *  few chars between encryptions) can
+ *  never push a planned group over the
+ *  real cap; the host still verifies every
+ *  group's real text before anything is
+ *  committed or sent. */
+
+/** Safety margin under the cap for chunk
+ *  planning (see above). */
+const val SYNC_CHUNK_PLAN_MARGIN_CHARS = 256
+
+/** The exact text length of a package
+ *  whose payload is [payloadBytes] UTF-8
+ *  bytes under an envelope of
+ *  [envelopeChars] chars. */
+fun syncPackageTextLength(payloadBytes: Int,
+                          envelopeChars: Int): Int =
+    envelopeChars +
+        4 * ((payloadBytes + 16 + 2) / 3)
+
+/** Plan an over-cap publish as groups of
+ *  whole updates: returns the update
+ *  indices of each group, in order, every
+ *  group's package within the cap — or
+ *  null when ONE update alone cannot fit
+ *  in any package (records are never
+ *  split; the audit's addendum shows no
+ *  Launcher record type can reach that —
+ *  the case is refused, never forced). */
+fun planSyncPublishChunks(
+        updatePayloadBytes: List<Int>,
+        payloadFixedBytes: Int,
+        envelopeChars: Int,
+        capChars: Int): List<List<Int>>? {
+    val planCap = capChars -
+        SYNC_CHUNK_PLAN_MARGIN_CHARS
+    fun fits(payloadBytes: Int): Boolean =
+        syncPackageTextLength(payloadBytes,
+            envelopeChars) <= planCap
+    val groups = mutableListOf<List<Int>>()
+    var current = mutableListOf<Int>()
+    var currentPayload = payloadFixedBytes
+    for ((index, lineBytes) in
+            updatePayloadBytes.withIndex()) {
+        if (!fits(payloadFixedBytes + lineBytes))
+            return null
+        if (current.isNotEmpty() &&
+                !fits(currentPayload + lineBytes)) {
+            groups += current
+            current = mutableListOf()
+            currentPayload = payloadFixedBytes
+        }
+        current += index
+        currentPayload += lineBytes
+    }
+    if (current.isNotEmpty()) groups += current
+    return groups
+}
+
 fun parseSyncRecords(text: String): List<SyncRecord>? = try {
     if (text.isBlank()) emptyList() else text.lines()
         .filter { it.isNotBlank() }.map { line ->

@@ -1,36 +1,25 @@
-# Release notes v220 (0.220.0)
+# Release notes v221 (0.221.0)
 
 ## en-GB / en-US
-• Search presses are now held
-by your finger itself: while a
-prediction row is pressed, new
-results wait — the hold is set
-by the touch itself, not by a
-background observer, so a list
-can never change under a press
-that has already begun.
-• A just-opened search panel
-now opens with its settled
-list: the first results are
-the real ones, and nothing
-replaces them in the first
-moments while you reach for
-a row.
-• The prediction list never
-shows a half-cut row as
-tappable any more: rows are
-shown whole or not at all,
-and the last row can always
-be scrolled clear of the
-panel's fade.
-• Behind the scenes, the saved
-app list Boo(k) reopens from
-is now written so it cannot
-be lost in an app's final
-seconds, and search presses
-(including in the app grid)
-leave clearer diagnostics
-lines, so a tap that ever
-goes missing can be traced
-from the log.
+• A diagnostics-only build.
+Nothing about how the
+launcher behaves changes.
+• Search's top result row
+sometimes does not react to
+a tap, in any scenario —
+while every row below it
+works. Diagnostics have
+proved the tap never reaches
+the search panel; this build
+adds one witness line at the
+moment a finger lands, on
+both screens that can host
+search, so the exact stretch
+where the tap is lost can be
+named from the log.
+• The top-row fault itself is
+not fixed in this build and
+is not claimed to be: the
+fix ships when the cause is
+proven, not before.
 • No new permissions.

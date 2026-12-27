@@ -28,6 +28,7 @@ import android.os.Looper
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.util.Log
 import android.webkit.CookieManager
@@ -3269,6 +3270,19 @@ class MainActivity : ComponentActivity() {
      *  foldable/tablet free, multi-window unforced. */
     private fun applyCoverOrientationLock() =
         applyLauncherOrientation(this)
+    /** v221 (S1): the Activity-level dispatch
+     *  witness — every down is logged as this
+     *  window receives it, BEFORE the view
+     *  hierarchy (and the Compose root, and the
+     *  search sheet's own observers) sees it.
+     *  See logActivityDown / activityDownLine in
+     *  DiagLog.kt. Observation only: super's
+     *  result is returned untouched. */
+    override fun dispatchTouchEvent(
+            ev: MotionEvent): Boolean {
+        logActivityDown(this, "main", ev)
+        return super.dispatchTouchEvent(ev)
+    }
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyCoverOrientationLock()

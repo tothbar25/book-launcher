@@ -3,6 +3,7 @@ package com.walhsys.foldduo
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,19 @@ class SearchActivity : ComponentActivity() {
     // v100: taskbar search buttons open this overlay
     // directly in the tapped mode (device/provider).
     private val requestedMode = mutableStateOf(SearchMode.Device)
+    /** v221 (S1): the Activity-level dispatch
+     *  witness — every down is logged as this
+     *  window receives it, BEFORE the view
+     *  hierarchy (and the Compose root, and the
+     *  search sheet's own observers) sees it.
+     *  See logActivityDown / activityDownLine in
+     *  DiagLog.kt. Observation only: super's
+     *  result is returned untouched. */
+    override fun dispatchTouchEvent(
+            ev: MotionEvent): Boolean {
+        logActivityDown(this, "search", ev)
+        return super.dispatchTouchEvent(ev)
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -1,6 +1,7 @@
 package com.walhsys.foldduo
 
 import android.content.Context
+import android.view.MotionEvent
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -390,6 +391,83 @@ fun capsuleLatchDiagLine(
         " edge=$edgePx" +
         " left=$islandLeft" +
         " loc=$locationXPx,$locationYPx"
+
+/** v221 (S1, top-row conviction —
+ *  launcher-v220-acceptance-reading-2026-12-27
+ *  addendum): ONE diagnostics line for a DOWN
+ *  as the ACTIVITY first sees it — written
+ *  synchronously from
+ *  Activity.dispatchTouchEvent, before the
+ *  view hierarchy (and so before the Compose
+ *  root and the sheet's own observers) sees
+ *  the down. Every pre-v221 witness lives at
+ *  or below the search sheet's root
+ *  (search-sheet-down, search-row-down); the
+ *  convicted top-row failure — downs to the
+ *  sheet's top row failing to enter the
+ *  sheet's dispatch at all, in either branch,
+ *  clearing after a run of dead taps — sits
+ *  ABOVE that root, outside the inspectable
+ *  code, so this line is the first witness
+ *  upstream of it. The pair separates the
+ *  remaining segment: activity line present +
+ *  sheet line absent ⇒ the down died inside
+ *  the activity's view dispatch before the
+ *  Compose root; both absent ⇒ it never
+ *  reached the activity window (system /
+ *  another window / IME window).
+ *  INSTRUMENTATION ONLY — this line observes
+ *  dispatch; it fixes nothing, and the
+ *  top-row mechanism remains unconvicted.
+ *  Coordinates are WINDOW coordinates
+ *  (MotionEvent.getX/getY at Activity
+ *  dispatch — the space dispatchTouchEvent
+ *  itself works in), NOT raw screen
+ *  coordinates; t is the event's own
+ *  eventTime (ms on the monotonic boot clock;
+ *  the DiagLog line's dated stamp rides
+ *  beside it in the log). host is "main" or
+ *  "search" — which activity window received
+ *  the down. Host and position only — never
+ *  content (§8). Pure, tested. */
+fun activityDownLine(
+        host: String,
+        x: Int, y: Int,
+        eventTimeMs: Long): String =
+    "activity-down host=" + host +
+        " x=" + x + " y=" + y +
+        " t=" + eventTimeMs
+
+/** v221 (S1): the dispatchTouchEvent GLUE for
+ *  [activityDownLine], shared by both hosts so
+ *  their overrides stay one line each and
+ *  cannot drift apart. Logs ACTION_DOWN and
+ *  ACTION_POINTER_DOWN (with the LANDING
+ *  pointer's coordinates, via actionIndex);
+ *  every other action is silent. OBSERVATION
+ *  ONLY: it never consumes, never alters the
+ *  event, and never throws — DiagLog.log
+ *  already swallows its own failures and the
+ *  guard here covers the MotionEvent reads;
+ *  the caller returns super's result
+ *  untouched. Android-bound glue: pinned
+ *  structurally in V221Test, labelled a pin;
+ *  the line SHAPE it emits is what executes
+ *  (activityDownLine above). */
+fun logActivityDown(context: Context,
+        host: String, ev: MotionEvent) {
+    try {
+        if (ev.actionMasked ==
+                MotionEvent.ACTION_DOWN ||
+            ev.actionMasked ==
+                MotionEvent.ACTION_POINTER_DOWN) {
+            val i = ev.actionIndex
+            DiagLog.log(context, activityDownLine(
+                host, ev.getX(i).toInt(),
+                ev.getY(i).toInt(), ev.eventTime))
+        }
+    } catch (e: Throwable) { }
+}
 
 /** v212 (capsule-v211-sidejump trace Q5):
  *  ONE content-witness line — the witness

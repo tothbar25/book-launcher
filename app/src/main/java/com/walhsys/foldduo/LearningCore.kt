@@ -7,6 +7,7 @@ import com.walhsys.bookcore.intent.ContributionBrain
 import com.walhsys.bookcore.intent.ContributionEvidence
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.DecayedWeight
+import com.walhsys.bookcore.intent.MergedConceptProfile
 import java.security.MessageDigest
 import kotlin.math.min
 
@@ -397,4 +398,74 @@ fun restoreLedgerFromSnapshot(
     for ((id, until) in snap.notNowUntil)
         ledger.setNotNow(snap.brain, id, until)
     return ledger
+}
+
+/** v217 (S1, lag/touch trace §1(i)): the merged
+ *  fleet profile, computed ONCE per content state.
+ *
+ *  v215/v216 re-ran the whole computation on every
+ *  read — and the predictive path reads it per
+ *  KEYSTROKE: enumerating the stored remote
+ *  snapshots, re-parsing every stored string and
+ *  running a full ConceptMerge, on the main thread,
+ *  per character typed. The profile cannot change
+ *  while its inputs do not, so this cache keys the
+ *  result on a CONTENT fingerprint of the inputs
+ *  (the own snapshot's stamp-free content key +
+ *  the raw stored remote texts): while the
+ *  fingerprint holds, [merged] returns the cached
+ *  profile untouched — no parse, no merge. The
+ *  first read after any input actually changes
+ *  (own learning folds, a remote snapshot lands or
+ *  is scoped/removed) recomputes exactly once.
+ *
+ *  Decay stays honest across the cache: the merged
+ *  profile's weights are stamped at merge time and
+ *  every consumer reads them through
+ *  effectiveWeight/score at ITS OWN clock, and
+ *  exponential decay composes (decaying a total to
+ *  T0 then to T1 equals decaying it straight to
+ *  T1), so a profile merged at the session's first
+ *  keystroke reads identically at the last.
+ *  notNow/dontSuggest are evaluated at read time
+ *  by the core, never baked in here.
+ *
+ *  [parseCount]/[mergeCount] count the expensive
+ *  operations so tests (and only tests) can prove
+ *  the once-per-content behaviour by execution. */
+class MergedProfileCache(
+        private val parse: (String) ->
+            ContributionSnapshot? =
+            ::parseContributionSnapshot) {
+    private var fingerprint: String? = null
+    private var cached: MergedConceptProfile? = null
+    var parseCount = 0
+        private set
+    var mergeCount = 0
+        private set
+
+    @Synchronized
+    fun merged(own: ContributionSnapshot,
+               remoteTexts: List<String>,
+               nowMs: Long): MergedConceptProfile {
+        val fp = StringBuilder()
+            .append(snapshotContentKey(own))
+        for (t in remoteTexts.sorted()) {
+            fp.append('\u0001')
+            fp.append(t)
+        }
+        val key = fp.toString()
+        cached?.let { if (fingerprint == key) return it }
+        val all = mutableListOf(own)
+        for (t in remoteTexts) {
+            parseCount++
+            parse(t)?.let { all += it }
+        }
+        val merged = ConceptMerge.merge(
+            ContributionBrain.PERSONAL, all, nowMs)
+        fingerprint = key
+        cached = merged
+        mergeCount++
+        return merged
+    }
 }

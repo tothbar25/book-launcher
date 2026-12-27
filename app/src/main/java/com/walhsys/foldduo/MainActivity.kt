@@ -8249,7 +8249,9 @@ const val SEARCH_USAGE_TIEBREAK_CAP = 50
  *  overlay: +package, ranked, category chip could silently empty results),
  *  so the same query behaved differently in each place. */
 fun searchApps(apps: List<AppEntry>, query: String, category: String? = null,
-               usage: Map<String, Int> = emptyMap()): List<AppEntry> {
+               usage: Map<String, Int> = emptyMap(),
+               describedScores: Map<String, Int>? = null):
+        List<AppEntry> {
     val q = query.trim().lowercase()
     val base = if (category != null) apps.filter { it.category == category } else apps
     if (q.isEmpty()) return base
@@ -8263,9 +8265,17 @@ fun searchApps(apps: List<AppEntry>, query: String, category: String? = null,
     // v146 describe-it: a described need ("edit my
     // photos") ranks concept matches in the same
     // list, below exact/prefix name matches.
-    val described = describeSearchApps(base, query,
-        intentBoosts = usage)
-        .associate { it.app.packageName to it.score }
+    // v217 (S1): the caller may hand in the describe
+    // scores it already computed for the same query
+    // (the search overlay's Best-matches pass), so
+    // the full app-set describe scan runs ONCE per
+    // keystroke there instead of twice. Null (the
+    // Library and the in-page filter) keeps the
+    // original internal computation, unchanged.
+    val described = describedScores
+        ?: describeSearchApps(base, query,
+            intentBoosts = usage)
+            .associate { it.app.packageName to it.score }
     return base.mapNotNull { app ->
         val score = minOf(predictiveScore(app, q),
             described[app.packageName] ?: Int.MAX_VALUE)
@@ -14740,10 +14750,45 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         val searchUsage = remember(apps,
                             SuggestionRefresh.tick) {
                             IntentStore.searchBoosts(context, apps) }
+                        // v217 (S1): the describe-it
+                        // full app-set scan, computed
+                        // ONCE per (apps, query, boosts)
+                        // state and shared by both of
+                        // its consumers — the ranked
+                        // list (via describedScores)
+                        // and Best matches (take 4) —
+                        // where v216 ran the scan twice
+                        // per keystroke (once inside
+                        // searchApps, once for Best
+                        // matches). Only exists at
+                        // q >= 3, exactly the range the
+                        // Best-matches pass exists in;
+                        // below it, searchApps keeps
+                        // its own internal scan, as
+                        // before.
+                        val describeFull = remember(apps, q,
+                            searchUsage,
+                            SuggestionRefresh.tick) {
+                            if (q.length < 3) emptyList()
+                            else describeSearchApps(
+                                apps, query,
+                                DescribeLearning.load(
+                                    context),
+                                intentBoosts =
+                                    searchUsage,
+                                suppressed = IntentStore
+                                    .suppressedPackages(
+                                        context)) }
                         val ranked = remember(apps, q, categoryFilter,
-                            searchUsage) {
+                            searchUsage, describeFull) {
                             searchApps(apps, query, categoryFilter,
-                                usage = searchUsage)
+                                usage = searchUsage,
+                                describedScores =
+                                    if (q.length < 3) null
+                                    else describeFull
+                                        .associate {
+                                            it.app.packageName to
+                                                it.score })
                         }
                         // v17: same habit ranking as smart dock fill +
                         // Library Suggested (usage + launches + time of
@@ -14772,7 +14817,14 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         // my headphones" -> Bluetooth).
                         val describeIds = remember(q) {
                             describeSettingsIds(query) }
-                        val settingsShortcuts = listOf(
+                        // v217 (S1): memoised on the
+                        // two states it depends on —
+                        // v216 re-ran this filter (with
+                        // its Levenshtein calls) inline
+                        // on EVERY recomposition.
+                        val settingsShortcuts = remember(q,
+                            describeIds) {
+                        listOf(
                             Triple("Wi-Fi", Settings.ACTION_WIFI_SETTINGS, "wifi"),
                             Triple("Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS, "bluetooth"),
                             Triple("Display", Settings.ACTION_DISPLAY_SETTINGS, "display"),
@@ -14786,7 +14838,7 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         ).filter { q.isEmpty() ||
                             predictiveTextMatch(it.first, q) ||
                             it.third in describeIds }
-                            .map { it.first to it.second }
+                            .map { it.first to it.second } }
                         // v215 (§8 predictive search):
                         // the shared core's ranked list
                         // for this surface — catalogue
@@ -14810,11 +14862,52 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 .toSet()
                             predictiveCandidates(apps,
                                 counts, pinnedPkgs) }
-                        val predictions = remember(query,
+                        // v217 (S1): predictions are
+                        // computed ASYNCHRONOUSLY,
+                        // latest-wins, off the main
+                        // thread — where v215/v216 ran
+                        // launcherPredict synchronously
+                        // inside this composition on
+                        // every keystroke (the lag the
+                        // trace convicted). The shape
+                        // follows the two paths this
+                        // codebase already engineered
+                        // (web suggestions 250 ms /
+                        // contacts 200 ms, both
+                        // debounced + off-main): a
+                        // shorter 120 ms debounce for
+                        // typed queries, because this
+                        // list is the primary surface
+                        // and must feel attached to the
+                        // keys; Dispatchers.Default
+                        // rather than IO, because the
+                        // work is CPU-bound scoring,
+                        // not IO. Zero-query ("Likely
+                        // right now") skips the
+                        // debounce so the surface opens
+                        // populated. LaunchedEffect
+                        // restarts per keystroke, so a
+                        // superseded pass is cancelled
+                        // and its result never lands —
+                        // only the latest query's list
+                        // is ever assigned.
+                        var predictions by remember {
+                            mutableStateOf<List<
+                                com.walhsys.bookcore
+                                    .search.Prediction>>(
+                                emptyList()) }
+                        LaunchedEffect(query,
                             predictiveCatalogue,
                             SuggestionRefresh.tick) {
-                            launcherPredict(context, prefs,
-                                query, predictiveCatalogue) }
+                            if (query.isNotBlank())
+                                delay(120)
+                            val result = withContext(
+                                Dispatchers.Default) {
+                                launcherPredict(context,
+                                    prefs, query,
+                                    predictiveCatalogue) }
+                            predictions = result
+                        }
                         val predictiveTracker = remember {
                             PredictiveSessionTracker() }
                         LaunchedEffect(predictions) {
@@ -15044,20 +15137,16 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 // (standing rule) — same
                                 // boosts as plain search,
                                 // Don't-suggest honoured.
-                                val describeMatches = remember(
-                                    apps, q, searchUsage,
-                                    SuggestionRefresh.tick) {
-                                    if (q.length < 3) emptyList()
-                                    else describeSearchApps(
-                                        apps, query,
-                                        DescribeLearning.load(
-                                            context),
-                                        intentBoosts =
-                                            searchUsage,
-                                        suppressed = IntentStore
-                                            .suppressedPackages(
-                                                context))
-                                        .take(4) }
+                                // v217 (S1): Best matches
+                                // are the shared describe
+                                // scan's top 4 — the same
+                                // single per-keystroke
+                                // computation that feeds
+                                // the ranked list above
+                                // (describeFull), not a
+                                // second scan.
+                                val describeMatches =
+                                    describeFull.take(4)
                                 // v147 deep settings: the
                                 // actual setting first,
                                 // explained ("screen
@@ -15204,12 +15293,21 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                                 // v19 predictions: matching categories +
                                 // web completions above the app grid.
                                 if (q.isNotEmpty()) {
-                                    val catMatches = presentCategoryNames(apps).filter { c ->
+                                    // v217 (S1): memoised
+                                    // on (apps, q) — v216
+                                    // computed this inline
+                                    // on EVERY
+                                    // recomposition, not
+                                    // only on keystrokes
+                                    // (the trace's row (e)).
+                                    val catMatches = remember(
+                                        apps, q) {
+                                        presentCategoryNames(apps).filter { c ->
                                             predictiveTextMatch(c, q) ||
                                             predictiveTextMatch(tr(c), q) ||
                                             c in describeCategoryMatches(
                                                 presentCategoryNames(apps),
-                                                query) }
+                                                query) } }
                                     if (catMatches.isNotEmpty() ||
                                         webSuggestions.isNotEmpty())
                                     FlowRow(Modifier.padding(vertical = 6.dp),

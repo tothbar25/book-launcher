@@ -324,31 +324,41 @@ object LearningStore {
         }
     }
 
-    private fun remoteSnapshotsLocked(context: Context):
-            List<ContributionSnapshot> {
+    /** v217 (S1): the RAW stored remote snapshot
+     *  texts — no parsing. Parsing is the expensive
+     *  half and belongs to [MergedProfileCache],
+     *  which runs it only when these texts (or the
+     *  own snapshot's content) actually change. */
+    private fun remoteSnapshotTextsLocked(
+            context: Context): List<String> {
         val sp = prefs(context)
         return sp.all.keys
             .filter { it.startsWith(REMOTE_PREFIX) }
-            .mapNotNull { key ->
-                sp.getString(key, null)?.let {
-                    parseContributionSnapshot(it) } }
+            .mapNotNull { key -> sp.getString(key, null) }
     }
+
+    /** v217 (S1): the once-per-content merged
+     *  profile cache — see MergedProfileCache. */
+    private val profileCache = MergedProfileCache()
 
     /** The fleet-merged concept profile: own snapshot
      *  + every remote origin's newest, merged by the
      *  core at a common clock. This is what the
      *  Launcher CONSUMES (§6 row) — including the
-     *  Browser's concept-weights. */
+     *  Browser's concept-weights.
+     *  v217 (S1): the parse + merge run ONCE per
+     *  content state (the cache's fingerprint), not
+     *  per read — the predictive path reads this per
+     *  keystroke, and v215/v216 re-parsed every
+     *  stored snapshot and re-merged on every one. */
     fun mergedProfile(context: Context,
                       nowMs: Long =
                           System.currentTimeMillis()):
             MergedConceptProfile = synchronized(lock) {
-        val all = mutableListOf<ContributionSnapshot>()
-        all += ledgerLocked(context).snapshot(
+        val own = ledgerLocked(context).snapshot(
             ContributionBrain.PERSONAL, nowMs)
-        all += remoteSnapshotsLocked(context)
-        ConceptMerge.merge(ContributionBrain.PERSONAL,
-            all, nowMs)
+        profileCache.merged(own,
+            remoteSnapshotTextsLocked(context), nowMs)
     }
 
     /** Merged concept weights as a plain map (positive

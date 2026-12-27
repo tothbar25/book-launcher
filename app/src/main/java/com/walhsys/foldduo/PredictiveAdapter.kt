@@ -2,6 +2,7 @@ package com.walhsys.foldduo
 
 import android.content.Context
 import com.walhsys.bookcore.intent.IntentTimeBucket
+import com.walhsys.bookcore.intent.MergedConceptProfile
 import com.walhsys.bookcore.search.ContentTopics
 import com.walhsys.bookcore.search.Prediction
 import com.walhsys.bookcore.search.PredictionKind
@@ -239,13 +240,48 @@ fun predictiveScoreboardText(shown: Long, accepted: Long,
         "chosen · $dismissed ignored. Counts only — " +
         "never sent anywhere."
 
+/** v217 (S1 + S3): ONE executed predictive pass,
+ *  timed. The profile half and the core half are
+ *  supplied as lambdas so the timing wraps the
+ *  REAL work (the store's mergedProfile and the
+ *  core's predict) rather than a model of it; the
+ *  clock is injectable so tests pin the emitted
+ *  line exactly. The emitted line is S3's
+ *  [searchPredictDiagLine] — durations and the
+ *  query LENGTH only, never the query (§8).
+ *  Returns the core's list unchanged. */
+fun timedPredictPass(
+        profile: () -> MergedConceptProfile,
+        predict: (MergedConceptProfile) ->
+            List<Prediction>,
+        queryLength: Int,
+        emit: (String) -> Unit,
+        nanoTime: () -> Long = System::nanoTime):
+        List<Prediction> {
+    val t0 = nanoTime()
+    val prof = profile()
+    val t1 = nanoTime()
+    val out = predict(prof)
+    val t2 = nanoTime()
+    emit(searchPredictDiagLine(queryLength,
+        (t1 - t0) / 1_000_000L,
+        (t2 - t1) / 1_000_000L))
+    return out
+}
+
 /** The Android-side entry point the search UI calls:
  *  gate, merged fleet profile, context, core. The
  *  prefix is used for matching only and never stored.
  *  Returns empty when the gate is closed — the core
  *  is not even called. The catalogue is built once
  *  per app set by the caller (it is the expensive
- *  half); this runs per keystroke. */
+ *  half); this runs per keystroke.
+ *  v217 (S1/S3): the profile comes from
+ *  LearningStore's once-per-content cache, and the
+ *  pass runs inside [timedPredictPass], so every
+ *  executed pass leaves its timing line in
+ *  DiagLog (the caller runs this off the main
+ *  thread — see the search overlay). */
 fun launcherPredict(context: Context, prefs: Prefs,
                     prefix: String,
                     candidates: List<PredictiveCandidate>):
@@ -267,7 +303,12 @@ fun launcherPredict(context: Context, prefs: Prefs,
             dow == Calendar.SUNDAY,
         sensitivity = IntentStore.sensitivity(context),
         nowMs = now)
-    val profile = LearningStore.mergedProfile(context, now)
-    return PredictiveSearch.predict(prefix, candidates,
-        profile, pctx, topK = 6)
+    return timedPredictPass(
+        profile = {
+            LearningStore.mergedProfile(context, now) },
+        predict = { profile ->
+            PredictiveSearch.predict(prefix, candidates,
+                profile, pctx, topK = 6) },
+        queryLength = prefix.length,
+        emit = { DiagLog.log(context, it) })
 }

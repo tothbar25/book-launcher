@@ -1,37 +1,39 @@
-# Release notes v157 (0.157.0)
+# Release notes v217 (0.217.0)
 
 ## en-GB / en-US
-• Boo(k) apps now talk through one
-coordinated communicator: genuine
-siblings can no longer be refused
-by package-visibility rules or
-clashing handshakes. Intent Vault
-is a full sync peer.
-• Expanded overlay capsule touch
-area bounded to the card itself;
-taps beside/below reach the app
-underneath and still retract it.
-• Optional gesture statistics,
-off by default, on-device counts
-only.
+• Search typing is light again:
+the learned profile is worked
+out once and reused until it
+changes, predictions compute
+off the main thread, and the
+app list is scanned once per
+keystroke instead of twice.
+• A tapped prediction is the
+one that opens: rows are pinned
+to the result they show, even
+if the list re-sorts under
+your finger.
+• Search records its own
+timing in Diagnostics (durations
+only, never what you typed).
 • No new permission.
 
 ## hu-HU
-• A Boo(k) alkalmazások mostantól
-egyetlen összehangolt
-kommunikátoron beszélnek: a valódi
-testvéralkalmazásokat többé nem
-utasíthatják el csomagláthatósági
-szabályok vagy ütköző kézfogások.
-Az Intent Vault teljes
-szinkronpartner.
-• A kinyitott átfedő kapszula
-érintési területe magára a
-kártyára korlátozódik; a mellette
-vagy alatta lévő koppintások
-elérik az alkalmazást, és
-továbbra is visszahúzzák.
-• Opcionális gesztusstatisztika,
-alapból kikapcsolva, csak
-eszközön belüli számolással.
+• A keresés gépelése újra
+könnyű: a tanult profil egyszer
+készül el, és addig használjuk
+újra, amíg meg nem változik; a
+jóslatok nem a fő szálon
+számolódnak; az alkalmazáslista
+billentyűleütésenként egyszer
+vizsgálódik át.
+• A megérintett jóslat nyílik
+meg: a sorok ahhoz a találathoz
+vannak rögzítve, amelyet
+mutatnak, akkor is, ha a lista
+az ujjad alatt átrendeződik.
+• A keresés a saját idejét
+rögzíti a Diagnosztikában
+(csak időtartamokat, sosem
+azt, amit gépeltél).
 • Nincs új engedély.

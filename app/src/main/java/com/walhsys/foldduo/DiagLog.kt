@@ -78,6 +78,32 @@ fun diagnosticsShareText(
     intro + "\n\n--- Diagnostics (v204) ---\n" +
         logTail.ifBlank { "(no entries)" }
 
+/** v217 (S3, lag/touch trace §1): ONE timing
+ *  line per EXECUTED predictive pass — the
+ *  search path emitted no DiagLog lines at all
+ *  before this, so the per-keystroke workload
+ *  the trace convicted in code was unmeasurable
+ *  from the device's own diagnostics. The line
+ *  carries the merged-profile duration and the
+ *  core predict duration of the pass, in ms,
+ *  plus the query LENGTH — never the query
+ *  itself (§8: raw queries are never stored,
+ *  logged or synced, and a timing line is a
+ *  log). With S1's cache, a typing session
+ *  should show profileMs collapsing to ~0
+ *  after the first keystroke; a profileMs that
+ *  stays fat per line re-convicts the cache on
+ *  the device, which is what the line is for.
+ *  Pure, tested. */
+fun searchPredictDiagLine(
+        queryLength: Int,
+        profileMs: Long,
+        predictMs: Long): String =
+    "search-predict" +
+        " len=$queryLength" +
+        " profileMs=$profileMs" +
+        " predictMs=$predictMs"
+
 /** v204 (Section 2): ONE diagnostics line for
  *  an overlay window-geometry change that
  *  syncWindowParams actually APPLIED while

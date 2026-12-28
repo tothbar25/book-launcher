@@ -75,8 +75,14 @@ class V215Test {
     // v222 sealed; same recorded-value
     // reconciliation, disclosed in the v223
     // HANDOVER.
-    @Test fun coreVersionIs060() {
-        assertEquals("0.6.0",
+    // v224: renamed again — the canonical core
+    // moved 0.6.0 -> 0.6.1 with the Brick C
+    // amendment (the log-path canonical form
+    // now matches the shipped Vault form);
+    // same recorded-value reconciliation,
+    // disclosed in the v224 HANDOVER.
+    @Test fun coreVersionIs061() {
+        assertEquals("0.6.1",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

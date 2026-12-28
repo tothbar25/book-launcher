@@ -47,7 +47,11 @@ class V196Test {
         // (0.5.0 = Q2 ReleaseState brick, 0.6.0 =
         // Step 5.4 Brick C); same reconciliation,
         // disclosed in the v223 HANDOVER.
-        assertEquals("0.6.0",
+        // v224: 0.6.0 -> 0.6.1, the Brick C
+        // amendment (log-path canonical form);
+        // same reconciliation, disclosed in the
+        // v224 HANDOVER.
+        assertEquals("0.6.1",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

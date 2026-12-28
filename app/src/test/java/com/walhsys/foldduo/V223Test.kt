@@ -246,9 +246,14 @@ class V223Test {
 
     // ---------- version ----------
 
-    @Test fun versionIs223() {
-        assertEquals(229, CURRENT_VERSION_CODE)
-        assertEquals("0.223.0", changelogEntries.first().version)
-        assertEquals(229, changelogEntries.first().code)
+    // v224: RENAMED + RE-ORACLED from versionIs223
+    // (disclosed in the v224 HANDOVER): this test
+    // pins the CURRENT build's version code and
+    // changelog head, not v223's features, so the
+    // pin moves with the build — 230 / 0.224.0.
+    @Test fun versionIs224() {
+        assertEquals(230, CURRENT_VERSION_CODE)
+        assertEquals("0.224.0", changelogEntries.first().version)
+        assertEquals(230, changelogEntries.first().code)
     }
 }

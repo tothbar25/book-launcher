@@ -430,7 +430,16 @@ class V204Test {
         // more call site, the
         // wm.updateViewLayout count above
         // still 1. 8 + 1 small-handoff = 9.
-        assertEquals(9, overlay.split(
+        // v226 SUPERSESSION (recorded here,
+        // per the same precedent): S2-capsule's
+        // raise restore syncs the standing
+        // window while it is still hidden,
+        // through the same single choke point
+        // — one more call site, the
+        // wm.updateViewLayout count above
+        // still 1. 9 + 1 raise-restore = 10.
+        // Disclosed in the v226 HANDOVER.
+        assertEquals(10, overlay.split(
             "syncWindowParams(").size - 1)
         assertTrue(overlay.contains(
             "DiagLog.log(this,"))

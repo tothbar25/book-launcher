@@ -24,7 +24,8 @@ import java.security.Signature
  *
  * S1 — CORE RE-VENDOR to BookCore 0.7.2,
  * landed as 0.8.0 (tree advanced mid-build;
- * see coreVersionIs080) (from
+ * see coreVersionIs090 — renamed in v226
+ * when the tree moved to 0.9.0) (from
  * 0.6.1): 0.7.0 Brick C rotation surface, 0.7.1
  * the rotation-scan guard (Amendment 2: category
  * checked BEFORE any cryptographic work), 0.7.2
@@ -104,7 +105,16 @@ class V225Test {
         }
     }
 
-    @Test fun coreVersionIs080() {
+    // v226: RENAMED coreVersionIs080 ->
+    // coreVersionIs090 — the tree advanced to
+    // 0.9.0 while v226 was in flight (the
+    // Bridge-Expiry brick; see the v226
+    // HANDOVER, S2-core). The 0.7.2 content
+    // this test's siblings exercise is
+    // unchanged in 0.9.0; the pin follows the
+    // tree, same recorded-value reconciliation
+    // as every prior bump.
+    @Test fun coreVersionIs090() {
         // Commissioned as 0.7.2; the shared tree
         // advanced to 0.8.0 (additive token-parity
         // brick, frozen outputs unchanged) while
@@ -114,7 +124,7 @@ class V225Test {
         // executing tests below exercise; the
         // version pin follows the tree, disclosed
         // in the v225 HANDOVER
-        assertEquals("0.8.0",
+        assertEquals("0.9.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

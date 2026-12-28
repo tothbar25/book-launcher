@@ -2860,19 +2860,28 @@ data class DuoTheme(
  *  Reset dock). Nested cards get a distinct surface:
  *  chipBg lifted toward the text colour, readable in
  *  light and dark themes alike. */
-/** v118: Library label colour follows the sheet
- *  surface luminance. Light scheme: labels sit
- *  on the sheet backdrop (see AppLibraryPage),
- *  so onSheet; dark schemes keep homeText over
- *  the wallpaper exactly as before. */
+/** v226 (Barney): Library label colours follow
+ *  the Home text family. v118 keyed them to the
+ *  Library sheet's luminance because the labels
+ *  sat on that sheet; the sheet backdrop is gone
+ *  (AppLibraryPageInner paints no private layer —
+ *  the Library sits on Home's own background), so
+ *  the labels take homeText / homeDim, the family
+ *  that already accounts for scheme and for the
+ *  background-tint slider, in every scheme. Dark
+ *  schemes resolve exactly as they did under
+ *  v118's rule (their sheets were never light
+ *  enough to take the onSheet branch, so the old
+ *  rule already fell through to homeText /
+ *  homeDim there — proven executably in
+ *  V226Test). The v118 dark-wallpaper readability
+ *  case is now Home's own case — the same wash
+ *  and the same text family Home itself uses —
+ *  and is device-checked in Barney's acceptance. */
 val DuoTheme.libraryLabelColor: Color
-    get() = if (labelDarkOnSurfaceLuminance(
-            sheetSolid.luminance())) onSheet
-        else homeText
+    get() = homeText
 val DuoTheme.libraryDimColor: Color
-    get() = if (labelDarkOnSurfaceLuminance(
-            sheetSolid.luminance()))
-        onSheet.copy(alpha = .66f) else homeDim
+    get() = homeDim
 
 val DuoTheme.nestedCardBg: Color
     get() = onSheet.copy(alpha = .09f)
@@ -13447,18 +13456,22 @@ private fun AppLibraryPageInner(apps: List<AppEntry>, prefs: Prefs, onLongPress:
     // (registered last, so it wins over the root handler).
     BackHandler(enabled = libraryEdit && !searchExpanded &&
         openCategory == null) { libraryEdit = false }
-    val libTheme = LocalDuoTheme.current
-    BoxWithConstraints(Modifier.fillMaxSize()
-        // v118 (light scheme, dark wallpaper):
-        // real sheet backdrop so dark labels/white
-        // tiles sit on the sheet surface, not the
-        // wallpaper. Dark schemes: alpha 0, the
-        // home-matching wallpaper look unchanged.
-        .background(Brush.verticalGradient(listOf(
-            libTheme.sheetSolid.copy(alpha =
-                librarySheetBackdropAlpha(libTheme.isLight)),
-            libTheme.sheetSolid.copy(alpha =
-                librarySheetBackdropAlpha(libTheme.isLight)))))) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // v226 (Barney): NO private Library backdrop.
+        // v118's near-opaque sheetSolid layer (0.94 in
+        // light schemes, alpha 0 in dark) is REMOVED:
+        // the Library is a page inside LauncherRoot,
+        // whose full-window Home background (wallpaper
+        // + the resolved scrim wash — the whitened
+        // feel — or the scheme gradient when wallpaper
+        // is off) is the single background owner, so
+        // the Library gets Home's treatment edge to
+        // edge, system-bar bands and dock rail
+        // included, exactly as Barney ruled. Labels
+        // follow the Home text family (see
+        // libraryLabelColor). The taskbar overlay
+        // host keeps its own backdrop — separate
+        // host, separate decision, untouched here.
         // v5: outer screen (2 columns, ~160dp tiles) is "perfect" per
         // Barnabas, so keep that tile size everywhere: columns from width /
         // target tile width. Inner portrait ~4, inner landscape ~5-6.

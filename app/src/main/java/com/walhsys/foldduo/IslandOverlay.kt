@@ -415,6 +415,39 @@ fun capsuleAnchorFormIsCanonical(
     capsuleStandingAnchorForm(islandLeft) ==
         CapsuleAnchorForm(gravity, x)
 
+/** v226 S2-capsule (taskbar-pancake travel
+ *  trace, audits/launcher-v225-taskbar-
+ *  pancake-travel-trace-2026-12-28.md;
+ *  convicted on device 28 Dec 15:11): whether
+ *  a taskbar raise must hand presentation
+ *  BACK to the standing window after its
+ *  set rebuild. The rebuild (v213's shape)
+ *  flips presentation of the small kinds to
+ *  the sheet window, whose placement is the
+ *  latch-derived explicit-X form — the
+ *  filmed travel: born under gravity 51 at
+ *  the stale latch's X (2262, 92px inward of
+ *  the canonical 2354) and held there for
+ *  the whole over-apps span. When the
+ *  standing window was the presenter of a
+ *  small kind before the raise, the raise
+ *  restores it (it presents in the canonical
+ *  gravity form on every beat), so the
+ *  rebuild keeps only its z-order purpose.
+ *  Any other state (sheet presenting, an
+ *  Expanded or Hidden applied kind) takes
+ *  the raise's ordinary paths untouched.
+ *  Pure. */
+fun capsuleRaiseRestoresStanding(
+        standingPresentsBefore: Boolean,
+        appliedKind: CapsuleWindowKind):
+        Boolean =
+    standingPresentsBefore &&
+        (appliedKind ==
+            CapsuleWindowKind.Mini ||
+         appliedKind ==
+            CapsuleWindowKind.Pancake)
+
 /** Dock-side edge coordinate under v150 gravity
  *  anchoring: the physical display edge for
  *  EVERY window width (36dp pancake, mini rail,
@@ -717,7 +750,21 @@ fun capsuleExplicitXPx(latchedEdgePx: Int,
  *  after a configuration change, and
  *  exactRectParams keeps gravity placement —
  *  the v150-proven fallback — until a settled
- *  layout accepts a fresh edge). Pure. */
+ *  layout accepts a fresh edge). Pure.
+ *  v226 S2-capsule: a layout may write the
+ *  latch only while the SHEET window is the
+ *  presenter (sheetPresents). The latch is
+ *  the sheet window's own measured edge, for
+ *  the sheet window's explicit-X placements;
+ *  a layout of the sheet window while it is
+ *  NOT presenting (it sits GONE behind the
+ *  standing window, e.g. at a raise rebuild's
+ *  birth placement) must never rewrite it —
+ *  that is the travelled-position rewrite the
+ *  taskbar-pancake travel trace convicted
+ *  (the rebuilt sheet, born at the stale
+ *  latch's explicit X, re-latched its own
+ *  travelled spot). */
 fun capsuleDockEdgeLatchAccepted(
         widthPx: Int,
         appliedKind: CapsuleWindowKind,
@@ -726,8 +773,10 @@ fun capsuleDockEdgeLatchAccepted(
         islandLeftStable: Boolean,
         locationXPx: Int,
         viewWidthPx: Int,
-        surfaceWidthPx: Int): Boolean {
+        surfaceWidthPx: Int,
+        sheetPresents: Boolean): Boolean {
     if (widthPx <= 1) return false
+    if (!sheetPresents) return false
     if (appliedKind ==
             CapsuleWindowKind.Hidden) return false
     if (dimsStale) return false
@@ -2365,7 +2414,30 @@ class IslandOverlayService : Service(), LifecycleOwner,
         // raise is a rare beat and the
         // rebuild's cost is the honest one.
         if (standingPresents) {
+            // v226 S2-capsule: the rebuild
+            // flips presentation of the small
+            // kinds to the sheet window (the
+            // v213 shape below), whose
+            // placement is the latch-derived
+            // explicit-X form — the filmed
+            // taskbar travel (born under
+            // gravity 51 at the stale latch's
+            // X, held there for the span).
+            // When the standing window was
+            // the presenter, hand presentation
+            // straight back after the rebuild:
+            // the rebuild keeps its z-order
+            // purpose, the pancake keeps its
+            // canonical gravity form. The
+            // pure decision is
+            // capsuleRaiseRestoresStanding.
+            val restore =
+                capsuleRaiseRestoresStanding(
+                    standingPresents,
+                    windowApplier.applied)
             rebuildWindows()
+            if (restore)
+                restoreStandingPresenterAfterRebuild()
             return
         }
         // No appear replay on the fresh composition.
@@ -2433,6 +2505,58 @@ class IslandOverlayService : Service(), LifecycleOwner,
                 pancakeRoot = oldPancake
             }
         }
+    }
+
+    /** v226 S2-capsule: hand presentation back
+     *  to the standing window after a raise
+     *  rebuild flipped it to the sheet window.
+     *  The standing window is synced with
+     *  standingWindowParams — the canonical
+     *  gravity form (capsuleStandingAnchorForm:
+     *  gravity TOP|dock-side, x = 0) — while
+     *  still hidden (an invisible sync, as in
+     *  showStandingWindow), then applyTarget's
+     *  visibility sync names it the presenter
+     *  (sheet GONE, standing VISIBLE) in the
+     *  same beat, so the rebuilt sheet window
+     *  never presents a small kind at its
+     *  latch-derived explicit-X placement, and
+     *  its layout listener — gated on the sheet
+     *  presenting (capsuleDockEdgeLatchAccepted)
+     *  — cannot rewrite the latch from the
+     *  travelled birth position. The route
+     *  executors are untouched; this is the
+     *  raise path's own bookkeeping. A missing
+     *  standing window (a birth that failed
+     *  and kept no window) leaves the sheet
+     *  presenting — the pre-v226 shape, never
+     *  worse. */
+    private fun
+            restoreStandingPresenterAfterRebuild() {
+        if (standingPresents) return
+        val kind = windowApplier.applied
+        if (kind != CapsuleWindowKind.Mini &&
+            kind != CapsuleWindowKind.Pancake)
+            return
+        val win = standingWindowFor(kind)
+            ?: return
+        val prefs = PrefsStore.get(this)
+        val want = standingWindowParams(
+            kind, overlayPhase, prefs)
+        syncWindowParams(win, want,
+            diagVia = "raise",
+            diagTarget = overlayTarget.toString(),
+            diagApplied = kind.toString(),
+            diagSheet = false,
+            diagIslandLeft = geometryKey(
+                overlayTarget, prefs).islandLeft)
+        standingPresents = true
+        applyTarget(overlayTarget, "raise")
+        win.post {
+            applyCapsuleExclusion(win,
+                overlayPhase) }
+        emitContentWitness("apply", win,
+            appliedRectOf(want))
     }
 
     /** v176: force-restart the overlay windows in
@@ -2954,7 +3078,21 @@ class IslandOverlayService : Service(), LifecycleOwner,
                         locationXPx = loc[0],
                         viewWidthPx = v.width,
                         surfaceWidthPx =
-                            surfaceWidthPx)) {
+                            surfaceWidthPx,
+                        // v226 S2-capsule: the
+                        // latch is written only
+                        // while this window is
+                        // the presenter — a
+                        // GONE sheet behind the
+                        // standing window (e.g.
+                        // at a raise rebuild's
+                        // travelled birth
+                        // placement) never
+                        // rewrites it.
+                        sheetPresents =
+                            appliedPresenter() ==
+                                CapsuleWindowPresenter
+                                    .Sheet)) {
                     latchedDockEdgePx =
                         capsuleLatchedDockEdgePx(
                             loc[0], v.width, left)

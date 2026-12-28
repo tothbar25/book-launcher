@@ -1403,18 +1403,26 @@ fun sideSearchReserveDp(style: String): Int =
  *  shrinks. Pure constants so a test guards the
  *  alpha against creeping back up. */
 /** v118 (light scheme, dark wallpaper: Library
- *  labels black/unreadable, tiles white): label
- *  colour follows the surface it sits on. Dark
- *  text only on a genuinely light surface
- *  (relative luminance > 0.45); the light
- *  scheme Library gets a real sheet backdrop
- *  (alpha below) so its dark labels sit on the
- *  sheet, not on a dark wallpaper showing
- *  through a weak white scrim. Pure, tested. */
-fun labelDarkOnSurfaceLuminance(lum: Float): Boolean =
-    lum > 0.45f
-fun librarySheetBackdropAlpha(isLight: Boolean): Float =
-    if (isLight) 0.94f else 0f
+ *  labels black/unreadable, tiles white) gave the
+ *  Library a real sheet backdrop and keyed its
+ *  label colours to that sheet's luminance, via
+ *  two pure helpers that lived here:
+ *  labelDarkOnSurfaceLuminance (dark text only on
+ *  a genuinely light surface, luminance > 0.45)
+ *  and librarySheetBackdropAlpha (0.94 in light
+ *  schemes, 0 in dark).
+ *  v226 REMOVES both helpers with the backdrop
+ *  itself: Barney ruled the Library gets Home's
+ *  treatment — the wallpaper with the whitened
+ *  wash over it, full-window — so AppLibraryPage
+ *  paints no private sheet layer, and the label
+ *  colours follow the Home text family instead
+ *  (MainActivity: libraryLabelColor /
+ *  libraryDimColor = homeText / homeDim). The
+ *  v118 assertions on these helpers are
+ *  re-oracled in V118Test (disclosed in the v226
+ *  HANDOVER); the new behaviour is executed in
+ *  V226Test. */
 
 const val TASKBAR_HANDLE_FILL_ALPHA = 0.30f
 const val TASKBAR_HANDLE_DOT_ALPHA = 0.40f

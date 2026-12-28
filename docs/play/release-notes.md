@@ -1,28 +1,41 @@
-# Release notes v225 (0.225.0)
+# Release notes v226 (0.226.0)
 
 ## en-GB / en-US
-• Sync, under the hood (shared
-Boo(k) core 0.8.0): after a
-signing-key rotation, the merge
-now follows the rotation itself
-instead of the alphabetical
-order of two device IDs — the
-post-rotation copy wins a tie,
-and a deletion made after a
-rotation stays deleted.
-• A design refresher across
-Settings and menus in EVERY
-colour scheme — dark, light,
-Frosted Glass and Material You:
-family card shapes, scheme-true
-wells and control tints, one
-themed finish for all dialogs,
-the search dim in your scheme's
-ambient gradient. Finish only —
-no option, range or default
-removed or changed.
+• The App Library background,
+fixed: the Library no longer
+paints its own solid sheet
+(the old near-solid fill that
+stopped short of the system
+bars and the dock rail). It
+now sits on Home's own
+background — your wallpaper
+under the same whitened wash
+the home screen wears —
+covered edge to edge.
+• Library labels follow Home's
+text family over that wash;
+dark schemes are unchanged.
+The pop-up Library over other
+apps keeps its own backdrop —
+a separate host decision,
+untouched here.
+• Also fixed: triggering the
+taskbar no longer makes the
+capsule pancake jump inward
+from its edge — the raise
+hands it straight back to its
+anchored window, and the
+remembered dock edge can no
+longer be rewritten from a
+jumped-to position.
+• Shared Boo(k) core 0.9.0,
+folded in as its own section
+(the Bridge-Expiry brick:
+pure decision surfaces only —
+no sync behaviour, format or
+stored-data change).
 • No new permissions. Installs
-straight over v224.
+straight over v225.
 • Sideload-only build: Play
 stays on v222 until this has
 your verdict.

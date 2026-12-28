@@ -132,8 +132,16 @@ class V224Test {
     // disclosed in the v225 HANDOVER. The 0.6.1
     // behaviours pinned below are unchanged in
     // 0.8.0 (the frozen vectors reproduce them).
-    @Test fun coreVersionIs080() {
-        assertEquals("0.8.0",
+    // v226: the tree advanced to 0.9.0 mid-build
+    // (the Bridge-Expiry brick — additive pure
+    // decision surfaces only); the recorded
+    // value moves again, same reconciliation,
+    // disclosed in the v226 HANDOVER (S2-core).
+    // The 0.6.1 behaviours pinned below are
+    // unchanged in 0.9.0 and execute below
+    // against it.
+    @Test fun coreVersionIs090() {
+        assertEquals("0.9.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

@@ -51,15 +51,21 @@ class V118Test {
   // Handle offset = nav/gesture bar height.
   assertEquals(24, taskbarBottomTriggerOffsetDp(true, 24))
  }
- // Light scheme on dark wallpaper: Library
- // labels follow sheet luminance, sheet backdrop
- // present, handle scheme-aware (theme).
+ // Light scheme on dark wallpaper: handle
+ // scheme-aware (theme).
+ // v226 RE-ORACLE (disclosed in the v226
+ // HANDOVER): the five assertions on
+ // labelDarkOnSurfaceLuminance /
+ // librarySheetBackdropAlpha are REMOVED with
+ // the helpers themselves — v226 deletes the
+ // v118 Library sheet backdrop (Barney: the
+ // Library gets Home's wallpaper + whitened
+ // wash, full-window) and the label colours
+ // now follow the Home text family. The new
+ // behaviour is executed in V226Test; the
+ // v118 dark-wallpaper case is device-checked
+ // in Barney's v226 acceptance.
  @Test fun lightLibraryContrastAuto() {
-  assertTrue(labelDarkOnSurfaceLuminance(0.95f))
-  assertTrue(!labelDarkOnSurfaceLuminance(0.05f))
-  assertTrue(!labelDarkOnSurfaceLuminance(0.45f))
-  assertEquals(0.94f, librarySheetBackdropAlpha(true), 0f)
-  assertEquals(0f, librarySheetBackdropAlpha(false), 0f)
   assertEquals(HandlePaletteKind.Theme,
       handlePaletteKind(true, true))
  }

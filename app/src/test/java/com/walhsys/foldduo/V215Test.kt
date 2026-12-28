@@ -88,8 +88,14 @@ class V215Test {
     // guard, 0.7.2 the lineage-resolved fold);
     // same recorded-value reconciliation,
     // disclosed in the v225 HANDOVER.
-    @Test fun coreVersionIs080() {
-        assertEquals("0.8.0",
+    // v226: renamed again — the tree advanced
+    // to 0.9.0 mid-build (the Bridge-Expiry
+    // brick: additive pure decision surfaces,
+    // no behaviour change to anything this
+    // app consumes); same reconciliation,
+    // disclosed in the v226 HANDOVER (S2-core).
+    @Test fun coreVersionIs090() {
+        assertEquals("0.9.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

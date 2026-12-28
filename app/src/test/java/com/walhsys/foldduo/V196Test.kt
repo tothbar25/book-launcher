@@ -63,7 +63,17 @@ class V196Test {
         // 0.7.2 lineage-resolved fold); same
         // reconciliation, disclosed in the
         // v225 HANDOVER.
-        assertEquals("0.8.0",
+        // v226 S2-core: 0.8.0 -> 0.9.0 — the
+        // tree advanced again mid-build (0.9.0
+        // = the Bridge-Expiry brick: pure
+        // decision surfaces in profile-sync,
+        // no ingest/fold/verify or persisted-
+        // format change; every vector output
+        // file md5-identical to the brick's
+        // own baseline from this side); same
+        // reconciliation, disclosed in the
+        // v226 HANDOVER.
+        assertEquals("0.9.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

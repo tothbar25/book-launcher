@@ -243,10 +243,19 @@ class V207Test {
             sideStable: Boolean = true,
             locX: Int = 40,
             viewW: Int = 300,
-            surfaceW: Int = 1080): Boolean =
+            surfaceW: Int = 1080,
+            // v226 S2-capsule: the acceptance
+            // core gained the presenter fact.
+            // Every assertion in this file was
+            // written for a PRESENTING sheet,
+            // so the default is true and no
+            // expected outcome changes; the
+            // non-presenting cases are
+            // exercised in V226Test.
+            sheet: Boolean = true): Boolean =
         capsuleDockEdgeLatchAccepted(widthPx,
             kind, stale, epochChanged, sideStable,
-            locX, viewW, surfaceW)
+            locX, viewW, surfaceW, sheet)
 
     @Test fun latchAcceptsASettledReading() {
         assertTrue(latch())

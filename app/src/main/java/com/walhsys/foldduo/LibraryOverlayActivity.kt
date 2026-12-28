@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.positionChange
@@ -135,6 +136,31 @@ fun libraryBottomExclusionDp(bandDp: Int): Int =
 fun libraryRetractHandleBottomPadDp(
         sideDock: Boolean): Int =
     if (sideDock) 0 else 2 + LIBRARY_FRAME_GAP_DP
+
+/** v227 (S-CONTRAST, M-FIELD — Design's light
+ *  contrast study 2026-12-28 §2): the overlay
+ *  Library's field takes a dedicated tone step —
+ *  an overlay-host-local field colour, NOT a
+ *  sheetSolid re-target (sheetSolid is shared
+ *  with settings sheets and dialogs and does
+ *  not move). light: F7F7F8 -> EEF1F6 (the light
+ *  scheme's own gradientTop token); glasslight:
+ *  F4F6F9 -> E2E8F0 (the delta addendum §1.3
+ *  glasslight bg). The sheet stays solid and
+ *  opaque — tone only; geometry and the alpha
+ *  stops are untouched. Every other scheme
+ *  keeps sheetSolid exactly as shipped (MY
+ *  light takes no field step — the study could
+ *  not guarantee one from its dynamic roles;
+ *  its separation is hairline + shadow + plate).
+ *  Pure, tested (V227Test C4). */
+fun overlayLibraryFieldColor(theme: DuoTheme):
+        Color = when {
+    theme.glassLight -> Color(0xFFE2E8F0)
+    theme.sheetSolid == Color(0xFFF7F7F8) ->
+        Color(0xFFEEF1F6)
+    else -> theme.sheetSolid
+}
 
 /** v105 (Barney video over My Files: Library
  *  ghosted over the app, barely visible): backdrop
@@ -598,8 +624,9 @@ class LibraryOverlayActivity : ComponentActivity() {
                             val stops =
                                 libraryBackdropAlphaStops(
                                     dockPos).map {
-                                    it.first to theme
-                                        .sheetSolid.copy(
+                                    it.first to
+                                        overlayLibraryFieldColor(
+                                            theme).copy(
                                             alpha = it.second)
                                 }.toTypedArray()
                             drawRect(

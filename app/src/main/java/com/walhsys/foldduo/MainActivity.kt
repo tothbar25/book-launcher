@@ -113,6 +113,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.graphics.Brush
@@ -2927,6 +2928,23 @@ private fun lerpColor(a: Color, b: Color, f: Float): Color =
         a.blue + (b.blue - a.blue) * f,
         a.alpha + (b.alpha - a.alpha) * f)
 
+/** v227 (S-CONTRAST, M-PLATE — Design's light
+ *  contrast study 2026-12-28 §3): in light-register
+ *  schemes the icon plate roles (tileCellBg, iconBg)
+ *  are blended 10% in RGB toward the scheme's
+ *  onSheet/onSurface, alphas unchanged, so a white
+ *  or near-white icon sits at >= 20 MCD from the
+ *  plate behind it instead of the shipped 0. One
+ *  rule for both roles and every light scheme —
+ *  for Material You it follows the palette's own
+ *  onSurface, so the floor holds per-palette by
+ *  construction. Dark register untouched. */
+fun plateBlend(c: Color, toward: Color): Color =
+    Color(c.red + (toward.red - c.red) * 0.1f,
+        c.green + (toward.green - c.green) * 0.1f,
+        c.blue + (toward.blue - c.blue) * 0.1f,
+        c.alpha)
+
 /** Apply an explicit tint over a scheme: scrim colour/
  *  strength, home text auto-contrast, and a text shadow
  *  in the clear/mid zone so text never blends into the
@@ -2991,28 +3009,42 @@ fun duoTheme(id: String, dynamic: ColorScheme? = null,
     }
     val base = duoThemeBase(resolvedId, dynamic)
         .copy(materialYouDot = dot)
+    // v227 (S-CONTRAST, M-PLATE): the plate blend
+    // applies to the resolved light register only
+    // (duoThemeBase's isLight covers light,
+    // glasslight, booklight and a light Material
+    // You palette; every dark scheme resolves
+    // isLight = false and is untouched). Applied
+    // BEFORE element darkness, so the darkness
+    // slider keeps its full proportional effect
+    // on the new plate values (study Guard 6).
+    val plated = if (base.isLight) base.copy(
+        tileCellBg = plateBlend(base.tileCellBg,
+            base.onSheet),
+        iconBg = plateBlend(base.iconBg, base.onSheet))
+        else base
     // v215 (theme parity): Reduce transparency
     // (Accessibility, default off) raises the
     // over-content surfaces to near-opaque so text
     // never sits on a see-through surface. The
     // capsule island is already forced opaque below
     // and is not touched here.
-    val opaqued = if (reduceTransparency) base.copy(
-        sheet = base.sheet.copy(alpha =
-            base.sheet.alpha.coerceAtLeast(0.97f)),
-        dockBg = base.dockBg.copy(alpha =
-            base.dockBg.alpha.coerceAtLeast(0.97f)),
-        searchBarBg = base.searchBarBg.copy(alpha =
-            base.searchBarBg.alpha.coerceAtLeast(0.97f)),
-        chipBg = base.chipBg.copy(alpha =
-            base.chipBg.alpha.coerceAtLeast(0.97f)),
-        tileBg = base.tileBg.copy(alpha =
-            base.tileBg.alpha.coerceAtLeast(0.97f)),
-        tileCellBg = base.tileCellBg.copy(alpha =
-            base.tileCellBg.alpha.coerceAtLeast(0.97f)),
-        iconBg = base.iconBg.copy(alpha =
-            base.iconBg.alpha.coerceAtLeast(0.97f)))
-        else base
+    val opaqued = if (reduceTransparency) plated.copy(
+        sheet = plated.sheet.copy(alpha =
+            plated.sheet.alpha.coerceAtLeast(0.97f)),
+        dockBg = plated.dockBg.copy(alpha =
+            plated.dockBg.alpha.coerceAtLeast(0.97f)),
+        searchBarBg = plated.searchBarBg.copy(alpha =
+            plated.searchBarBg.alpha.coerceAtLeast(0.97f)),
+        chipBg = plated.chipBg.copy(alpha =
+            plated.chipBg.alpha.coerceAtLeast(0.97f)),
+        tileBg = plated.tileBg.copy(alpha =
+            plated.tileBg.alpha.coerceAtLeast(0.97f)),
+        tileCellBg = plated.tileCellBg.copy(alpha =
+            plated.tileCellBg.alpha.coerceAtLeast(0.97f)),
+        iconBg = plated.iconBg.copy(alpha =
+            plated.iconBg.alpha.coerceAtLeast(0.97f)))
+        else plated
     val tinted = if (backgroundTint != null)
         applyBackgroundTint(opaqued, backgroundTint)
         else opaqued
@@ -3088,7 +3120,11 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         onIsland = Color(0xFF1C1C1E),
         searchBarBg = Color.White.copy(alpha = .97f), chipBg = Color(0xFFE9EAF0),
         chipSelectedBg = Color(0xFF1C1C1E), chipSelectedFg = Color.White,
-        border = Color.Black.copy(alpha = .14f),
+        // v227 (S-CONTRAST, M-HAIRLINE): the border
+        // token rises to the delta addendum §4
+        // hairline floor in the light register —
+        // onSheet @ .20 (was Black @ .14).
+        border = Color(0xFF1C1C1E).copy(alpha = .20f),
         gradientTop = Color(0xFFEEF1F6), gradientBottom = Color(0xFFDDE3EC), isLight = true,
         homeText = Color(0xFF1C1C1E),
         homeDim = Color(0xFF1C1C1E).copy(alpha = .66f),
@@ -3171,7 +3207,11 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         chipBg = Color(0xFFE9E9ED).copy(alpha = .82f),
         chipSelectedBg = Color(0xFF1C1C1E),
         chipSelectedFg = Color.White,
-        border = Color.Black.copy(alpha = .12f),
+        // v227 (S-CONTRAST, M-HAIRLINE): border
+        // token to the §4 floor — onSheet @ .20
+        // (was Black @ .12); the frostedGlass fine
+        // border moves with it (Icons.kt).
+        border = Color(0xFF1C1C1E).copy(alpha = .20f),
         gradientTop = Color(0xFFEEF0F3).copy(alpha = .78f),
         gradientBottom = Color(0xFFE2E8F0).copy(alpha = .84f),
         isLight = true,
@@ -3248,6 +3288,42 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         border = Color.White.copy(alpha = .38f),
         gradientTop = Color(0xFF141A26), gradientBottom = Color(0xFF0B0E14))
 }
+/** v227 (S-CONTRAST, M-SHADOW — Design's light
+ *  contrast study 2026-12-28 §2/§5): category
+ *  tiles and the dock take the tokens elevation
+ *  LEVEL 2 spec in the light register only —
+ *  tokens.json elevation.levels.2: blur 12,
+ *  offsetY 4, shadow colour 0D0F1A at .10 (spot)
+ *  + .06 (ambient). In Compose terms the tier is
+ *  a 6dp shadow with the ambient/spot shadow
+ *  colours set to the level-2 colour, carried
+ *  as Modifier.shadow at the surfaces (this
+ *  material3 version's Surface has no
+ *  shadow-colour parameters) — an
+ *  unspecified-colour Material shadow on a
+ *  near-white field is the invisible kind, so
+ *  the colour is part of the spec. Dark register:
+ *  tiles keep no shadow and the dock keeps its
+ *  shipped 4dp with default colours —
+ *  no new shadow on dark, per the study. */
+const val CONTRAST_SHADOW_BLUR = 12
+const val CONTRAST_SHADOW_OFFSET_Y = 4
+const val CONTRAST_SHADOW_SPOT_ALPHA = 0.10f
+const val CONTRAST_SHADOW_AMBIENT_ALPHA = 0.06f
+val CONTRAST_SHADOW_RGB: Color = Color(0xFF0D0F1A)
+fun contrastTileShadowElevationDp(theme: DuoTheme): Float =
+    if (theme.isLight) 6f else 0f
+fun contrastDockShadowElevationDp(theme: DuoTheme): Float =
+    if (theme.isLight) 6f else 4f
+fun contrastShadowSpot(theme: DuoTheme): Color =
+    if (theme.isLight) CONTRAST_SHADOW_RGB
+        .copy(alpha = CONTRAST_SHADOW_SPOT_ALPHA)
+    else Color.Black
+fun contrastShadowAmbient(theme: DuoTheme): Color =
+    if (theme.isLight) CONTRAST_SHADOW_RGB
+        .copy(alpha = CONTRAST_SHADOW_AMBIENT_ALPHA)
+    else Color.Black
+
 val LocalDuoTheme = compositionLocalOf { duoTheme("duo") }
 
 /** v70: default text style carrying the wallpaper-text
@@ -7169,6 +7245,17 @@ fun FolderIcon(folder: AppFolder, apps: List<AppEntry>, showLabel: Boolean,
             // tile + wider column padding than AppIcon).
             Box(Modifier.size((iconSize * 0.94f).dp)
                 .aspectRatio(1f)
+                // v227 (S-CONTRAST, M-SHADOW): the
+                // folder frame is a Box, not a
+                // Surface — the same level-2 tier
+                // rides as a draw shadow (0 on
+                // dark, as shipped). Paints outside
+                // the bounds; layout unchanged.
+                .shadow(contrastTileShadowElevationDp(theme).dp,
+                    currentIconShape(),
+                    ambientColor =
+                        contrastShadowAmbient(theme),
+                    spotColor = contrastShadowSpot(theme))
                 .clip(currentIconShape())
                 .background(theme.tileBg)
                 .border(1.dp, theme.border, currentIconShape())
@@ -8074,9 +8161,27 @@ fun DockBar(favourites: List<AppEntry>, recents: List<AppEntry>, vertical: Boole
         color = if (frameless) Color.Transparent
                 else if (dockHover) LocalDuoTheme.current.accent.copy(alpha = .38f)
                 else LocalDuoTheme.current.dockBg,
-        shadowElevation = if (frameless) 0.dp
-            else if (dockHover) 12.dp else 4.dp,
+        // v227 (S-CONTRAST, M-SHADOW): the dock
+        // takes the tokens level-2 spec in the
+        // light register (6dp + the level-2
+        // colour); dark keeps its shipped 4dp.
+        // This material3 version's Surface has
+        // no shadow-colour parameters, so the
+        // whole spec rides as a Modifier.shadow
+        // on the chain below and the Surface's
+        // own elevation stays 0 — one shadow,
+        // coloured as specified. Hover and
+        // frameless behaviour unchanged.
         modifier = Modifier.scale(if (dockHover) 1.05f else 1f)
+            .shadow(if (frameless) 0.dp
+                    else if (dockHover) 12.dp
+                    else contrastDockShadowElevationDp(
+                        LocalDuoTheme.current).dp,
+                RoundedCornerShape(26.dp),
+                ambientColor = contrastShadowAmbient(
+                    LocalDuoTheme.current),
+                spotColor = contrastShadowSpot(
+                    LocalDuoTheme.current))
             .onGloballyPositioned { coords ->
                 DropZones.dockBounds = coords.boundsInRoot()
                 DropZones.dockVertical = vertical
@@ -8272,9 +8377,25 @@ fun SearchDots(vertical: Boolean, dotColour: Color = Color.Unspecified,
     Surface(shape = RoundedCornerShape(26.dp),
         color = if (frameless) Color.Transparent
             else LocalDuoTheme.current.dockBg,
-        shadowElevation = if (frameless) 0.dp else 10.dp,
+        // v227 (S-CONTRAST, M-SHADOW): the pill
+        // already carries elevation above the
+        // tier (10dp, kept); it takes the
+        // level-2 shadow COLOUR in the light
+        // register so its shadow is the visible
+        // kind on a near-white field. As with
+        // the main dock, the spec rides as a
+        // Modifier.shadow (this material3
+        // Surface has no shadow-colour
+        // parameters) and the Surface's own
+        // elevation stays 0.
         modifier = Modifier.size(if (vertical) 54.dp else 104.dp,
                 if (vertical) 104.dp else 54.dp)
+            .shadow(if (frameless) 0.dp else 10.dp,
+                RoundedCornerShape(26.dp),
+                ambientColor = contrastShadowAmbient(
+                    LocalDuoTheme.current),
+                spotColor = contrastShadowSpot(
+                    LocalDuoTheme.current))
             .border(if (frameless) 0.dp else 1.dp,
                 if (frameless) Color.Transparent
                 else LocalDuoTheme.current.border,
@@ -12929,6 +13050,21 @@ fun CategoryTile(category: String, inCat: List<AppEntry>, onOpen: () -> Unit, on
       Box {
         Surface(shape = RoundedCornerShape(26.dp), color = tileSurface,
             modifier = Modifier.aspectRatio(1f).fillMaxWidth().scale(tileScale)
+                // v227 (S-CONTRAST, M-SHADOW):
+                // token elevation level 2 in the
+                // light register; 0 on dark, as
+                // shipped. Rides as Modifier
+                // .shadow — this material3
+                // version's Surface has no
+                // shadow-colour parameters, and
+                // the colour is part of the spec.
+                .shadow(
+                    contrastTileShadowElevationDp(theme).dp,
+                    RoundedCornerShape(26.dp),
+                    ambientColor =
+                        contrastShadowAmbient(theme),
+                    spotColor =
+                        contrastShadowSpot(theme))
                 .frostedGlass(LocalDuoTheme.current, 26f)
                 // v14 Suggested tile: subtle accent ring, same tile look.
                 .border(if (highlight) 1.5.dp else 1.dp,
@@ -13316,6 +13452,17 @@ fun HiddenCategoryTile(count: Int, onOpen: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = RoundedCornerShape(26.dp), color = theme.tileBg,
             modifier = Modifier.aspectRatio(1f).fillMaxWidth()
+                // v227 (S-CONTRAST, M-SHADOW):
+                // same level-2 tier as
+                // CategoryTile, as a Modifier
+                // .shadow (see there for why).
+                .shadow(
+                    contrastTileShadowElevationDp(theme).dp,
+                    RoundedCornerShape(26.dp),
+                    ambientColor =
+                        contrastShadowAmbient(theme),
+                    spotColor =
+                        contrastShadowSpot(theme))
                 .border(1.dp, theme.border, RoundedCornerShape(26.dp))
                 .frostedGlass(theme, 26f)
                 .clickable { onOpen() }
@@ -16830,7 +16977,13 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         intentPage = null }
     BackHandler(enabled = sub != null &&
         !(sub == "intent" && intentPage != null)) { sub = null }
-    BackHandler(enabled = sub == null && section != null && !twoPane) {
+    // v227 (S-BACKFIX): the section-level step's
+    // condition is the extracted sectionBackSteps —
+    // single-pane only BY DESIGN: in two-pane the
+    // home list is co-visible, there is no hidden
+    // level to step to, and Back exits (HQ ruling
+    // 28 Dec 20:08; pinned in SettingsTree.kt).
+    BackHandler(enabled = sectionBackSteps(section, sub, twoPane)) {
         section = null }
     // Top categories from the settings tree (SettingsTree.kt).
     val categories = settingsTree.map {
@@ -18831,6 +18984,18 @@ fun HiddenAppsScreen(prefs: Prefs, apps: List<AppEntry>, onBack: () -> Unit) {
     var pinConfirm by remember { mutableStateOf("") }
     var settingPin by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // v227 (S-BACKFIX — settings back-nav audit
+    // 2026-12-28, same-class ruling): while the
+    // PIN-setup state is open, Back closes IT
+    // first instead of leaving the screen — the
+    // decision is the extracted hiddenAppsBack
+    // Target; composed after the unconditional
+    // handler above so it wins while enabled.
+    // Field clearing mirrors the setup's own
+    // Cancel button.
+    BackHandler(enabled =
+        hiddenAppsBackTarget(settingPin) == "closePinSetup") {
+        settingPin = false; error = null }
     // Relock on home gesture (screen also leaves, but belt and braces).
     LaunchedEffect(HomeResetRequest.counter) {
         if (HomeResetRequest.counter > 0) unlocked = prefs.hiddenLockMode == "none"

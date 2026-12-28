@@ -76,7 +76,7 @@ import java.io.File
  * the HANDOVER. The Launcher does not consume
  * the new surfaces yet; the executing tests
  * below prove they compiled in and answer per
- * their contracts, and coreVersionIs090
+ * their contracts, and coreVersionIs0110
  * records what ships.
  *
  * S2-capsule (folded in under the consolidation
@@ -216,16 +216,36 @@ class V226Test {
 
     // ---------- EXECUTING: the core carried ----------
 
-    /** v226 ships the shared-core tree's current
-     *  BookCore — 0.9.0, the newest (the tree
-     *  advanced from the v225-carried 0.8.0
-     *  while this build was in flight; verified
-     *  by reading BookCore.kt's VERSION in the
-     *  tree this build compiles from). The
-     *  re-vendor is S2-core; this pin records
-     *  what the shipped build carries. */
-    @Test fun coreVersionIs090() {
-        assertEquals("0.9.0",
+    /** v226 shipped the shared-core tree's
+     *  then-current BookCore — 0.9.0 (the tree
+     *  advanced from the v225-carried 0.8.0 while
+     *  that build was in flight; the re-vendor
+     *  was its S2-core).
+     *  v227: RENAMED coreVersionIs090 ->
+     *  coreVersionIs0110 — the tree advanced
+     *  TWICE while this build was in flight:
+     *  to 0.10.0 (the Fleet-Security brick: one
+     *  new additive module, FleetSecurityCore —
+     *  classification + integrity verdict
+     *  shapes; no ingest/fold/verify or
+     *  persisted-format change; all 17
+     *  pre-existing vector files byte-identical
+     *  per the brick's handover) and then, at
+     *  19:52 on 28 Dec, to 0.11.0 (§A
+     *  SecurityCore in its own module — NOT in
+     *  this app's source set, its consumption
+     *  stays Sync-build work — and §B
+     *  FeedbackCore's additive wiring in
+     *  profile-sync, a record class no shipped
+     *  app emits; all 18 baseline vector files
+     *  byte-identical, verified from this side
+     *  by md5). The re-vendor folds in as
+     *  v227's S-CORE under Barney's standing
+     *  core rule. Same reconciliation as every
+     *  prior bump, disclosed in the v227
+     *  HANDOVER. */
+    @Test fun coreVersionIs0110() {
+        assertEquals("0.11.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

@@ -21,6 +21,7 @@ import com.walhsys.bookcore.sync.WipeEpoch as CoreWipeEpoch
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -726,6 +727,27 @@ fun WipeSettings(prefs: Prefs) {
     var pin by remember { mutableStateOf("") }
     var wipeText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // v227 (S-BACKFIX — settings back-nav audit
+    // 2026-12-28): the stage machine was invisible
+    // to the Settings back ladder — at "auth" and
+    // at level-3 "confirm", Android Back abandoned
+    // the whole leaf and discarded the in-progress
+    // flow. Now Back at those stages steps to
+    // "pick", exactly like this flow's own Cancel
+    // buttons (same landing, same field clearing:
+    // pin/wipeText emptied, error cleared; the
+    // level and ticked choices are KEPT). The
+    // transition decision is the extracted pure
+    // wipeBackStepsToPick / wipeStageAfterBack
+    // (SettingsTree.kt), executed by V227Test.
+    // Composed inside the page, so while enabled
+    // it wins over the ladder's leaf handler.
+    // ("confirm" at levels 1-2 is an AlertDialog
+    // whose own dismiss already lands on "pick";
+    // "done" is terminal — neither is intercepted.)
+    BackHandler(enabled = wipeBackStepsToPick(stage)) {
+        stage = wipeStageAfterBack(stage)
+        pin = ""; wipeText = ""; error = null }
     var showExport by remember { mutableStateOf(false) }
     var doneStatus by remember {
         mutableStateOf<String?>(null) }

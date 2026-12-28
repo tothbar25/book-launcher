@@ -230,6 +230,47 @@ val intentEngineChildren: List<IntentChild> = listOf(
 fun intentChild(id: String?): IntentChild? =
     intentEngineChildren.firstOrNull { it.id == id }
 
+/** v227 (S-BACKFIX — settings back-nav audit
+ *  2026-12-28): the stage-level back transitions,
+ *  extracted pure so the exact paths are
+ *  JVM-testable (the audit could only static-trace
+ *  them while they lived as inline lambdas). The
+ *  composable handlers delegate to these.
+ *
+ *  The wipe flow's stages: Android Back at "auth"
+ *  or "confirm" steps back to "pick" — the same
+ *  landing as the flow's own Cancel buttons —
+ *  instead of abandoning the whole leaf. At
+ *  "pick" and at the terminal "done", Back is
+ *  not the wipe flow's to take. */
+fun wipeBackStepsToPick(stage: String): Boolean =
+    stage == "auth" || stage == "confirm"
+
+fun wipeStageAfterBack(stage: String): String =
+    if (wipeBackStepsToPick(stage)) "pick" else stage
+
+/** v227 (S-BACKFIX): the Settings ladder's
+ *  section-level step. Single-pane only — in
+ *  TWO-PANE the settings home list is co-visible
+ *  beside the section, so there is no hidden
+ *  level to step back to and Back falls through
+ *  to the root exit. That is DELIBERATE,
+ *  ruled conformant by design (HQ, 28 Dec
+ *  20:08) — do not "fix" it into a step. */
+fun sectionBackSteps(section: String?, sub: String?,
+        twoPane: Boolean): Boolean =
+    sub == null && section != null && !twoPane
+
+/** v227 (S-BACKFIX): Hidden apps PIN setup is a
+ *  sub-state of its screen: Back closes the
+ *  PIN-setup state first ("closePinSetup"); only
+ *  with it closed does Back leave the screen
+ *  ("exitScreen") — the same one-line pattern as
+ *  the wipe stages, per the audit's same-class
+ *  ruling. */
+fun hiddenAppsBackTarget(settingPin: Boolean): String =
+    if (settingPin) "closePinSetup" else "exitScreen"
+
 /** Which Intent Engine child a settings request names,
  *  if any. The old Sync / Your data pages live on as
  *  the network / data children. */

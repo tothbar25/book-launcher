@@ -1,41 +1,41 @@
-# Release notes v226 (0.226.0)
+# Release notes v227 (0.227.0)
 
 ## en-GB / en-US
-• The App Library background,
-fixed: the Library no longer
-paints its own solid sheet
-(the old near-solid fill that
-stopped short of the system
-bars and the dock rail). It
-now sits on Home's own
-background — your wallpaper
-under the same whitened wash
-the home screen wears —
-covered edge to edge.
-• Library labels follow Home's
-text family over that wash;
-dark schemes are unchanged.
-The pop-up Library over other
-apps keeps its own backdrop —
-a separate host decision,
-untouched here.
-• Also fixed: triggering the
-taskbar no longer makes the
-capsule pancake jump inward
-from its edge — the raise
-hands it straight back to its
-anchored window, and the
-remembered dock edge can no
-longer be rewritten from a
-jumped-to position.
-• Shared Boo(k) core 0.9.0,
-folded in as its own section
-(the Bridge-Expiry brick:
-pure decision surfaces only —
-no sync behaviour, format or
-stored-data change).
+• Light colour schemes: white
+and near-white icons no longer
+vanish into the dock, the App
+Library's category cards or
+the cells inside them. The
+plate behind every icon is a
+step greyer, cards get a real
+edge and a soft shadow, and
+the pop-up Library's field
+steps down a tone. Dark
+schemes are unchanged;
+nothing moved or resized.
+• Intent Search (DuckDuckGo +
+Bing together in the search
+panel, sponsored results
+stripped) re-proven end to
+end: the shared module's full
+test suite re-run green, the
+fallback to your chosen
+provider re-checked — no
+chosen provider means no
+fallback row, never a dead
+button.
+• Settings back steps
+properly everywhere: in the
+data-wipe flow, Back from the
+identity check or the final
+confirmation returns to the
+choices screen (like Cancel,
+keeping your choices) instead
+of leaving the page; the
+hidden-apps PIN setup closes
+on Back first too.
 • No new permissions. Installs
-straight over v225.
+straight over v226.
 • Sideload-only build: Play
 stays on v222 until this has
 your verdict.

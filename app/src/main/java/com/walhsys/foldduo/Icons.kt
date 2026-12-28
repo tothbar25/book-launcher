@@ -54,7 +54,11 @@ fun Modifier.frostedGlass(theme: DuoTheme, radiusDp: Float): Modifier =
         // Fine border, low contrast.
         drawRoundRect(
             color = if (theme.glassLight)
-                Color.Black.copy(alpha = .10f)
+                // v227 (S-CONTRAST, M-HAIRLINE):
+                // the glasslight fine border aligns
+                // with the border token's move to
+                // the §4 floor (.10 -> .20).
+                Color.Black.copy(alpha = .20f)
                 else Color.White.copy(alpha = .16f),
             topLeft = Offset(0.5f, 0.5f),
             size = Size(size.width - 1f, size.height - 1f),

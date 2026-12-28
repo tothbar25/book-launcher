@@ -3,9 +3,8 @@ package com.walhsys.foldduo
 import com.walhsys.bookcore.rendezvous.RendezvousCandidate
 import com.walhsys.bookcore.rendezvous.deriveRendezvousSealKey
 import com.walhsys.bookcore.rendezvous.deriveRendezvousTagSeed
-import com.walhsys.bookcore.rendezvous.ed25519Sign
-import com.walhsys.bookcore.rendezvous.rendezvousBoardSigningInput
 import com.walhsys.bookcore.rendezvous.rendezvousTag
+import com.walhsys.bookcore.rendezvous.signRendezvousBoardItem
 import com.walhsys.bookcore.rendezvous.verifyRendezvousBoardItem
 import com.walhsys.bookcore.security.CallerClaim
 import com.walhsys.bookcore.security.CallerTrustReason
@@ -160,14 +159,18 @@ class V228Test {
         assertTrue(RendezvousAdapter.verifyItem(
             post.tag, post.window, post.value,
             post.signature))
-        // The pin: signing the same input with the
-        // tag seed instead of the pair secret
-        // produces a signature the tag rejects.
+        // The pin (the Vault adoption bug, in its
+        // exact shape): signRendezvousBoardItem
+        // takes the PAIR SECRET and derives the
+        // window tag seed itself — handing it the
+        // SEED where the secret belongs
+        // double-derives, and the tag rejects the
+        // result.
         val seed = RendezvousAdapter.tagSeed(secret,
             post.window)
-        val wrongSig = ed25519Sign(seed,
-            rendezvousBoardSigningInput(post.window,
-                post.value))
+        val wrongSig = signRendezvousBoardItem(seed,
+            RendezvousAdapter.NETWORK, post.window,
+            post.value)
         assertFalse(verifyRendezvousBoardItem(
             post.tag, post.window, post.value,
             wrongSig))
@@ -205,7 +208,11 @@ class V228Test {
             RendezvousAdapter.BDec(
                 RendezvousAdapter.benc(msg)).parse())
         assertNotNull(decoded)
-        assertEquals("get", decoded!!["q"])
+        // Bencode byte strings decode as ByteArray
+        // (the Vault BDec's shape, kept).
+        assertEquals("get", String(
+            decoded!!["q"] as ByteArray,
+            Charsets.UTF_8))
         val a = RendezvousAdapter.asMap(decoded["a"])!!
         assertEquals(42L, a["seq"])
         assertTrue((a["target"] as ByteArray)

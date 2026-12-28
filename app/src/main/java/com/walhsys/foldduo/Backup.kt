@@ -382,6 +382,14 @@ val BACKUP_DEVICE_KEYS = setOf(
     "syncProfileCipher", "syncProfileUpdatedAt",
     "syncReceiveProfile", "syncSiblingLink",
     "syncRevokedRecords",
+    // v228 fleet-security evidence + surfacing
+    // bookkeeping and rendezvous state (book_sync):
+    // per-device, never exported — the evidence is
+    // this device's verified history, the endpoints
+    // are this device's network view.
+    "syncFleetEvidence", "syncFleetNoticeSeen",
+    "syncPeerEndpoints", "syncRendezvousStatus",
+    "syncRendezvousPosted", "syncFleetIntegrity",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

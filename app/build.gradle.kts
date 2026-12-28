@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 233; versionName = "0.227.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 234; versionName = "0.228.0" }
     // v196 (Step 5.1): the shared core is compiled INTO this
     // app from its single home outside this repo
     // (~/workspace/ecosystem/shared-core/kotlin — modules
@@ -31,7 +31,21 @@ android {
                 // Launcher's own sync implementation is
                 // deleted step by step in this build; the
                 // production sync path becomes this module.
-                "../../ecosystem/shared-core/kotlin/profile-sync/src/main/kotlin")
+                "../../ecosystem/shared-core/kotlin/profile-sync/src/main/kotlin",
+                // v228 (S-SYNC): the rendezvous module
+                // (RendezvousCore) — the DHT pointer-board
+                // finding layer, consumed on the same
+                // source-set pattern. Finding only: no
+                // ingest, no merge, no sync authority.
+                "../../ecosystem/shared-core/kotlin/rendezvous/src/main/kotlin",
+                // v228 (S-CORE-CONSUME): the security-core
+                // module (SecurityCore, core 0.11.0 §A) —
+                // caller/family verification, the receiver
+                // door pattern, key-custody policy and the
+                // BookCrypto surface, consumed on the same
+                // pattern. (BookCrypto delegates to
+                // RendezvousCore's Ed25519, hence both.)
+                "../../ecosystem/shared-core/kotlin/security-core/src/main/kotlin")
         }
     }
     // v54: debug signing key persisted in the project. The

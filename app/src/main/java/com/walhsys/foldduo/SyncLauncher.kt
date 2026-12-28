@@ -53,6 +53,15 @@ import com.walhsys.bookcore.sync.verifyAutoJoinAck
 import com.walhsys.bookcore.sync.verifyAutoJoinProof
 import com.walhsys.bookcore.sync.verifyEcosystemAppAny
 import com.walhsys.bookcore.sync.withSiblingLink
+import com.walhsys.bookcore.security.CallerClaim
+import com.walhsys.bookcore.security.CallerTrust
+import com.walhsys.bookcore.security.DOOR_RATE_WINDOW_MS
+import com.walhsys.bookcore.security.ReceiverDoorAction
+import com.walhsys.bookcore.security.ReceiverDoorDecision
+import com.walhsys.bookcore.security.ReceiverDoorInput
+import com.walhsys.bookcore.security.receiverDoorDecision
+import com.walhsys.bookcore.security.verifyFamilyCaller
+import com.walhsys.bookcore.sync.parseSyncHeader
 
 import com.walhsys.bookcore.sync.CategoryCore
 import com.walhsys.bookcore.sync.EpochAction
@@ -261,6 +270,56 @@ class BookSyncStore(context: Context) {
         get() = sp.getString("syncAppRejectLog", "") ?: ""
         set(v) = sp.edit()
             .putString("syncAppRejectLog", v).apply()
+    // v228 (S-NOTICE): the fleet-security evidence
+    // store — verified updates from consumed packages,
+    // serialised by the core's own serialiseSyncUpdate,
+    // bounded and pruned (FleetSecurityLauncher).
+    // Local-only: never served, never exported.
+    var fleetEvidence: String
+        get() = sp.getString("syncFleetEvidence", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncFleetEvidence", v).apply()
+    // v228 (S-NOTICE): seen-tracking for fleet
+    // notices, "eventKey|seenAtMs" lines.
+    var fleetNoticeSeen: String
+        get() = sp.getString("syncFleetNoticeSeen", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncFleetNoticeSeen", v).apply()
+    // v228 (S-SYNC): rendezvous-discovered peer
+    // endpoints, "fingerprint=host:port" entries
+    // joined by ';' — the Vault's exact shape.
+    var peerEndpoints: String
+        get() = sp.getString("syncPeerEndpoints", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncPeerEndpoints", v).apply()
+    // v228 (S-SYNC): the last rendezvous round's
+    // plain status line ("" = nothing to report).
+    var rendezvousStatus: String
+        get() = sp.getString("syncRendezvousStatus", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncRendezvousStatus", v)
+            .apply()
+    // v228 (S-SYNC): last posted rendezvous window
+    // per peer, "fingerprint|window" lines — the
+    // window-cadence gate's memory (postDue).
+    var rendezvousPosted: String
+        get() = sp.getString("syncRendezvousPosted", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncRendezvousPosted", v)
+            .apply()
+    // v228 (S-NOTICE): the device-integrity standing
+    // verdict's surfacing bookkeeping:
+    // "stateOrdinal|epoch|surfacedEpoch|dismissedEpoch".
+    var fleetIntegrity: String
+        get() = sp.getString("syncFleetIntegrity", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncFleetIntegrity", v).apply()
     var logSeq: Long
         get() = sp.getLong("syncLogSeq", 0L)
         set(v) = sp.edit().putLong("syncLogSeq", v)
@@ -1638,6 +1697,51 @@ private fun joinSameDeviceAppsLocked(ctx: Context,
     return status
 }
 
+/** v228 (S-CORE-CONSUME): the platform adapter over
+ *  SecurityCore's ONE family-caller decision
+ *  (verifyFamilyCaller, core 0.11.0 §A surface 1).
+ *  This function only gathers PLATFORM facts —
+ *  the claimed package, the system-supplied calling
+ *  UID, the packages that UID owns, the claimed
+ *  package's owner UID (the Android 11+ visibility
+ *  fallback input) and the claimed package's
+ *  INSTALLED signing certificates — and hands them
+ *  to the core as a CallerClaim. The decision
+ *  (self refused first, registry, UID binding,
+ *  certificate pin) is the core's, identical in
+ *  every app; the wire answer for any untrusted
+ *  caller stays SYNC_REASON_CERT_MISMATCH (the
+ *  frozen interop vocabulary) and the core's
+ *  specific reason is recorded only in the
+ *  internal reject log at the call sites that log.
+ *  Input parity with the hand-rolled verifiedCaller
+ *  this replaces was verified case-by-case:
+ *  blank/self -> OWN_PACKAGE/UNKNOWN_PACKAGE ->
+ *  null; binding via uidPackages OR claimed-uid
+ *  equality; no certs -> null; any presented cert
+ *  matching the pin -> the app. */
+fun verifySyncCaller(ctx: Context,
+                     claimed: String,
+                     callerPackages: Collection<String>?,
+                     callingUid: Int): CallerTrust? {
+    if (claimed.isBlank()) return null
+    val packages = callerPackages?.toList()
+        ?: emptyList()
+    // The owner-UID fallback input is only needed
+    // when the UID's own package list does not
+    // already bind the claim (the old code's exact
+    // laziness); -1 = unknown/not installed.
+    val claimedUid = if (claimed in packages) -1
+        else try {
+            ctx.packageManager
+                .getPackageUid(claimed, 0)
+        } catch (e: Exception) { -1 }
+    val certs = installedCertsSha256(ctx, claimed)
+    return verifyFamilyCaller(LAUNCHER_PACKAGE,
+        CallerClaim(claimed, callingUid, packages,
+            claimedUid, certs))
+}
+
 /** Server half, shared by the bound service and
  *  the provider communicator. Caller identity is
  *  system-supplied (Binder calling UID, or
@@ -1673,42 +1777,22 @@ object SyncServerCore {
     private fun verifiedCaller(ctx: Context,
             claimed: String,
             callerPackages: Collection<String>?,
-            callingUid: Int): EcosystemApp? {
-        if (claimed.isBlank() ||
-                claimed == LAUNCHER_PACKAGE) return null
-        // System-supplied caller must be the claimed
-        // package. getPackagesForUid can be emptied
-        // by Android 11+ package-visibility filtering
-        // (the launcher was the only app without this
-        // fallback — Browser/Vault both have it, so
-        // binder HELLOs from genuine siblings could
-        // be refused here as "unverified"): fall back
-        // to the claimed package's owner UID matching
-        // the Binder calling UID, which Android
-        // itself supplies and cannot be spoofed.
-        var callerOk = callerPackages != null &&
-            claimed in callerPackages
-        if (!callerOk && callingUid > 0) {
-            val ownerUid = try {
-                ctx.packageManager
-                    .getPackageUid(claimed, 0)
-            } catch (e: Exception) { -1 }
-            callerOk = ownerUid == callingUid
-        }
-        if (!callerOk) return null
-        val certs = installedCertsSha256(ctx, claimed)
-        if (certs.isEmpty()) return null
-        return verifyEcosystemAppAny(claimed, certs)
-    }
+            callingUid: Int): EcosystemApp? =
+        verifySyncCaller(ctx, claimed, callerPackages,
+            callingUid)?.app
 
     fun hello(ctx: Context, claimed: String,
               pairing: String, nonceA: String,
               callerPackages: Collection<String>?,
               callingUid: Int = -1): HelloResult {
         val store = BookSyncStore(ctx)
-        ensureLinkVersionReset(ctx, store)
-        if (!store.syncEnabled || !store.autoEnabled)
-            return HelloResult(0, SYNC_REASON_PAUSED)
+        // v228 (S-CORE-CONSUME, audit F3): verify
+        // BEFORE the paused gate. An unverified
+        // caller now gets CERT_MISMATCH regardless
+        // of pause state — the old order leaked one
+        // bit (PAUSED vs CERT_MISMATCH told a bogus
+        // caller whether sync was on). A verified
+        // caller while paused still gets PAUSED.
         val app = verifiedCaller(ctx, claimed,
             callerPackages, callingUid)
         if (app == null) {
@@ -1717,6 +1801,9 @@ object SyncServerCore {
             return HelloResult(0,
                 SYNC_REASON_CERT_MISMATCH)
         }
+        ensureLinkVersionReset(ctx, store)
+        if (!store.syncEnabled || !store.autoEnabled)
+            return HelloResult(0, SYNC_REASON_PAUSED)
         val identity = parsePairingCode(pairing)
             ?: return HelloResult(0,
                 SYNC_REASON_PROOF_FAILED)
@@ -1752,17 +1839,21 @@ object SyncServerCore {
               callerPackages: Collection<String>?,
               callingUid: Int = -1): ProveResult {
         val store = BookSyncStore(ctx)
-        if (!store.syncEnabled || !store.autoEnabled) {
-            logSyncRejectCode(store, claimed,
-                SYNC_REASON_PAUSED)
-            return ProveResult(0, SYNC_REASON_PAUSED)
-        }
+        // v228 (S-CORE-CONSUME, audit F3): verify
+        // before the paused gate, exactly as in
+        // hello — no pause-state bit leaks to an
+        // unverified caller.
         if (verifiedCaller(ctx, claimed,
                 callerPackages, callingUid) == null) {
             logSyncRejectCode(store, claimed,
                 SYNC_REASON_CERT_MISMATCH)
             return ProveResult(0,
                 SYNC_REASON_CERT_MISMATCH)
+        }
+        if (!store.syncEnabled || !store.autoEnabled) {
+            logSyncRejectCode(store, claimed,
+                SYNC_REASON_PAUSED)
+            return ProveResult(0, SYNC_REASON_PAUSED)
         }
         val pend = takePendingChallenge(pending,
             claimed, nonceEcho)
@@ -1902,9 +1993,17 @@ class SyncProvider : ContentProvider() {
             "intent-sync-status" -> try {
                 // Presence only for a verified sibling
                 // (or ourselves); everyone else null.
+                // v228 (S-CORE-CONSUME): the sibling
+                // check routes through the core
+                // decision (verifySyncCaller); the
+                // self-presence policy stays explicit
+                // app-side, exactly as before — this
+                // app answers its own ping.
                 val app = caller?.let {
-                    verifyEcosystemAppAny(it,
-                        installedCertsSha256(ctx, it)) }
+                    if (it == LAUNCHER_PACKAGE) null
+                    else verifySyncCaller(ctx, it,
+                        listOf(it),
+                        Binder.getCallingUid())?.app }
                 // v162: ping always answers with a
                 // reason (shared contract) — silence
                 // read as no-answer and hid whether
@@ -2135,11 +2234,28 @@ fun pullStateLog(ctx: Context,
 private fun pullRefusal(ctx: Context,
                         caller: String?,
                         claimed: String): String? {
-    val verified = caller?.let {
-        verifyEcosystemAppAny(it,
-            installedCertsSha256(ctx, it)) }
-    if (caller == null || claimed != caller ||
-            verified == null)
+    // v228 (S-CORE-CONSUME): routed through the
+    // same core decision as hello/prove
+    // (verifySyncCaller). The provider's
+    // getCallingPackage() is system-supplied, so
+    // the claimed package IS the caller's package
+    // list of one; the Binder UID rides along for
+    // the core's fallback binding. One deliberate,
+    // core-mandated tightening over the old
+    // hand-rolled check: a SELF pull is now
+    // refused (OWN_PACKAGE) — the old code's
+    // verifyEcosystemAppAny would have served this
+    // app's own package. No in-family consumer
+    // calls it: outbound pulls target siblings
+    // only (named in the v228 HANDOVER).
+    val verified = if (caller == null ||
+            claimed != caller) null
+        else verifySyncCaller(ctx, claimed,
+            listOf(caller),
+            try { Binder.getCallingUid() }
+            catch (e: Exception) { -1 })
+            ?.takeIf { it.trusted }
+    if (verified == null)
         return SYNC_REASON_CERT_MISMATCH
     val store = BookSyncStore(ctx)
     if (!store.syncEnabled || !store.autoEnabled)
@@ -2583,6 +2699,14 @@ fun consumeSyncFromApp(ctx: Context,
                 // update before applying its record.
                 val verifiedUpdates = opened.updates
                     .filter { it.verify() }
+                // v228 (S-NOTICE): persist the
+                // verified updates as fleet-security
+                // evidence (bounded, local-only) —
+                // the classifier's honest input,
+                // since this app keeps record stores,
+                // not an update log.
+                recordFleetEvidence(store,
+                    verifiedUpdates)
                 // v159 stolen-device: revocations in
                 // this batch apply to the batch too,
                 // and later updates from a revoked
@@ -3094,8 +3218,63 @@ class SyncAppReceiver : BroadcastReceiver() {
             // the receiver too — while armed, a sync
             // broadcast starts no work at all.
             if (!syncWorkAllowed(ctx)) return
+            // A wake-only broadcast is not a shape
+            // this receiver serves (the core door's
+            // WAKE action belongs to receivers that
+            // run a wake handling; this one never
+            // has) — it returns silently, exactly as
+            // before v228. Named, not wired.
+            if (intent.getStringExtra(
+                    "bookSyncPackage") == null &&
+                    intent.hasExtra("bookSyncWake"))
+                return
             val pkg = intent
                 .getStringExtra("bookSyncPackage")
+            // v228 (S-CORE-CONSUME, audit F1): the
+            // core DOOR runs first, before any
+            // thread, parse beyond the envelope
+            // header, or state touch. A broadcast
+            // carries no trustworthy sender — the
+            // door spends only cheap shape facts
+            // and the header's CLAIM (a peer on
+            // record?) to decide whether verified
+            // ingest (step 2, consumeSyncFromApp —
+            // unchanged, it re-verifies everything)
+            // may be started at all. DROP_SILENTLY:
+            // no thread, no status write; only the
+            // deduped internal reject log records
+            // the door's reason, which the core
+            // contract expressly permits.
+            if (pkg != null) {
+                val store = BookSyncStore(ctx)
+                val header = parseSyncHeader(pkg)
+                val known = header != null &&
+                    autoAppPeers(store).any {
+                        it.identity.fingerprint ==
+                            header.sender.fingerprint }
+                val verdict = receiverDoorDecision(
+                    ReceiverDoorInput(
+                        ReceiverDoorAction.PACKAGE,
+                        payloadPresent =
+                            pkg.isNotBlank(),
+                        payloadBytes = pkg.length,
+                        headerParses = header != null,
+                        claimedSenderKnown = known,
+                        attemptsInWindow =
+                            doorAttemptCount(
+                                header?.sender
+                                    ?.fingerprint
+                                    ?: "unparseable")))
+                if (verdict.decision ==
+                        ReceiverDoorDecision
+                            .DROP_SILENTLY) {
+                    logSyncAppReject(store,
+                        "sync package dropped at " +
+                            "the door (" +
+                            verdict.reason + ")")
+                    return
+                }
+            }
             if (pkg.isNullOrBlank() ||
                     !pkg.startsWith("BOOKSYNC/"))
                 return
@@ -3121,6 +3300,40 @@ class SyncAppReceiver : BroadcastReceiver() {
     }
 }
 
+/** v228 (S-CORE-CONSUME, F1): adapter-side door
+ *  attempt counting — in-memory, per claimed
+ *  sender, over the core's DOOR_RATE_WINDOW_MS.
+ *  Returns the count of PRIOR attempts inside the
+ *  current window, then records this one. The
+ *  LIMIT is core policy (receiverDoorDecision);
+ *  only the bookkeeping lives here. */
+private val doorAttemptLock = Any()
+private val doorAttempts =
+    mutableMapOf<String, MutableList<Long>>()
+
+fun doorAttemptCount(senderKey: String): Int {
+    val now = System.currentTimeMillis()
+    synchronized(doorAttemptLock) {
+        val list = doorAttempts.getOrPut(senderKey) {
+            mutableListOf() }
+        list.removeAll { now - it >= DOOR_RATE_WINDOW_MS }
+        val prior = list.size
+        list.add(now)
+        if (doorAttempts.size > 64) {
+            // Bound the map itself: drop senders
+            // whose windows have fully expired.
+            val it = doorAttempts.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                e.value.removeAll {
+                    now - it >= DOOR_RATE_WINDOW_MS }
+                if (e.value.isEmpty()) it.remove()
+            }
+        }
+        return prior
+    }
+}
+
 /** Kick same-device sync: discover, auto-join,
  *  publish, refresh For now. Background, no UI. */
 fun kickSameDeviceSync(ctx: Context) {
@@ -3130,6 +3343,15 @@ fun kickSameDeviceSync(ctx: Context) {
             val store = BookSyncStore(ctx)
             joinSameDeviceApps(ctx, store)
             refreshBrowsingForNow(ctx, store)
+            // v228 (S-SYNC): one rendezvous round
+            // after the join — best-effort finding
+            // for paired cross-device peers. Every
+            // failure is swallowed inside the round;
+            // LAN/same-device sync works exactly as
+            // before with rendezvous entirely down.
+            try {
+                RendezvousTransport.round(ctx, store)
+            } catch (e: Throwable) { }
         } catch (e: Throwable) {
             // Sync must never break the launcher —
             // v216: Throwable, as in the receiver.

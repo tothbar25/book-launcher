@@ -602,6 +602,39 @@ fun SyncSettings(prefs: Prefs) {
     head("Your devices")
     body("This device · " +
         (store.deviceName.ifBlank { "Boo(k) Launcher" }))
+    // v228 (S-NOTICE): fleet-security surfacing.
+    // The standing device-integrity line for THIS
+    // device (the core's canonical wording,
+    // verbatim — a quiet line on this surface,
+    // never a pop-up, never blocking), then the
+    // classified fleet entries: warnings first,
+    // then new-device notices. Rendering this
+    // surface marks the notices seen (they stay
+    // listed as fleet history; the warning class
+    // stands while the unexplained state persists).
+    val integrity = remember(tick) {
+        refreshIntegrity(context, store) }
+    body(integrity.first.detail)
+    if (integrity.second) {
+        // The integrity notice is DUE (first
+        // detection, or a state change): this
+        // render is its one surfacing for this
+        // epoch — recorded, so it never nags.
+        LaunchedEffect(tick) {
+            markIntegritySurfaced(store) }
+        OutlinedButton(onClick = {
+            dismissIntegrityNotice(store); tick++ },
+            shape = RoundedCornerShape(50)) {
+            Text(tr("Dismiss"), color = theme.onSheet) }
+    }
+    val fleet = remember(tick) {
+        fleetSurfaceEntries(store) }
+    for (entry in fleet) {
+        body(if (entry.event.kind ==
+                FLEET_KIND_WARNING)
+            fleetWarningLine(entry.event)
+        else fleetNoticeLine(entry.event))
+    }
     if (paired.isEmpty())
         body("No other devices yet. Add one below with its QR code or pairing code.")
     for (d in paired) {

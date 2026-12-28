@@ -245,6 +245,7 @@ fun applyWipeLocally(ctx: Context,
         store.pairedDevices = "[]"
         store.browserRecords = ""
         store.foreignRecords = ""
+        clearFleetSecurityState(store)
         destroySyncIdentityKeys()
         // Fresh random identity; the wiped one
         // cannot rejoin.
@@ -304,6 +305,7 @@ fun applyWipeEpochScoped(ctx: Context,
         store.pairedDevices = "[]"
         store.browserRecords = ""
         store.foreignRecords = ""
+        clearFleetSecurityState(store)
         destroySyncIdentityKeys()
         // Fresh random identity; the wiped one
         // cannot rejoin.

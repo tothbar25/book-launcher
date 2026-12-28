@@ -192,6 +192,9 @@ val settingsTree: List<SettingsTop> = listOf(
             SettingsLeaf("support", "star", "Support Boo(k)",
                 "Voluntary tips via Google Play — every feature stays free.",
                 "support donate tip buy dev google play payment"),
+            SettingsLeaf("moreapps", "apps", "More Boo(k) apps",
+                "The rest of the family — open installed ones, get the others on Google Play.",
+                "more book apps family siblings browser vault keyboard wallet messenger ecosystem"),
             SettingsLeaf("version", "about", "Version",
                 "Which version of Boo(k) this is.",
                 "version about launcher"),
@@ -274,6 +277,7 @@ fun resolveSettingsPath(request: String?): Pair<String?, String?> {
         "wipe" -> "privacy" to "wipe"
         "locked" -> "privacy" to "locked"
         "support" -> "about" to "support"
+        "moreapps", "family" -> "about" to "moreapps"
         "diagnostics" -> "about" to "diagnostics"
         "about" -> "about" to null
         else -> if (settingsTop(request) != null)
@@ -403,6 +407,8 @@ val settingsControlIndex: List<SettingsControl> = listOf(
         "setup wizard first start rerun"),
     SettingsControl("about", "support", "Support Boo(k)",
         "support tip donate google play"),
+    SettingsControl("about", "moreapps", "More Boo(k) apps",
+        "more book apps family siblings browser vault keyboard wallet messenger ecosystem"),
     SettingsControl("about", "version", "Version",
         "version about build"),
     SettingsControl("about", "diagnostics", "Share diagnostics",

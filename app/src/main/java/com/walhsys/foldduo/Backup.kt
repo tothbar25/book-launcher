@@ -347,6 +347,10 @@ val BACKUP_DEVICE_KEYS = setOf(
     "pendingWidgetProvider", "lastLogicalPage",
     "setupWizardStep", "setupWizardForce",
     "setupWizardDone", "tutorialStep",
+    // v223 (S2): the cross-promo step's shown-once
+    // flag is device state — a restored backup must
+    // not resurrect (or pre-consume) the one showing.
+    "crossPromoStepShownV223",
     "gesturePromptShown", "taskbarShowcaseSeen",
     // Legacy crash-guard keys (now in book_crash) and
     // the purged weather diagnostic.

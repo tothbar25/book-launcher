@@ -43,7 +43,11 @@ class V196Test {
         // v222: 0.3.0 -> 0.4.0 with Engine's Step
         // 5.3 Brick B; same reconciliation,
         // disclosed in the v222 HANDOVER.
-        assertEquals("0.4.0",
+        // v223: 0.4.0 -> 0.6.0 after v222 sealed
+        // (0.5.0 = Q2 ReleaseState brick, 0.6.0 =
+        // Step 5.4 Brick C); same reconciliation,
+        // disclosed in the v223 HANDOVER.
+        assertEquals("0.6.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

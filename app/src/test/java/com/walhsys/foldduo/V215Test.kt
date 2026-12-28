@@ -69,8 +69,14 @@ class V215Test {
     // build's tree compiles; same recorded-value
     // reconciliation, disclosed in the v222
     // HANDOVER.
-    @Test fun coreVersionIs040() {
-        assertEquals("0.4.0",
+    // v223: renamed again — the canonical core
+    // moved 0.4.0 -> 0.5.0 (Q2 ReleaseState
+    // brick) -> 0.6.0 (Step 5.4 Brick C) after
+    // v222 sealed; same recorded-value
+    // reconciliation, disclosed in the v223
+    // HANDOVER.
+    @Test fun coreVersionIs060() {
+        assertEquals("0.6.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

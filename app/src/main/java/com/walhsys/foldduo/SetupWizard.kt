@@ -71,8 +71,19 @@ import androidx.lifecycle.LifecycleEventObserver
  *  permissions that matter (home app + capsule),
  *  the Live Capsule intro, done. Everything else
  *  (dock, look, gestures, learning, extras) lives in
- *  Settings and asks at first use. */
-const val WIZARD_TOTAL_STEPS = 4
+ *  Settings and asks at first use.
+ *
+ *  v223 (S2): 5 steps — the cross-promo step
+ *  (WIZARD_PROMO_STEP) sits between the capsule
+ *  intro and the summary: after Boo(k)'s own setup
+ *  is complete, shown ONCE, skippable in one tap
+ *  ("Not now"), never re-shown uninvited (spec
+ *  §2a/§4.4). */
+const val WIZARD_TOTAL_STEPS = 5
+
+/** v223 (S2): the cross-promo step's index. The
+ *  summary is always the last step. */
+const val WIZARD_PROMO_STEP = 3
 
 private fun notificationAccessGranted(context: Context): Boolean =
     IslandState.connected.value ||
@@ -90,9 +101,32 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
     // v21: resume where he left off — becoming the home app
     // relaunches the launcher, which used to refresh the wizard
     // back to step 1. The step is persisted in Prefs.
+    // v223 (S2): promoAlreadyShown is captured at
+    // THIS wizard session's start. Within the run
+    // that first shows the cross-promo step, Back
+    // and forward move through it normally; every
+    // later run skips it in both directions, and a
+    // persisted step parked on it lands on the
+    // summary instead (spec §4.4).
+    val promoAlreadyShown = remember { prefs.crossPromoStepShown }
     var step by remember { mutableIntStateOf(
-        prefs.setupWizardStep.coerceIn(0, WIZARD_TOTAL_STEPS - 1)) }
-    LaunchedEffect(step) { prefs.updateSetupWizardStep(step) }
+        prefs.setupWizardStep.coerceIn(0, WIZARD_TOTAL_STEPS - 1)
+            .let { if (it == WIZARD_PROMO_STEP && promoAlreadyShown)
+                WIZARD_TOTAL_STEPS - 1 else it }) }
+    fun stepForward(from: Int): Int {
+        var n = from + 1
+        if (n == WIZARD_PROMO_STEP && promoAlreadyShown) n++
+        return n.coerceAtMost(WIZARD_TOTAL_STEPS - 1) }
+    fun stepBack(from: Int): Int {
+        var n = from - 1
+        if (n == WIZARD_PROMO_STEP && promoAlreadyShown) n--
+        return n.coerceAtLeast(0) }
+    LaunchedEffect(step) {
+        prefs.updateSetupWizardStep(step)
+        // Shown = displayed: the step marks itself
+        // the moment it is on screen.
+        if (step == WIZARD_PROMO_STEP)
+            prefs.markCrossPromoStepShown() }
     // Permission statuses refresh when returning from Android settings.
     var resumeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -118,7 +152,7 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
     val overlayGranted = remember(resumeTick) { Settings.canDrawOverlays(context) }
     val totalSteps = WIZARD_TOTAL_STEPS
     fun finish() { prefs.completeSetupWizard(); onFinish() }
-    BackHandler { if (step > 0) step-- else finish() }
+    BackHandler { if (step > 0) step = stepBack(step) else finish() }
 
     @Composable
     fun StepHeader(glyph: String, title: String, body: String) {
@@ -347,6 +381,21 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                             color = theme.onSheet.copy(alpha = .68f),
                             fontSize = 12.sp)
                     }
+                    3 -> {
+                        // v223 (S2): the cross-promo
+                        // step (spec §2a) — the
+                        // family deck after Boo(k)'s
+                        // own setup, shown once,
+                        // "Not now" in the nav row
+                        // skips it. The deck renders
+                        // its own §5.1 intro.
+                        Text(tr("Meet the family"),
+                            color = theme.onSheet, fontSize = 27.sp,
+                            lineHeight = 33.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(14.dp))
+                        CrossPromoSetupStep()
+                    }
                     else -> {
                         StepHeader("check", "You're set up",
                             tr("That's everything essential. The dock, the look, gestures and learning all live in Settings — change anything any time, and Boo(k) will ask when a feature first needs a permission."))
@@ -378,16 +427,21 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
             // Navigation: Back / Skip (permission + home steps) / Continue
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (step > 0) OutlinedButton(onClick = { step-- },
+                if (step > 0) OutlinedButton(onClick = { step = stepBack(step) },
                     shape = RoundedCornerShape(50)) {
                     Text(tr("Back"), color = theme.onSheet) }
                 Spacer(Modifier.weight(1f))
                 if (step == 0) TextButton(onClick = { finish() }) {
                     Text(tr("Skip setup"), color = theme.onSheet.copy(alpha = .8f)) }
-                if (step in 1 until totalSteps - 1) TextButton(onClick = { step++ }) {
-                    Text(tr("Skip for now"), color = theme.onSheet.copy(alpha = .8f)) }
+                if (step in 1 until totalSteps - 1) TextButton(onClick = { step = stepForward(step) }) {
+                    // v223 (S2): on the cross-promo
+                    // step the skip is the spec's
+                    // "Not now" (§5.1).
+                    Text(tr(if (step == WIZARD_PROMO_STEP) "Not now"
+                        else "Skip for now"),
+                        color = theme.onSheet.copy(alpha = .8f)) }
                 Button(onClick = {
-                    if (step >= totalSteps - 1) finish() else step++
+                    if (step >= totalSteps - 1) finish() else step = stepForward(step)
                 }, shape = RoundedCornerShape(50)) {
                     Text(tr(when (step) {
                         0 -> "Get started"

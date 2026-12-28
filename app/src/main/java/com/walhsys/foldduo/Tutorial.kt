@@ -87,6 +87,11 @@ fun TutorialScreen(onClose: () -> Unit) {
     // lands on the contents/main page; the saved step
     // is highlighted there with a Resume button.
     var showContents by remember { mutableStateOf(true) }
+    // v223 (S2): the tutorial's cross-promo section
+    // (spec §2b) — a contents entry of its own,
+    // outside the step flow: the step counter,
+    // progress and saved step stay the tutorial's.
+    var showTogether by remember { mutableStateOf(false) }
     fun saveStep(s: Int) {
         step = s
         sp.edit().putInt("tutorialStep", s).apply()
@@ -104,6 +109,7 @@ fun TutorialScreen(onClose: () -> Unit) {
     }
     BackHandler {
         when {
+            showTogether -> showTogether = false
             showContents -> onClose()
             step > 0 -> saveStep(step - 1)
             else -> onClose()
@@ -117,8 +123,8 @@ fun TutorialScreen(onClose: () -> Unit) {
                 Text(tr("Tutorial"), color = theme.onSheet,
                     fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                if (!showContents) TextButton(
-                    onClick = { showContents = true }) {
+                if (!showContents || showTogether) TextButton(
+                    onClick = { showTogether = false; showContents = true }) {
                     Text(tr("Contents"),
                         color = theme.onSheet.copy(alpha = .8f)) }
                 Text("${step + 1} / $total",
@@ -134,7 +140,36 @@ fun TutorialScreen(onClose: () -> Unit) {
                     .clip(RoundedCornerShape(50))
                     .background(theme.accent))
             }
-            if (showContents) {
+            if (showTogether) {
+                // v223 (S2): the "Works better
+                // together" deck (spec §2b) — the
+                // full sibling shelf incl. the
+                // forward group and the explainer.
+                val togetherScroll = rememberScrollState()
+                Column(Modifier.weight(1f)
+                    .verticalScrollEdgeFade(togetherScroll)
+                    .verticalScroll(togetherScroll)) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(tr("Works better together"),
+                        color = theme.onSheet,
+                        fontSize = 24.sp, lineHeight = 30.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    CrossPromoTutorialSection()
+                    Spacer(Modifier.height(16.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(10.dp)) {
+                    TextButton(onClick = { showTogether = false }) {
+                        Text(tr("Contents"),
+                            color = theme.onSheet.copy(alpha = .8f)) }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { finish() },
+                        shape = RoundedCornerShape(50)) {
+                        Text(tr("Finish")) }
+                }
+            } else if (showContents) {
                 val contentsScroll = rememberScrollState()
                 Column(Modifier.weight(1f)
                     .verticalScrollEdgeFade(contentsScroll)
@@ -194,6 +229,32 @@ fun TutorialScreen(onClose: () -> Unit) {
                         }
                         Spacer(Modifier.height(6.dp))
                     }
+                    // v223 (S2): the cross-promo
+                    // contents entry (spec §2b) —
+                    // opens the "Works better
+                    // together" deck; not a step.
+                    Text(tr("Works better together"),
+                        color = theme.accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(top = 14.dp, bottom = 6.dp))
+                    Row(Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(theme.onSheet
+                            .copy(alpha = .05f))
+                        .clickable { showTogether = true }
+                        .padding(horizontal = 14.dp,
+                            vertical = 12.dp),
+                        verticalAlignment =
+                            Alignment.CenterVertically) {
+                        DuoGlyph("apps", theme.onSheet, 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(tr("Works better together"),
+                            color = theme.onSheet,
+                            fontSize = 16.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement =

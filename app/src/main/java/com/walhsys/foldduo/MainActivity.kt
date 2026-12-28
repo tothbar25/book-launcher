@@ -259,6 +259,21 @@ class Prefs(context: Context) {
         setupWizardStep = step.coerceIn(0, 14)
         sp.edit().putInt("setupWizardStep", setupWizardStep).apply()
     }
+    // v223 (S2): the setup wizard's cross-promo
+    // step is shown ONCE — when it has been
+    // displayed, this flag is set and the wizard
+    // skips the step forever after (spec
+    // §2a/§4.4: never re-shown uninvited;
+    // re-running setup does not resurrect it).
+    // Device state, never exported (classified in
+    // Backup.kt's BACKUP_DEVICE_KEYS).
+    var crossPromoStepShown by mutableStateOf(
+        sp.getBoolean("crossPromoStepShownV223", false)); private set
+    fun markCrossPromoStepShown() {
+        if (crossPromoStepShown) return
+        crossPromoStepShown = true
+        sp.edit().putBoolean("crossPromoStepShownV223", true).apply()
+    }
     init {
         I18nState.applyChoice(
             sp.getString("languageChoiceV58", "system") ?: "system")
@@ -15578,92 +15593,122 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
                         val branchQ =
                             predictiveBranchQuery(
                                 predictions)
-                        // v219 (T1-D, D1 —
-                        // zero-query trace §5/§7):
-                        // the zero-query Likely
-                        // shelf renders OUTSIDE the
-                        // scrollable column below.
-                        // The verticalScroll ancestor
-                        // was the one element in
-                        // these rows' press path
-                        // with silent press-cancel
-                        // power (exposure convicted,
-                        // mechanism not — D2's
-                        // arrival lines are the
-                        // instrument that closes
-                        // it). The scroll region
-                        // starts beneath the shelf;
-                        // everything below it keeps
-                        // its scroll behaviour.
-                        if (branchQ.isEmpty() &&
-                            categoryFilter == null) {
-PredictivePredictionsSection(
-                                    "Likely right now",
-                                    predictions.items, apps,
-                                    ::onPredictionPick,
-                                    onPointerDown = { ap, pid, x, y ->
-                                        // v220 (S1d): the
-                                        // SYNCHRONOUS
-                                        // row-down line —
-                                        // written by the
-                                        // row's own pointer
-                                        // observer DURING
-                                        // the down's
-                                        // dispatch, not by
-                                        // a collector
-                                        // coroutine after
-                                        // it (v219's D2
-                                        // arrival line is
-                                        // superseded by
-                                        // this witness).
-                                        DiagLog.log(context,
-                                            rowDownLine(
-                                                predictionKindToken(
-                                                    ap.candidateId),
-                                                x.toInt(),
-                                                y.toInt()))
-                                        // v220 (S1a): the
-                                        // hold is set by
-                                        // the pointer path
-                                        // itself, in the
-                                        // same dispatch —
-                                        // no collector
-                                        // race remains.
-                                        predictionGate
-                                            .pointerDown(pid) },
-                                    onPointerUp = { _, pid ->
-                                        applyDeferredFromGate(
-                                            predictionGate
-                                                .pointerUp(pid)) },
-                                    onPressCancelInteraction = { cp ->
-                                        // v220 (S1d): the
-                                        // CANCEL line —
-                                        // the collector's
-                                        // silent path in
-                                        // v219 (it ended
-                                        // the gate and
-                                        // logged nothing).
-                                        DiagLog.log(context,
-                                            pressCancelLine(
-                                                predictionKindToken(
-                                                    cp.candidateId))) },
-                                    onPressCancelled = { cp ->
-                                        DiagLog.log(context,
-                                            pressOutcomeLine(
-                                                predictionKindToken(
-                                                    cp.candidateId),
-                                                false,
-                                                "none",
-                                                false)) },
-                                    maxRows =
-                                        wholePredictionRowsThatFit(
-                                            contentMaxDp.value
-                                                .toInt()))
-                        }
+                        // v223 (S1): the zero-query
+                        // Likely shelf is the scroll
+                        // column's FIRST content again
+                        // (below) — Barney's ruling
+                        // 27 Dec 23:32. This reverses
+                        // v219 T1-D's D1, which had
+                        // lifted the shelf OUT of the
+                        // column defensively during
+                        // the dead-tap hunt; the
+                        // convicted mechanism was
+                        // never the column — it was
+                        // the in-activity capsule
+                        // surface's hit-test
+                        // diversion, excluded in
+                        // v222 Block D and
+                        // device-proven by Barney's
+                        // pass. The whole panel
+                        // scrolls as one surface
+                        // again. KEPT from T1-D: D2's
+                        // press-arrival lines (the
+                        // v220 S1d synchronous
+                        // witnesses in the moved
+                        // call below) and D3's
+                        // zero-query episode in the
+                        // acceptance tests.
+                        // Pull gates: the sheet has
+                        // no pull detector —
+                        // homePullGestures hangs on
+                        // the home pages Box, which
+                        // the sheet (a LauncherRoot
+                        // sibling above it) never
+                        // traverses, so no gate
+                        // change was needed: a
+                        // vertical drag on the shelf
+                        // is claimed by this column's
+                        // own scroll, exactly like a
+                        // drag on the typed section,
+                        // and a scroll-claimed press
+                        // ends in the same
+                        // press-cancel witness. The
+                        // S-GATES home gates (dock
+                        // zone, native-scrollable
+                        // widgets, the home shelf's
+                        // pull exemption) are
+                        // untouched — they govern
+                        // the HOME surface, not
+                        // this sheet.
                         Column(Modifier.heightIn(max = contentMaxDp)
                             .verticalScrollWithEdgeFade(
                                 bottomFadeDp = 54f,
                                 armEndFadeUntilMeasured = true)) {
+                            if (branchQ.isEmpty() &&
+                                categoryFilter == null) {
+    PredictivePredictionsSection(
+                                        "Likely right now",
+                                        predictions.items, apps,
+                                        ::onPredictionPick,
+                                        onPointerDown = { ap, pid, x, y ->
+                                            // v220 (S1d): the
+                                            // SYNCHRONOUS
+                                            // row-down line —
+                                            // written by the
+                                            // row's own pointer
+                                            // observer DURING
+                                            // the down's
+                                            // dispatch, not by
+                                            // a collector
+                                            // coroutine after
+                                            // it (v219's D2
+                                            // arrival line is
+                                            // superseded by
+                                            // this witness).
+                                            DiagLog.log(context,
+                                                rowDownLine(
+                                                    predictionKindToken(
+                                                        ap.candidateId),
+                                                    x.toInt(),
+                                                    y.toInt()))
+                                            // v220 (S1a): the
+                                            // hold is set by
+                                            // the pointer path
+                                            // itself, in the
+                                            // same dispatch —
+                                            // no collector
+                                            // race remains.
+                                            predictionGate
+                                                .pointerDown(pid) },
+                                        onPointerUp = { _, pid ->
+                                            applyDeferredFromGate(
+                                                predictionGate
+                                                    .pointerUp(pid)) },
+                                        onPressCancelInteraction = { cp ->
+                                            // v220 (S1d): the
+                                            // CANCEL line —
+                                            // the collector's
+                                            // silent path in
+                                            // v219 (it ended
+                                            // the gate and
+                                            // logged nothing).
+                                            DiagLog.log(context,
+                                                pressCancelLine(
+                                                    predictionKindToken(
+                                                        cp.candidateId))) },
+                                        onPressCancelled = { cp ->
+                                            DiagLog.log(context,
+                                                pressOutcomeLine(
+                                                    predictionKindToken(
+                                                        cp.candidateId),
+                                                    false,
+                                                    "none",
+                                                    false)) },
+                                        maxRows =
+                                            wholePredictionRowsThatFit(
+                                                contentMaxDp.value
+                                                    .toInt()))
+                            }
                             if (branchQ.isEmpty() && categoryFilter == null) {
                                 // Suggested: ONE row by default, chevron
                                 // expands to the full grid (tasteful,
@@ -18105,6 +18150,15 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
 
         if (section == "about" && sub == "support")
             SettingsCard("about", "Support Boo(k)") { SupportBook() }
+        if (section == "about" && sub == "moreapps")
+            SettingsCard("apps", "More Boo(k) apps") {
+            // v223 (S2): the cross-promo shelf —
+            // the spec's Settings home for the
+            // sibling deck (spec §7), consuming
+            // the shared ReleaseState config via
+            // CrossPromo.kt. No local table.
+            CrossPromoShelf()
+        }
         if (section == "about" && sub == "wizard")
             SettingsCard("about", "Setup wizard") {
 

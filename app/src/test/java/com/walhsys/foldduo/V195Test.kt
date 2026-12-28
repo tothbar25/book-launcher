@@ -138,8 +138,15 @@ class V195Test {
             anyCouldntVerify = false, anyConnecting = false))
     }
 
-    @Test fun wizardIsFourSteps() {
-        assertEquals(4, WIZARD_TOTAL_STEPS)
+    // v223: renamed from wizardIsFourSteps — the
+    // wizard gains the cross-promo step (spec
+    // §2a: after the capsule intro, before the
+    // summary; shown once, "Not now" skips). The
+    // pin records the new shape; disclosed in
+    // the v223 HANDOVER.
+    @Test fun wizardIsFiveSteps() {
+        assertEquals(5, WIZARD_TOTAL_STEPS)
+        assertEquals(3, WIZARD_PROMO_STEP)
     }
 
     @Test fun everyLeafHasPlainSentenceSubtitle() {

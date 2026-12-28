@@ -834,12 +834,12 @@ class LibraryOverlayActivity : ComponentActivity() {
                                     if (sideDock)
                                         LIBRARY_RETRACT_CHIP_H_DP.dp
                                         else 28.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(handleFillColor(theme,
                                     isSystemInDarkTheme()))
                                 .border(1.5.dp, theme.accent
                                     .copy(alpha = .65f),
-                                    RoundedCornerShape(14.dp)),
+                                    RoundedCornerShape(16.dp)),
                                 contentAlignment =
                                     Alignment.Center) {
                                 if (sideDock) Column(

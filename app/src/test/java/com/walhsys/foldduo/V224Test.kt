@@ -122,8 +122,18 @@ class V224Test {
         updates: List<SyncUpdate>): List<SyncUpdate> =
         updates.filter { it.verify() }
 
-    @Test fun coreVersionIs061() {
-        assertEquals("0.6.1",
+    // v225: this pin recorded the version THIS
+    // build's subject shipped (0.6.1); the tree
+    // now compiles 0.8.0 (advanced past the
+    // commissioned 0.7.2 mid-build; additive
+    // token-parity on top), so the recorded value
+    // moves with it — the same recorded-value
+    // reconciliation as v215/v219/v222/v223/v224,
+    // disclosed in the v225 HANDOVER. The 0.6.1
+    // behaviours pinned below are unchanged in
+    // 0.8.0 (the frozen vectors reproduce them).
+    @Test fun coreVersionIs080() {
+        assertEquals("0.8.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

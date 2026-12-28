@@ -111,10 +111,24 @@ fun SegmentedChoice(title: String?,
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val segDp = (maxWidth.value - 6f -
                 (options.size - 1) * 3f) / options.size
+            // v225 (S2/L11, cosmetic remainder):
+            // the track is the scheme's chipBg
+            // (addendum L11 — under glass it is
+            // translucent and inherits the card's
+            // glass material; the selected pill,
+            // chipSelectedBg, is the opaque
+            // element in every scheme) and the
+            // selected fill animates on the
+            // effects spring. The padding
+            // convergence (3dp -> 4dp) STOPPED
+            // under Barney's layout freeze
+            // (28 Dec 11:48): track padding
+            // resizes the segments — layout, not
+            // finish. Shipped 3dp stays.
             Row(Modifier.fillMaxWidth()
                 .height(IntrinsicSize.Min)
                 .clip(RoundedCornerShape(28.dp))
-                .background(theme.nestedCardBg)
+                .background(theme.chipBg)
                 .border(1.dp, theme.border,
                     RoundedCornerShape(28.dp))
                 .padding(3.dp),
@@ -123,10 +137,15 @@ fun SegmentedChoice(title: String?,
                 options.forEach { (value, label) ->
                     val sel = selected == value
                     val shown = tr(label)
+                    val segFill by androidx.compose.animation
+                        .animateColorAsState(
+                            if (sel) theme.chipSelectedBg
+                                else Color.Transparent,
+                            expressiveEffects(),
+                            label = "segFill")
                     Box(Modifier.weight(1f).fillMaxHeight()
                         .clip(RoundedCornerShape(50))
-                        .background(if (sel) theme.chipSelectedBg
-                            else Color.Transparent)
+                        .background(segFill)
                         .clickable {
                             if (!sel) Haptics.toggle()
                             onPick(value) }

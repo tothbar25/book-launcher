@@ -397,6 +397,10 @@ fun BackgroundTintSlider(prefs: Prefs, systemDark: Boolean) {
                 Text(tr("Reset"), color = theme.link) }
     }
     androidx.compose.material3.Slider(
+        colors = androidx.compose.material3.SliderDefaults.colors(
+            thumbColor = theme.accent,
+            activeTrackColor = theme.accent,
+            inactiveTrackColor = theme.border),
         value = value,
         onValueChange = { v ->
             // Centre detent: snap to clear near 0.

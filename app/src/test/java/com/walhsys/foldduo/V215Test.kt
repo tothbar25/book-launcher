@@ -81,8 +81,15 @@ class V215Test {
     // now matches the shipped Vault form);
     // same recorded-value reconciliation,
     // disclosed in the v224 HANDOVER.
-    @Test fun coreVersionIs061() {
-        assertEquals("0.6.1",
+    // v225: renamed again — the canonical core
+    // moved 0.6.1 -> 0.8.0 in v225 (via the
+    // commissioned 0.7.2: 0.7.0 Brick C
+    // rotation surface, 0.7.1 the rotation-scan
+    // guard, 0.7.2 the lineage-resolved fold);
+    // same recorded-value reconciliation,
+    // disclosed in the v225 HANDOVER.
+    @Test fun coreVersionIs080() {
+        assertEquals("0.8.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 
@@ -451,19 +458,28 @@ class V215Test {
     // ---------- S4: theme parity ----------
 
     @Test fun bookSchemeResolves() {
+        // v225 (S2-delta) re-oracle, disclosed in
+        // the HANDOVER: the delta addendum
+        // re-targeted bookdark's surface to
+        // 0xFF201B42 and book-light's to
+        // 0xFFEFF1FF (they were 0xFF171A2B and
+        // White — near-duplicates of duo/light).
+        // The new values are pinned executably
+        // in V225Test's delta assertions
         val dark = duoTheme("book", themeMode = "dark")
-        assertEquals(Color(0xFF171A2B), dark.sheetSolid)
+        assertEquals(Color(0xFF201B42), dark.sheetSolid)
         assertEquals(Color(0xFFA2A8FF), dark.accent)
         assertFalse(dark.isLight)
         val light = duoTheme("book", themeMode = "light")
         assertTrue(light.isLight)
-        assertEquals(Color.White, light.sheetSolid)
+        assertEquals(Color(0xFFEFF1FF),
+            light.sheetSolid)
         assertEquals(Color(0xFF474ED1), light.accent)
         // System follows the system flag.
-        assertEquals(Color(0xFF171A2B),
+        assertEquals(Color(0xFF201B42),
             duoTheme("book", themeMode = "system",
                 systemDark = true).sheetSolid)
-        assertEquals(Color.White,
+        assertEquals(Color(0xFFEFF1FF),
             duoTheme("book", themeMode = "system",
                 systemDark = false).sheetSolid)
     }

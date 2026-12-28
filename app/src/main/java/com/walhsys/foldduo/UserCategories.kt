@@ -655,6 +655,10 @@ fun CategoriesSettingsSection(prefs: Prefs) {
     }
     deleting?.let { custom ->
         AlertDialog(onDismissRequest = { deleting = null },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Delete category")) },
             text = { Text(custom.name + "\n" +
                 tr("Apps in it go back to their automatic category.")) },

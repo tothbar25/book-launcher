@@ -395,6 +395,10 @@ fun IntentEngineSettings(prefs: Prefs) {
 
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(tr("Reset Intent Engine?")) },
         text = { Text(tr("Boo(k) will forget learned app patterns and suggestion feedback on this phone. This cannot be undone.")) },
         confirmButton = {
@@ -621,6 +625,10 @@ fun SyncSettings(prefs: Prefs) {
     revokeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { revokeTarget = null },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Revoke this device?")) },
             text = { Text(tr("Boo(k) apps and your other devices will reject sync updates from this device from now on, and it cannot rejoin with the same identity. Data it already synced stays. This cannot be undone — pair it again as a new device if it turns up.")) },
             confirmButton = {
@@ -874,6 +882,10 @@ fun IntentFeedbackDialog(app: AppEntry, apps: List<AppEntry>,
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(app.label) },
         text = {
             Column {

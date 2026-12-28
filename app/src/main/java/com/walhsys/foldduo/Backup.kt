@@ -1157,6 +1157,10 @@ fun BackupSettings() {
         val counts = backupSectionCounts(backup)
         AlertDialog(
             onDismissRequest = { pending = null },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
             title = { Text(
                 if (pendingIsUndo)
                     tr("Undo last import?")

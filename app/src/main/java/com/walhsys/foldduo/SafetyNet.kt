@@ -639,6 +639,10 @@ fun ResetUnitCard(unit: ResetUnit) {
         modifier = Modifier.padding(top = 8.dp))
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(tr("Reset this section") + "?") },
         text = { Text(
             tr(unit.title) + ": " + changed + " " +
@@ -768,6 +772,10 @@ fun SafetyNetSettings(onJump: (String, String) -> Unit) {
 
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(tr("Reset all changed") + "?") },
         text = {
             Column {
@@ -805,6 +813,10 @@ fun SafetyNetSettings(onJump: (String, String) -> Unit) {
         val snap = snapshots.firstOrNull { it.id == id }
         AlertDialog(
             onDismissRequest = { restoreId = null },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Restore snapshot?")) },
             text = { Text(
                 tr("This puts back the settings saved in this snapshot and restarts Boo(k). Your PIN and learned behaviour stay untouched.")) },

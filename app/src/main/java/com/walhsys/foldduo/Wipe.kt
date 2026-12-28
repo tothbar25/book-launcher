@@ -923,6 +923,10 @@ fun WipeSettings(prefs: Prefs) {
     if (stage == "confirm" && level != 3)
         AlertDialog(
             onDismissRequest = { stage = "pick" },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Wipe now?")) },
             text = { Text(tr(
                 "This wipes what you picked, in every Boo(k) app and paired device when they next sync. This cannot be undone.")) },

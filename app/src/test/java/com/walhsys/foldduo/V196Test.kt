@@ -51,7 +51,19 @@ class V196Test {
         // amendment (log-path canonical form);
         // same reconciliation, disclosed in the
         // v224 HANDOVER.
-        assertEquals("0.6.1",
+        // v225 (final): 0.6.1 -> 0.8.0 — the
+        // tree advanced past the commissioned
+        // 0.7.2 mid-build (0.8.0 = additive
+        // token-parity brick, frozen outputs
+        // unchanged, md5-verified from this
+        // side; see the v225 HANDOVER). The
+        // 0.7.2 content is what the bump was
+        // commissioned for: 0.7.0 Brick C
+        // rotation, 0.7.1 rotation-scan guard,
+        // 0.7.2 lineage-resolved fold); same
+        // reconciliation, disclosed in the
+        // v225 HANDOVER.
+        assertEquals("0.8.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

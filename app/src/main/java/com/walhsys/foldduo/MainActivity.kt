@@ -3090,17 +3090,20 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         scrimMid = Color.White.copy(alpha = .22f),
         scrimBottom = Color.White.copy(alpha = .48f))
     id == "blue" -> DuoTheme(
-        sheet = Color(0xFF0E1626).copy(alpha = .95f), sheetSolid = Color(0xFF0E1626), onSheet = Color.White,
+        // v225 (S2-delta §1.3): blue re-targeted —
+        // bg 04102A / surface 0A1C38 (was 070D18 /
+        // 0E1626, bg MCD 4 from duo).
+        sheet = Color(0xFF0A1C38).copy(alpha = .95f), sheetSolid = Color(0xFF0A1C38), onSheet = Color.White,
         accent = Color(0xFF4DA3FF), onAccent = Color(0xFF04101F), link = Color(0xFF8AB4F8),
-        dockBg = Color(0xFF13263F).copy(alpha = .94f), islandBg = Color(0xFF0A1220).copy(alpha = .96f),
+        dockBg = Color(0xFF13263F).copy(alpha = .94f), islandBg = Color(0xFF04102A).copy(alpha = .96f),
         onIsland = Color.White,
         searchBarBg = Color(0xFF0A1424).copy(alpha = .97f), chipBg = Color(0xFF1B3350),
         chipSelectedBg = Color(0xFF4DA3FF), chipSelectedFg = Color(0xFF04101F),
         border = Color(0xFF4DA3FF).copy(alpha = .32f),
-        gradientTop = Color(0xFF101B30), gradientBottom = Color(0xFF070D18),
+        gradientTop = Color(0xFF101B30), gradientBottom = Color(0xFF04102A),
         tileBg = Color(0xFF16293F).copy(alpha = .92f), iconBg = Color(0xFF1B3350).copy(alpha = .88f),
-        scrimTop = Color(0xFF070D18).copy(alpha = .40f), scrimMid = Color(0xFF070D18).copy(alpha = .22f),
-        scrimBottom = Color(0xFF070D18).copy(alpha = .50f))
+        scrimTop = Color(0xFF04102A).copy(alpha = .40f), scrimMid = Color(0xFF04102A).copy(alpha = .22f),
+        scrimBottom = Color(0xFF04102A).copy(alpha = .50f))
     id == "darker" -> DuoTheme( // v14 Boo(k) Darker: elements a shade darker, not AMOLED
         sheet = Color(0xFF0E0E10).copy(alpha = .96f), sheetSolid = Color(0xFF0E0E10),
         onSheet = Color.White,
@@ -3115,7 +3118,11 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         iconBg = Color(0xFF232327).copy(alpha = .90f))
     id == "glassdark" -> DuoTheme( // v56 Frosted Glass Dark (matte)
         sheet = Color(0xFF26282E).copy(alpha = .78f),
-        sheetSolid = Color(0xFF23252B).copy(alpha = .94f),
+        // v225 (S2-delta §1.3): the surface role
+        // takes the family's glassdark surface RGB
+        // 26282E (was the Browser variant tone
+        // 23252B); alpha .94 pinned unchanged (§2).
+        sheetSolid = Color(0xFF26282E).copy(alpha = .94f),
         onSheet = Color.White,
         accent = Color(0xFF7C8CFF), onAccent = Color.White,
         link = Color(0xFF9DB4FF),
@@ -3139,13 +3146,17 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         scrimBottom = Color.Black.copy(alpha = .36f),
         glass = true, glassLight = false)
     id == "glasslight" -> DuoTheme( // v56 Frosted Glass Light (matte)
-        sheet = Color(0xFFF4F4F6).copy(alpha = .82f),
-        sheetSolid = Color(0xFFF7F7F9).copy(alpha = .96f),
+        // v225 (S2-delta §1.3): glasslight
+        // re-targeted — bg E2E8F0 / surface
+        // F4F6F9 (was light's own field/surface);
+        // alphas pinned unchanged (§2).
+        sheet = Color(0xFFF4F6F9).copy(alpha = .82f),
+        sheetSolid = Color(0xFFF4F6F9).copy(alpha = .96f),
         onSheet = Color(0xFF1C1C1E),
         accent = Color(0xFF0B57D0), onAccent = Color.White,
         link = Color(0xFF0B57D0),
         dockBg = Color(0xFFF2F2F4).copy(alpha = .78f),
-        islandBg = Color(0xFFF7F7F9).copy(alpha = .88f),
+        islandBg = Color(0xFFF4F6F9).copy(alpha = .88f),
         onIsland = Color(0xFF1C1C1E),
         searchBarBg = Color(0xFFF4F4F6).copy(alpha = .84f),
         chipBg = Color(0xFFE9E9ED).copy(alpha = .82f),
@@ -3153,13 +3164,13 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         chipSelectedFg = Color.White,
         border = Color.Black.copy(alpha = .12f),
         gradientTop = Color(0xFFEEF0F3).copy(alpha = .78f),
-        gradientBottom = Color(0xFFDEE1E7).copy(alpha = .84f),
+        gradientBottom = Color(0xFFE2E8F0).copy(alpha = .84f),
         isLight = true,
         homeText = Color(0xFF1C1C1E),
         homeDim = Color(0xFF1C1C1E).copy(alpha = .72f),
         tileText = Color(0xFF1C1C1E),
         tileBg = Color(0xFFF2F2F4).copy(alpha = .74f),
-        tileCellBg = Color(0xFFF7F7F9).copy(alpha = .80f),
+        tileCellBg = Color(0xFFF4F6F9).copy(alpha = .80f),
         iconBg = Color.White.copy(alpha = .82f),
         scrimTop = Color.White.copy(alpha = .46f),
         scrimMid = Color.White.copy(alpha = .28f),
@@ -3170,31 +3181,41 @@ private fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = w
         // #0D0F1A, surface #171A2B, surfaceVariant
         // #1F2338, primary #A2A8FF, onPrimary #16182B,
         // primaryContainer #2D338A, onSurface #E0E3FF).
-        sheet = Color(0xFF171A2B).copy(alpha = .97f), sheetSolid = Color(0xFF171A2B),
+        // v225 (S2-delta §1.3): book re-targeted —
+        // bg 14112E / surface 201B42 (was 0D0F1A /
+        // 171A2B, MCD 6/4 from duo — the trace's
+        // headline invisibility). Variant roles
+        // (dockBg/chipBg 1F2338) are not pair-floor
+        // surfaces and do not move.
+        sheet = Color(0xFF201B42).copy(alpha = .97f), sheetSolid = Color(0xFF201B42),
         onSheet = Color(0xFFE0E3FF),
         accent = Color(0xFFA2A8FF), onAccent = Color(0xFF16182B), link = Color(0xFFA2A8FF),
-        dockBg = Color(0xFF1F2338).copy(alpha = .92f), islandBg = Color(0xFF0D0F1A).copy(alpha = .97f),
+        dockBg = Color(0xFF1F2338).copy(alpha = .92f), islandBg = Color(0xFF14112E).copy(alpha = .97f),
         onIsland = Color(0xFFE0E3FF),
         searchBarBg = Color(0xFF171A2B).copy(alpha = .97f), chipBg = Color(0xFF1F2338),
         chipSelectedBg = Color(0xFF2D338A), chipSelectedFg = Color(0xFFE0E3FF),
         border = Color(0xFFA2A8FF).copy(alpha = .25f),
-        gradientTop = Color(0xFF141828), gradientBottom = Color(0xFF0D0F1A),
-        tileBg = Color(0xFF1F2338).copy(alpha = .92f), tileCellBg = Color(0xFF171A2B).copy(alpha = .94f),
+        gradientTop = Color(0xFF141828), gradientBottom = Color(0xFF14112E),
+        tileBg = Color(0xFF1F2338).copy(alpha = .92f), tileCellBg = Color(0xFF201B42).copy(alpha = .94f),
         iconBg = Color(0xFF1F2338).copy(alpha = .88f),
-        scrimTop = Color(0xFF0D0F1A).copy(alpha = .40f), scrimMid = Color(0xFF0D0F1A).copy(alpha = .22f),
-        scrimBottom = Color(0xFF0D0F1A).copy(alpha = .50f))
+        scrimTop = Color(0xFF14112E).copy(alpha = .40f), scrimMid = Color(0xFF14112E).copy(alpha = .22f),
+        scrimBottom = Color(0xFF14112E).copy(alpha = .50f))
     id == "booklight" -> DuoTheme( // v215: the Browser's Boo(k) scheme, light
         // (bg #F6F7FB, surface #FFFFFF, surfaceVariant
         // #EEF0F7, primary #474ED1).
-        sheet = Color.White.copy(alpha = .94f), sheetSolid = Color.White,
+        // v225 (S2-delta §1.3): book-light
+        // re-targeted — bg E8EBFF / surface
+        // EFF1FF (was F6F7FB / FFFFFF — literally
+        // light with a different accent, MCD 0).
+        sheet = Color(0xFFEFF1FF).copy(alpha = .94f), sheetSolid = Color(0xFFEFF1FF),
         onSheet = Color(0xFF1B1E2E),
         accent = Color(0xFF474ED1), onAccent = Color.White, link = Color(0xFF474ED1),
-        dockBg = Color.White.copy(alpha = .92f), islandBg = Color.White.copy(alpha = .96f),
+        dockBg = Color.White.copy(alpha = .92f), islandBg = Color(0xFFEFF1FF).copy(alpha = .96f),
         onIsland = Color(0xFF1B1E2E),
         searchBarBg = Color.White.copy(alpha = .97f), chipBg = Color(0xFFEEF0F7),
         chipSelectedBg = Color(0xFF474ED1), chipSelectedFg = Color.White,
         border = Color(0xFF474ED1).copy(alpha = .22f),
-        gradientTop = Color(0xFFEEF0F7), gradientBottom = Color(0xFFF6F7FB), isLight = true,
+        gradientTop = Color(0xFFEEF0F7), gradientBottom = Color(0xFFE8EBFF), isLight = true,
         homeText = Color(0xFF1B1E2E),
         homeDim = Color(0xFF1B1E2E).copy(alpha = .66f),
         tileText = Color(0xFF1B1E2E),
@@ -3663,6 +3684,9 @@ fun LauncherRoot(prefs: Prefs, widgetHost: AppWidgetHost) {
                 BatteryExemption.markAsked(context)
                 batteryPromptOpen = false },
             containerColor = LocalDuoTheme.current.sheetSolid,
+            titleContentColor = LocalDuoTheme.current.onSheet,
+            textContentColor = LocalDuoTheme.current.onSheet,
+            shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Let Boo(k) stay alive in the background?")) },
             text = { Text(tr("Android's battery saver can stop Boo(k) while you use other apps, so coming home can look like a reload. Exempting Boo(k) from battery optimisation helps it stay ready. This is Android's own switch — Boo(k) gains no other access, and you can change it any time in Settings › About & access › Battery exemption.")) },
             confirmButton = {
@@ -9576,6 +9600,10 @@ fun HomeScreen(args: HomeScreenArgs) {
     if (addAppsOpen) AddAppsDialog(prefs, apps, editPage) { addAppsOpen = false }
     if (confirmRemovePage) AlertDialog(
         onDismissRequest = { confirmRemovePage = false },
+        containerColor = LocalDuoTheme.current.sheetSolid,
+        titleContentColor = LocalDuoTheme.current.onSheet,
+        textContentColor = LocalDuoTheme.current.onSheet,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(tr("Remove this page?")) },
         text = { Text(tr("This page is empty. Later pages move up. A snapshot is saved first, so you can undo this in Settings › Intent Engine › Your data.")) },
         confirmButton = {
@@ -9637,6 +9665,7 @@ fun HomeScreen(args: HomeScreenArgs) {
     if (showGesturePrompt) {
         AlertDialog(onDismissRequest = { showGesturePrompt = false }, containerColor = LocalDuoTheme.current.sheetSolid,
             titleContentColor = LocalDuoTheme.current.onSheet, textContentColor = LocalDuoTheme.current.onSheet,
+            shape = RoundedCornerShape(28.dp),
             title = { Text(tr("Enable pull-down gestures")) },
             text = { Text(tr("Android only lets a launcher open notifications / quick settings ") +
                 tr("(and double-tap lock) through an accessibility service. Enable \u201cBoo(k) gestures\u201d once and pull-down will work One UI style: left 70% notifications, right 30% quick settings. The service does not read screen content.")) },
@@ -12294,26 +12323,51 @@ fun SettingSectionTitle(title: String) {
 @Composable
 fun SettingsCard(glyph: String, title: String, content: @Composable ColumnScope.() -> Unit) {
     val theme = LocalDuoTheme.current
-    Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
+    // v225 (S2/L1+L2): token card tier 20dp +
+    // level-1 soft shadow via the platform
+    // surface shadow. (L8's 24dp group rhythm
+    // STOPPED under Barney's layout freeze,
+    // 28 Dec 11:48 — spacing is layout, not
+    // finish; the shipped 6dp padding stays.)
+    Surface(shape = RoundedCornerShape(20.dp), color = theme.chipBg,
+        shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-            .border(1.dp, theme.border, RoundedCornerShape(24.dp))) {
+            .border(1.dp, theme.border, RoundedCornerShape(20.dp))
+            // v225 (S2-addendum C1/L3): the matte
+            // wash + border overlay in glass
+            // schemes; frostedGlass no-ops outside
+            // them, and under Material You there
+            // is no frosted treatment to apply.
+            .frostedGlass(theme, 20f)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // v225 (S2-addendum C4/L4): the
+                // well is the theme's own iconBg
+                // role in EVERY scheme (the MY
+                // branch's container role; the
+                // glass palettes' translucent role
+                // + glass border) — scheme-correct
+                // by construction. Glyph = onSheet
+                // at full opacity. The saturated
+                // per-category hues are gone;
+                // settingsCategoryColour is an
+                // app-assigned mapping with no
+                // user picker (Guard 6 check), and
+                // this treatment is NOT extended
+                // to user-created Library
+                // categories (addendum boundary).
                 Surface(shape = CircleShape,
-                    color = settingsCategoryColour(when (glyph) {
-                        "layout" -> "layout"; "dock" -> "dock"
-                        "appearance" -> "appearance"; "news" -> "discover"
-                        "gesture" -> "gestures"; "island" -> "island"
-                        "search" -> "search"; "ai" -> "ai"
-                        "wallpaper" -> "wallpaper"; else -> "about" }),
-                    modifier = Modifier.size(30.dp)) {
+                    color = theme.iconBg,
+                    modifier = Modifier.size(30.dp)
+                        .border(1.dp, theme.border,
+                            CircleShape)) {
                     Box(contentAlignment = Alignment.Center) {
                         DuoGlyph(when (glyph) {
                             "⌂" -> "about"; "▦" -> "layout"; "◧" -> "dock"
                             "✦" -> "appearance"; "◎", "◐", "◍" -> "news"
                             "↺" -> "refresh"; "↕" -> "gesture"
                             else -> glyph
-                        }, Color.White, 17.dp)
+                        }, theme.onSheet, 17.dp)
                     }
                 }
                 Spacer(Modifier.width(10.dp))
@@ -14938,7 +14992,14 @@ private fun SearchOverlayInner(apps: List<AppEntry>, recents: List<AppEntry>, do
         contactHits = withContext(Dispatchers.IO) { searchContacts(context, q) }
         fileHits = withContext(Dispatchers.IO) { searchFiles(context, q) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f * morph))
+    // v225 (S2/LS-1): the dim sits over the scheme's
+    // ambient gradient (gradientTop -> gradientBottom),
+    // never flat black; the alpha curve (.45f x morph)
+    // is unchanged — colour only, per the audit GUARD.
+    BoxWithConstraints(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(
+            theme.gradientTop.copy(alpha = .45f * morph),
+            theme.gradientBottom.copy(alpha = .45f * morph))))
         // v220 (S1d, conviction trace §Q4): the
         // sheet-ROOT down-observer — NON-CONSUMING,
         // Initial pass, so its line is written
@@ -16791,15 +16852,34 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     onBrowseAll = { settingsQuery = "" })
             } else {
                 val shown = categories
-                Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
+                Surface(shape = RoundedCornerShape(20.dp), color = theme.chipBg,
+                    shadowElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth()
-                        .border(1.dp, theme.border, RoundedCornerShape(24.dp))
-                        .frostedGlass(theme, 24f)) {
+                        .border(1.dp, theme.border, RoundedCornerShape(20.dp))
+                        .frostedGlass(theme, 20f)) {
                     Column {
                         shown.forEachIndexed { idx, (id, glyph, title, subtitle, _) ->
                             if (idx > 0) Box(Modifier.fillMaxWidth()
                                 .padding(start = 68.dp).height(1.dp)
-                                .background(theme.border))
+                                // v225 (S2/L9 + addendum
+                                // F6): on glass surfaces
+                                // the divider is the
+                                // scheme's glass border;
+                                // under Material You the
+                                // outline role (theme
+                                // .border is outline @
+                                // .45 in that branch);
+                                // in opaque fixed schemes
+                                // the token hairline,
+                                // foreground @ 8%. Inset
+                                // kept in every scheme.
+                                .background(
+                                    if (theme.glass ||
+                                        prefs.colourScheme ==
+                                            "materialyou")
+                                        theme.border
+                                    else theme.onSheet
+                                        .copy(alpha = .08f)))
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                                     .background(if (twoPane && section == id)
@@ -16817,10 +16897,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                                         section = id; sub = null
                                         explicitRoot = false }) {
                                 Surface(shape = CircleShape,
-                                    color = settingsCategoryColour(id),
-                                    modifier = Modifier.size(40.dp)) {
+                                    color = theme.iconBg,
+                                    modifier = Modifier.size(40.dp)
+                                        .border(1.dp, theme.border,
+                                            CircleShape)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        DuoGlyph(glyph, Color.White, 21.dp)
+                                        DuoGlyph(glyph, theme.onSheet, 21.dp)
                                     }
                                 }
                                 Spacer(Modifier.width(14.dp))
@@ -16925,12 +17007,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             }
         if (section == null) {
             Spacer(Modifier.height(18.dp))
-            Surface(shape = RoundedCornerShape(24.dp),
-                color = theme.chipBg,
+            Surface(shape = RoundedCornerShape(20.dp),
+                color = theme.chipBg, shadowElevation = 3.dp,
                 modifier = Modifier.fillMaxWidth()
                     .border(1.dp, theme.border,
-                        RoundedCornerShape(24.dp))
-                    .frostedGlass(theme, 24f)) {
+                        RoundedCornerShape(20.dp))
+                    .frostedGlass(theme, 20f)) {
                 Column(Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     DuoGlyph("gear", theme.accent, 44.dp)
@@ -17069,7 +17151,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                     val dockBiasLimit = sideDockBiasLimit(
                         LocalConfiguration.current
                             .screenHeightDp)
-                    Slider(value = sideDockBiasForSurface(
+                    Slider(colors = androidx.compose.material3
+                            .SliderDefaults.colors(
+                                thumbColor = theme.accent,
+                                activeTrackColor = theme.accent,
+                                inactiveTrackColor = theme.border),
+                        value = sideDockBiasForSurface(
                             prefs.sideDockBias,
                             LocalConfiguration.current
                                 .screenHeightDp),
@@ -17144,6 +17231,9 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             if (confirmResetDock) AlertDialog(
                 onDismissRequest = { confirmResetDock = false },
                 containerColor = theme.sheetSolid,
+                titleContentColor = theme.onSheet,
+                textContentColor = theme.onSheet,
+                shape = RoundedCornerShape(28.dp),
                 title = { Text(tr("Reset dock?"),
                     color = theme.onSheet) },
                 text = { Text(tr("Your dock will be replaced with Boo(k)'s picks. You can customise it again any time."),
@@ -17308,7 +17398,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         modifier = Modifier.padding(top = 8.dp))
                     Row(verticalAlignment =
                             Alignment.CenterVertically) {
-                        Slider(value =
+                        Slider(colors = androidx.compose.material3
+                                .SliderDefaults.colors(
+                                    thumbColor = theme.accent,
+                                    activeTrackColor = theme.accent,
+                                    inactiveTrackColor = theme.border),
+                            value =
                                 prefs.taskbarHandleOffsetDp.toFloat(),
                             onValueChange = {
                                 prefs.updateTaskbarHandleOffsetDp(
@@ -17332,7 +17427,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                         color = theme.onSheet.copy(alpha = .68f),
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 8.dp))
-                    Slider(value = prefs.taskbarHandleOpacity,
+                    Slider(colors = androidx.compose.material3
+                            .SliderDefaults.colors(
+                                thumbColor = theme.accent,
+                                activeTrackColor = theme.accent,
+                                inactiveTrackColor = theme.border),
+                        value = prefs.taskbarHandleOpacity,
                         onValueChange = {
                             prefs.updateTaskbarHandleOpacity(it) },
                         valueRange = 0.10f..0.70f, steps = 11)
@@ -17402,7 +17502,12 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
                 modifier = Modifier.padding(bottom = 4.dp))
             
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Slider(value = prefs.elementDarkness,
+                Slider(colors = androidx.compose.material3
+                        .SliderDefaults.colors(
+                            thumbColor = theme.accent,
+                            activeTrackColor = theme.accent,
+                            inactiveTrackColor = theme.border),
+                    value = prefs.elementDarkness,
                     onValueChange = { prefs.updateElementDarkness(it) },
                     valueRange = 0f..0.6f, steps = 11,
                     modifier = Modifier.weight(1f))
@@ -17955,13 +18060,13 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         // child; nothing was removed.
         if (section == "privacy" && sub == "intent" &&
             intentPage == null) {
-            Surface(shape = RoundedCornerShape(24.dp),
-                color = theme.chipBg,
+            Surface(shape = RoundedCornerShape(20.dp),
+                color = theme.chipBg, shadowElevation = 3.dp,
                 modifier = Modifier.fillMaxWidth()
                     .padding(vertical = 6.dp)
                     .border(1.dp, theme.border,
-                        RoundedCornerShape(24.dp))
-                    .frostedGlass(theme, 24f)) {
+                        RoundedCornerShape(20.dp))
+                    .frostedGlass(theme, 20f)) {
                 Column {
                     intentEngineChildren.forEachIndexed {
                             idx, child ->
@@ -18312,7 +18417,27 @@ fun SettingSwitch(title: String, subtitle: String, checked: Boolean, darkBg: Boo
             color = LocalDuoTheme.current.onSheet.copy(
                 alpha = if (checked) .85f else .5f),
             modifier = Modifier.padding(end = 8.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        // v225 (S2/L5): family-tinted switch —
+        // COLOURS ONLY (audit GUARD): the On/Off
+        // text label and the merged-node switch
+        // semantics above are settled (v136/v197)
+        // and are not touched.
+        Switch(checked = checked, onCheckedChange = null,
+            colors = androidx.compose.material3
+                .SwitchDefaults.colors(
+                    checkedTrackColor =
+                        LocalDuoTheme.current.accent,
+                    checkedThumbColor =
+                        LocalDuoTheme.current.onAccent,
+                    checkedBorderColor =
+                        LocalDuoTheme.current.accent,
+                    uncheckedTrackColor =
+                        LocalDuoTheme.current.chipBg,
+                    uncheckedThumbColor =
+                        LocalDuoTheme.current.onSheet
+                            .copy(alpha = .6f),
+                    uncheckedBorderColor =
+                        LocalDuoTheme.current.border))
     }
 }
 

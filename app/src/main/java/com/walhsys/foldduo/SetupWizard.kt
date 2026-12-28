@@ -194,9 +194,11 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
     fun PermissionCard(glyph: String, title: String, benefit: String,
                        granted: Boolean, actionLabel: String,
                        onAction: () -> Unit) {
-        Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
+        Surface(shape = RoundedCornerShape(20.dp), color = theme.chipBg,
+            shadowElevation = 3.dp,
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                .border(1.dp, theme.border, RoundedCornerShape(24.dp))) {
+                .border(1.dp, theme.border, RoundedCornerShape(20.dp))
+                .frostedGlass(theme, 20f)) {
             Row(Modifier.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = theme.sheetSolid,
@@ -233,6 +235,7 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
     fun SummaryCard(glyph: String, label: String, value: String,
                     editStep: Int) {
         Surface(shape = RoundedCornerShape(20.dp), color = theme.chipBg,
+            shadowElevation = 3.dp,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 .border(1.dp, theme.border, RoundedCornerShape(20.dp))
                 .clickable { step = editStep }
@@ -359,11 +362,13 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                         StepHeader("island", "Meet the Live Capsule",
                             tr("When a notification arrives, the Live Capsule pops it up in the corner. Tap it to read and reply. Swipe it and it tucks into the screen edge as a thin strip — tap the strip to bring it back. The ✕ closes it. Notifications always stay first — suggestions never push in."))
                         Spacer(Modifier.height(18.dp))
-                        Surface(shape = RoundedCornerShape(24.dp),
+                        Surface(shape = RoundedCornerShape(20.dp),
                             color = theme.chipBg,
+                            shadowElevation = 3.dp,
                             modifier = Modifier.fillMaxWidth()
                                 .border(1.dp, theme.border,
-                                    RoundedCornerShape(24.dp))) {
+                                    RoundedCornerShape(20.dp))
+                                .frostedGlass(theme, 20f)) {
                         Column(Modifier.padding(horizontal = 16.dp,
                             vertical = 6.dp)) {
                         SettingSwitch("Live Capsule auto-extend",

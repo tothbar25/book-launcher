@@ -187,7 +187,7 @@ fun TutorialScreen(onClose: () -> Unit) {
                                     .padding(top = 14.dp, bottom = 6.dp))
                         }
                         Row(Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(if (i == step && step > 0)
                                 theme.accent.copy(alpha = .28f)
                                 else if (i == step) theme.chipBg
@@ -196,7 +196,7 @@ fun TutorialScreen(onClose: () -> Unit) {
                             .then(if (i == step && step > 0)
                                 Modifier.border(1.5.dp,
                                     theme.accent,
-                                    RoundedCornerShape(16.dp))
+                                    RoundedCornerShape(20.dp))
                                 else Modifier)
                             .clickable {
                                 saveStep(i); showContents = false }
@@ -240,7 +240,7 @@ fun TutorialScreen(onClose: () -> Unit) {
                         modifier = Modifier
                             .padding(top = 14.dp, bottom = 6.dp))
                     Row(Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(theme.onSheet
                             .copy(alpha = .05f))
                         .clickable { showTogether = true }
@@ -345,9 +345,9 @@ private fun TutorialMock(kind: String) {
     val theme = LocalDuoTheme.current
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(Modifier.width(170.dp).height(255.dp)
-            .clip(RoundedCornerShape(30.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(theme.chipBg)
-            .border(2.dp, theme.border, RoundedCornerShape(30.dp))
+            .border(1.dp, theme.border, RoundedCornerShape(28.dp))
             .padding(14.dp)) {
             Column(Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {

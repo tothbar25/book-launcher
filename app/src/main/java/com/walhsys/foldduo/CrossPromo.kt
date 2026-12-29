@@ -348,10 +348,13 @@ private fun CrossPromoRowView(row: CrossPromoRow,
             ShelfAction.COMING_SOON -> Button(onClick = {},
                 enabled = false) {
                 Text(tr(crossPromoActionLabel(row.action))) }
+            // v229 (drawing spec §12.2): every
+            // state carries the pill action form —
+            // non-actionable states as a disabled
+            // pill, never a bare text row.
             ShelfAction.PLANNED, ShelfAction.IN_THE_WORKS ->
-                Text(tr(crossPromoActionLabel(row.action)),
-                    color = theme.onSheet.copy(alpha = .55f),
-                    fontSize = 13.sp)
+                Button(onClick = {}, enabled = false) {
+                    Text(tr(crossPromoActionLabel(row.action))) }
         }
     }
 }

@@ -426,7 +426,7 @@ fun GridSizeControls(prefs: Prefs, system: HomeLayoutSystem) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Columns"), color = theme.onSheet.copy(alpha = .8f),
                 fontSize = 13.sp, modifier = Modifier.width(64.dp))
-            Slider(value = cols.toFloat(),
+            DuoSlider(value = cols.toFloat(),
                 onValueChange = { v ->
                     val c = v.toInt().coerceIn(3, 10)
                     if (c != cols) {
@@ -443,7 +443,7 @@ fun GridSizeControls(prefs: Prefs, system: HomeLayoutSystem) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Rows"), color = theme.onSheet.copy(alpha = .8f),
                 fontSize = 13.sp, modifier = Modifier.width(64.dp))
-            Slider(value = rows.toFloat(),
+            DuoSlider(value = rows.toFloat(),
                 onValueChange = { v ->
                     val r = v.toInt().coerceIn(3, 9)
                     if (r != rows) {

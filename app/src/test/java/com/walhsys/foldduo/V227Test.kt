@@ -442,14 +442,17 @@ class V227Test {
             gd.iconBg)
         assertEquals(Color.White.copy(alpha = .18f),
             gd.border)
+        // v229 RE-ORACLE (disclosed): bookdark
+        // takes the C-L1 DRAWN values (drawing
+        // spec §13.1a) — the dark pin follows.
         val bd = duoTheme("bookdark")
-        assertEquals(Color(0xFF1F2338).copy(alpha = .92f),
+        assertEquals(Color(0xFF292049).copy(alpha = .92f),
             bd.tileBg)
-        assertEquals(Color(0xFF201B42).copy(alpha = .94f),
+        assertEquals(Color(0xFF342C5E).copy(alpha = .94f),
             bd.tileCellBg)
-        assertEquals(Color(0xFF1F2338).copy(alpha = .88f),
+        assertEquals(Color(0xFF2B2452).copy(alpha = .90f),
             bd.iconBg)
-        assertEquals(Color(0xFFA2A8FF).copy(alpha = .25f),
+        assertEquals(Color.White.copy(alpha = .30f),
             bd.border)
     }
 
@@ -634,7 +637,7 @@ class V227Test {
      *  by this build's own test as well as the
      *  five renamed pins. */
     @Test fun coreVersionIs0110() {
-        assertEquals("0.11.0",
+        assertEquals("0.12.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

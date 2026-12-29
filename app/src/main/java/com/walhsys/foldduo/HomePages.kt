@@ -683,9 +683,15 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                             Box(Modifier.fillMaxSize()
                                 .padding(start = if (discoverLeft)
                                     halfW else 0.dp)
-                                .border(1.5.dp,
-                                    LocalDuoTheme.current.accent
-                                        .copy(alpha = .65f),
+                                // v229 (drawing spec
+                                // §3.1): the frame is
+                                // 1dp at the border
+                                // role's alpha (was
+                                // 1.5dp full-accent
+                                // @ .65 — the §17
+                                // line 7 fault form).
+                                .border(1.dp,
+                                    LocalDuoTheme.current.border,
                                     RoundedCornerShape(30.dp)))
                         }
                         // Centre divider while a spread is (nearly) settled
@@ -768,9 +774,10 @@ fun BoxScope.HomePagesArea(deps: HomePagesDeps) { with(deps) {
                 // (Discover/Library bounce out of edit).
                 if (pageEdit && !bookSpread) Box(Modifier
                     .fillMaxSize()
-                    .border(1.5.dp,
-                        LocalDuoTheme.current.accent
-                            .copy(alpha = .65f),
+                    // v229 (drawing spec §3.1):
+                    // 1dp at the border role.
+                    .border(1.dp,
+                        LocalDuoTheme.current.border,
                         RoundedCornerShape(30.dp)))
                 // v11 low-profile page indicator: counts ONLY user home
                 // pages (not Discover/Library), hidden on Discover and

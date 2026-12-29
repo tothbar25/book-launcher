@@ -87,8 +87,11 @@ fun visualChoiceColumns(requested: Int, widthDp: Float): Int {
 
 @Composable
 fun SettingsGroupTitle(title: String) {
+    // v229 (drawing spec §2.4): group titles take
+    // the token label role (13/600, ls +0.1).
     Text(tr(title), color = LocalDuoTheme.current.onSheet,
-        fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.1.sp,
         modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
 }
 
@@ -119,19 +122,19 @@ fun SegmentedChoice(title: String?,
             // chipSelectedBg, is the opaque
             // element in every scheme) and the
             // selected fill animates on the
-            // effects spring. The padding
-            // convergence (3dp -> 4dp) STOPPED
-            // under Barney's layout freeze
-            // (28 Dec 11:48): track padding
-            // resizes the segments — layout, not
-            // finish. Shipped 3dp stays.
+            // effects spring.
+            // v229 (drawing spec §9.4): the track
+            // is the full pill (999) with 4dp track
+            // padding — the drawing spec supersedes
+            // the v225 layout-freeze stop on this
+            // line (Barney's ruling, 28 Dec 20:09).
             Row(Modifier.fillMaxWidth()
                 .height(IntrinsicSize.Min)
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(theme.chipBg)
                 .border(1.dp, theme.border,
-                    RoundedCornerShape(28.dp))
-                .padding(3.dp),
+                    RoundedCornerShape(999.dp))
+                .padding(4.dp),
                 horizontalArrangement =
                     Arrangement.spacedBy(3.dp)) {
                 options.forEach { (value, label) ->
@@ -166,12 +169,21 @@ fun SegmentedChoice(title: String?,
                             maxLines = 2,
                             overflow = androidx.compose.ui.text
                                 .style.TextOverflow.Ellipsis,
+                            // v229 (§9.4): selected
+                            // label 13/600 in the
+                            // chipSelectedFg role,
+                            // unselected 13/500 in
+                            // the muted role (the
+                            // fit-to-width shrink
+                            // above still applies
+                            // for long translations).
                             fontWeight = if (sel)
                                 FontWeight.SemiBold
-                                else FontWeight.Normal,
+                                else FontWeight.Medium,
                             color = if (sel)
                                 theme.chipSelectedFg
-                                else theme.onSheet,
+                                else theme.onSheet
+                                    .copy(alpha = .72f),
                             textAlign = TextAlign.Center)
                     }
                 }

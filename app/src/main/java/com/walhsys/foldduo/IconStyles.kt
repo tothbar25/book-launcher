@@ -269,7 +269,7 @@ fun themedIconBitmap(icon: Drawable?, tones: MaterialYouTones,
         // v59: non-squircle shapes clip at render time, so
         // the themed background must be full-bleed or the
         // shape corners would show transparent gaps.
-        val r = if (shapeId == "squircle") sizePx * 0.29f else 0f
+        val r = if (shapeId == "squircle") sizePx * 0.28f else 0f
         canvas.drawRoundRect(RectF(0f, 0f, sizePx.toFloat(),
             sizePx.toFloat()), r, r, paint)
         // v55 ROOT CAUSE (Barney: glyphs comically small, frame
@@ -649,7 +649,7 @@ fun iconShapeOf(shapeId: String):
                 }
                 close()
             }
-            else -> roundRect(0.29f) // squircle (current look)
+            else -> roundRect(0.28f) // squircle (current look)
         }
     }
 

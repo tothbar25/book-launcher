@@ -495,11 +495,14 @@ private fun TutorialMock(kind: String) {
                         MockGrid()
                         Spacer(Modifier.weight(1f))
                         // Dock / gesture bar.
-                        Surface(shape = RoundedCornerShape(24.dp),
+                        // v229 (§11.2): tutorial
+                        // surfaces converge to the
+                        // card tier (20).
+                        Surface(shape = RoundedCornerShape(20.dp),
                             color = theme.accent.copy(alpha = .3f),
                             modifier = Modifier.fillMaxWidth()
                                 .border(1.dp, theme.accent,
-                                    RoundedCornerShape(24.dp))) {
+                                    RoundedCornerShape(20.dp))) {
                             Row(Modifier.padding(10.dp),
                                 horizontalArrangement =
                                     Arrangement.SpaceEvenly) {

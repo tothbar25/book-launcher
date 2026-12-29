@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -1734,11 +1735,15 @@ fun CustomFeedsSettings(prefs: Prefs) {
                                 fontSize = 11.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
                         }
-                        androidx.compose.material3.Switch(
-                            checked = feed.enabled,
-                            onCheckedChange = {
+                        // v229 (drawing spec §9.4):
+                        // family switch visual (was the
+                        // last stock Material switch).
+                        Box(Modifier.toggleable(
+                            value = feed.enabled,
+                            role = androidx.compose.ui.semantics.Role.Switch) {
                                 prefs.updateCustomFeed(
-                                    feed.copy(enabled = it)) })
+                                    feed.copy(enabled = it)) }) {
+                            DuoSwitchVisual(feed.enabled) }
                     }
                     Row(verticalAlignment =
                         Alignment.CenterVertically,

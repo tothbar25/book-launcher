@@ -163,11 +163,17 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                 DuoGlyph(glyph, theme.onSheet, 32.dp) }
         }
         Spacer(Modifier.height(18.dp))
-        Text(tr(title), color = theme.onSheet, fontSize = 27.sp,
-            lineHeight = 33.sp, fontWeight = FontWeight.SemiBold)
+        // v229 (drawing spec §11.1/§2.4):
+        // step title = token headline
+        // (28/700, ls -0.3, lh 34).
+        Text(tr(title), color = theme.onSheet, fontSize = 28.sp,
+            lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp)
         Spacer(Modifier.height(10.dp))
+        // v229 (§11.1): body = token body
+        // (16/400, lh 24).
         Text(tr(body), color = theme.onSheet.copy(alpha = .76f),
-            fontSize = 15.sp, lineHeight = 22.sp)
+            fontSize = 16.sp, lineHeight = 24.sp)
     }
 
     @Composable
@@ -395,9 +401,10 @@ fun SetupWizard(prefs: Prefs, isDefaultHome: Boolean,
                         // skips it. The deck renders
                         // its own §5.1 intro.
                         Text(tr("Meet the family"),
-                            color = theme.onSheet, fontSize = 27.sp,
-                            lineHeight = 33.sp,
-                            fontWeight = FontWeight.SemiBold)
+                            color = theme.onSheet, fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp) // v229 (§11.1 headline)
                         Spacer(Modifier.height(14.dp))
                         CrossPromoSetupStep()
                     }

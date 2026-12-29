@@ -459,41 +459,53 @@ val settingsControlIndex: List<SettingsControl> = listOf(
 @Composable
 fun SettingsSubmenuList(top: SettingsTop, onPick: (String) -> Unit) {
     val theme = LocalDuoTheme.current
-    Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-            .border(1.dp, theme.border, RoundedCornerShape(24.dp))
-            .frostedGlass(theme, 24f)) {
+    // v229 (drawing spec §9.1): card tier 20,
+    // fill = sheetSolid, token group rhythm.
+    Surface(shape = RoundedCornerShape(20.dp), color = theme.sheetSolid,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+            .border(1.dp, theme.border, RoundedCornerShape(20.dp))
+            .frostedGlass(theme, 20f)) {
         Column {
             top.leaves.forEachIndexed { idx, leaf ->
                 if (idx > 0) Box(Modifier.fillMaxWidth()
                     .padding(start = 68.dp).height(1.dp)
-                    .background(theme.border))
+                    .background(if (theme.glass) theme.border
+                        else theme.onSheet.copy(alpha = .08f)))
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                         .clickable { onPick(leaf.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .a11yMergedButton(a11yJoinDescription(
                             listOf(tr(leaf.title),
                                 tr(leaf.subtitle)))) {
                             onPick(leaf.id) }) {
-                    Surface(shape = CircleShape,
-                        color = settingsCategoryColour(top.id),
-                        modifier = Modifier.size(40.dp)) {
+                    // v229 (§9.3): rounded-square
+                    // well, category tint treatment.
+                    Surface(shape = RoundedCornerShape(12.dp),
+                        color = settingsCategoryWellFill(
+                            settingsCategoryColour(top.id),
+                            theme.sheetSolid, theme.isLight),
+                        modifier = Modifier.size(40.dp)
+                            .border(1.dp, theme.border,
+                                RoundedCornerShape(12.dp))) {
                         Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph(leaf.glyph, Color.White, 21.dp)
+                            DuoGlyph(leaf.glyph,
+                                settingsCategoryWellGlyph(
+                                    settingsCategoryColour(top.id),
+                                    theme.isLight), 20.dp)
                         }
                     }
                     Spacer(Modifier.size(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(tr(leaf.title), color = theme.onSheet,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.Normal)
                         Text(tr(leaf.subtitle),
                             color = theme.onSheet.copy(alpha = .65f),
                             fontSize = 13.sp)
                     }
                     DuoGlyph("chevron",
-                        theme.onSheet.copy(alpha = .45f), 19.dp)
+                        theme.onSheet.copy(alpha = .45f), 20.dp)
                 }
             }
         }
@@ -539,44 +551,56 @@ fun SettingsSearchResults(query: String,
         }
         return
     }
-    Surface(shape = RoundedCornerShape(24.dp), color = theme.chipBg,
+    // v229 (drawing spec §9.1): card tier 20,
+    // fill = sheetSolid.
+    Surface(shape = RoundedCornerShape(20.dp), color = theme.sheetSolid,
         modifier = Modifier.fillMaxWidth()
-            .border(1.dp, theme.border, RoundedCornerShape(24.dp))
-            .frostedGlass(theme, 24f)) {
+            .border(1.dp, theme.border, RoundedCornerShape(20.dp))
+            .frostedGlass(theme, 20f)) {
         Column {
             var rowIdx = 0
             matches.forEach { (top, leaf) ->
                 if (rowIdx > 0) Box(Modifier.fillMaxWidth()
                     .padding(start = 68.dp).height(1.dp)
-                    .background(theme.border))
+                    .background(if (theme.glass) theme.border
+                        else theme.onSheet.copy(alpha = .08f)))
                 rowIdx++
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                         .clickable { onPick(top.id, leaf.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .a11yMergedButton(a11yJoinDescription(
                             listOf(tr(leaf.title),
                                 tr(top.title) + " \u203a " +
                                     tr(leaf.subtitle)))) {
                             onPick(top.id, leaf.id) }) {
-                    Surface(shape = CircleShape,
-                        color = settingsCategoryColour(top.id),
-                        modifier = Modifier.size(40.dp)) {
+                    // v229 (§9.3): rounded-square
+                    // well, category tint treatment.
+                    Surface(shape = RoundedCornerShape(12.dp),
+                        color = settingsCategoryWellFill(
+                            settingsCategoryColour(top.id),
+                            theme.sheetSolid, theme.isLight),
+                        modifier = Modifier.size(40.dp)
+                            .border(1.dp, theme.border,
+                                RoundedCornerShape(12.dp))) {
                         Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph(leaf.glyph, Color.White, 21.dp)
+                            DuoGlyph(leaf.glyph,
+                                settingsCategoryWellGlyph(
+                                    settingsCategoryColour(top.id),
+                                    theme.isLight), 20.dp)
                         }
                     }
                     Spacer(Modifier.size(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(tr(leaf.title), color = theme.onSheet,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.Normal)
                         Text(tr(top.title) + " \u203a " + tr(leaf.subtitle),
                             color = theme.onSheet.copy(alpha = .65f),
                             fontSize = 13.sp)
                     }
                     DuoGlyph("chevron",
-                        theme.onSheet.copy(alpha = .45f), 19.dp)
+                        theme.onSheet.copy(alpha = .45f), 20.dp)
                 }
             }
             controlMatches.forEach { control ->
@@ -585,35 +609,45 @@ fun SettingsSearchResults(query: String,
                     ?: return@forEach
                 if (rowIdx > 0) Box(Modifier.fillMaxWidth()
                     .padding(start = 68.dp).height(1.dp)
-                    .background(theme.border))
+                    .background(if (theme.glass) theme.border
+                        else theme.onSheet.copy(alpha = .08f)))
                 rowIdx++
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                         .clickable { onPick(control.top, control.leaf) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .a11yMergedButton(a11yJoinDescription(
                             listOf(tr(control.label),
                                 tr(top.title) + " \u203a " +
                                     tr(leaf.title)))) {
                             onPick(control.top, control.leaf) }) {
-                    Surface(shape = CircleShape,
-                        color = settingsCategoryColour(control.top),
-                        modifier = Modifier.size(40.dp)) {
+                    // v229 (§9.3): rounded-square
+                    // well, category tint treatment.
+                    Surface(shape = RoundedCornerShape(12.dp),
+                        color = settingsCategoryWellFill(
+                            settingsCategoryColour(control.top),
+                            theme.sheetSolid, theme.isLight),
+                        modifier = Modifier.size(40.dp)
+                            .border(1.dp, theme.border,
+                                RoundedCornerShape(12.dp))) {
                         Box(contentAlignment = Alignment.Center) {
-                            DuoGlyph(leaf.glyph, Color.White, 21.dp)
+                            DuoGlyph(leaf.glyph,
+                                settingsCategoryWellGlyph(
+                                    settingsCategoryColour(control.top),
+                                    theme.isLight), 20.dp)
                         }
                     }
                     Spacer(Modifier.size(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(tr(control.label), color = theme.onSheet,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.Normal)
                         Text(tr(top.title) + " \u203a " + tr(leaf.title),
                             color = theme.onSheet.copy(alpha = .65f),
                             fontSize = 13.sp)
                     }
                     DuoGlyph("chevron",
-                        theme.onSheet.copy(alpha = .45f), 19.dp)
+                        theme.onSheet.copy(alpha = .45f), 20.dp)
                 }
             }
         }

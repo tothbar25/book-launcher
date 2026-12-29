@@ -267,10 +267,10 @@ fun MoveToCategoryDialog(app: AppEntry, prefs: Prefs,
         return
     }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(30.dp), color = theme.sheet,
+        Surface(shape = RoundedCornerShape(28.dp), color = theme.sheetSolid, // v229 (§8 dialog tier)
             shadowElevation = 18.dp,
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .border(1.dp, theme.border, RoundedCornerShape(30.dp))) {
+                .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
             Column(Modifier.padding(18.dp)
                 .verticalScrollWithEdgeFade()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -378,10 +378,10 @@ fun CustomCategoryEditorDialog(
     val chosenColour = colour?.let {
         customCategoryColours[it.mod(customCategoryColours.size)] }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(30.dp), color = theme.sheet,
+        Surface(shape = RoundedCornerShape(28.dp), color = theme.sheetSolid, // v229 (§8 dialog tier)
             shadowElevation = 18.dp,
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                .border(1.dp, theme.border, RoundedCornerShape(30.dp))) {
+                .border(1.dp, theme.border, RoundedCornerShape(28.dp))) {
             Column(Modifier.padding(18.dp)
                 .verticalScrollWithEdgeFade()) {
                 Text(tr(if (existing == null) "New category"

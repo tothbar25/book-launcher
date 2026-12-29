@@ -139,12 +139,17 @@ private fun ThemeCard(label: String, preview: DuoTheme,
                       modifier: Modifier = Modifier,
                       onPick: () -> Unit) {
     val theme = LocalDuoTheme.current
+    // v229 (drawing spec §10.1): the card fill
+    // is the PREVIEWED scheme's own sheetSolid
+    // with a 1dp border in that scheme's border
+    // role; the selected ring is 2dp in the
+    // CURRENT scheme's accent (the check badge
+    // at top-right is unchanged).
     Column(modifier
         .clip(RoundedCornerShape(18.dp))
-        .background(if (selected) theme.accent.copy(alpha = .16f)
-            else theme.nestedCardBg)
+        .background(preview.sheetSolid)
         .border(if (selected) 2.dp else 1.dp,
-            if (selected) theme.accent else theme.border,
+            if (selected) theme.accent else preview.border,
             RoundedCornerShape(18.dp))
         .clickable { if (!selected) Haptics.toggle(); onPick() }
         .padding(8.dp)
@@ -159,15 +164,16 @@ private fun ThemeCard(label: String, preview: DuoTheme,
                 DuoGlyph("check", theme.onAccent, 13.dp)
             }
         }
+        // v229 (§10.1): the name sits beneath
+        // the preview at 14/600 in the PREVIEWED
+        // scheme's own onSheet.
         Text(tr(label),
-            fontSize = fitLabelFontSp(tr(label), 130f, 13f,
-                singleLine = true).sp, maxLines = 1,
+            fontSize = 14.sp, maxLines = 1,
             overflow = androidx.compose.ui.text.style
                 .TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            fontWeight = if (selected) FontWeight.SemiBold
-                else FontWeight.Normal,
-            color = theme.onSheet,
+            fontWeight = FontWeight.SemiBold,
+            color = preview.onSheet,
             modifier = Modifier.fillMaxWidth().padding(top = 7.dp))
     }
 }
@@ -230,8 +236,8 @@ fun ThemeChooser(prefs: Prefs) {
         "darker" to "Darker", "blue" to "Blue",
         "amoled" to "AMOLED", "light" to "Light")
     bookSchemes.chunked(2).forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { (id, label) ->
                 ThemeCard(label,
                     duoTheme(id, systemDark = systemDark,
@@ -285,14 +291,14 @@ fun ThemeChooser(prefs: Prefs) {
                         Haptics.toggle()
                         prefs.updateMaterialYouPalette(id)
                         prefs.updateColourScheme("materialyou") }) {
-                Box(Modifier.size(30.dp).clip(CircleShape)
+                Box(Modifier.size(36.dp).clip(CircleShape) // v229 (§10.2): palette circles are 36dp
                     .then(if (seed != null)
                         Modifier.background(Color(seed))
                     else Modifier.background(Brush.linearGradient(
                         listOf(Color(0xFF7C8CFF),
                             Color(0xFF00C2A8),
                             Color(0xFFFF5B8D)))))
-                    .border(if (sel) 2.5.dp else 1.dp,
+                    .border(if (sel) 2.dp else 1.dp,
                         if (sel) LocalDuoTheme.current.accent
                         else LocalDuoTheme.current.border,
                         CircleShape),
@@ -396,11 +402,7 @@ fun BackgroundTintSlider(prefs: Prefs, systemDark: Boolean) {
                 onClick = { prefs.updateBackgroundTint(null) }) {
                 Text(tr("Reset"), color = theme.link) }
     }
-    androidx.compose.material3.Slider(
-        colors = androidx.compose.material3.SliderDefaults.colors(
-            thumbColor = theme.accent,
-            activeTrackColor = theme.accent,
-            inactiveTrackColor = theme.border),
+    DuoSlider(
         value = value,
         onValueChange = { v ->
             // Centre detent: snap to clear near 0.

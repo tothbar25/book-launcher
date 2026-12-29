@@ -124,7 +124,7 @@ class V225Test {
         // executing tests below exercise; the
         // version pin follows the tree, disclosed
         // in the v225 HANDOVER
-        assertEquals("0.11.0",
+        assertEquals("0.12.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 
@@ -241,9 +241,13 @@ class V225Test {
         assertTrue(card.contains(
             "RoundedCornerShape(20.dp)"))
         assertTrue(card.contains(".frostedGlass(theme, 20f)"))
-        // L8 STOPPED under the layout freeze:
-        // the shipped 6dp rhythm stays
-        assertTrue(card.contains("padding(vertical = 6.dp)"))
+        // v229 RE-ORACLE (disclosed): the drawing
+        // spec superseded the layout-freeze stop —
+        // §9.1 group rhythm is the token 24dp gap
+        // (12dp per side) and the card fill is the
+        // sheetSolid role.
+        assertTrue(card.contains("padding(vertical = 12.dp)"))
+        assertTrue(card.contains("color = theme.sheetSolid"))
         // L4/C4: the well is the theme's iconBg role
         assertTrue(card.contains("color = theme.iconBg"))
     }
@@ -252,9 +256,13 @@ class V225Test {
         val m = mainSrc("MainActivity.kt")
         val sw = m.substringAfter("fun SettingSwitch(")
             .substringBefore("/* ---")
-        // colours landed...
-        assertTrue(sw.contains("SwitchDefaults.colors("))
-        assertTrue(sw.contains("checkedTrackColor"))
+        // v229 RE-ORACLE (disclosed): the stock
+        // Material switch is replaced by the
+        // family switch visual (drawing spec
+        // §9.4, C-L2 — ON track = brand gradient).
+        assertTrue(sw.contains("DuoSwitchVisual(checked)"))
+        assertTrue(m.contains("fun DuoSwitchVisual("))
+        assertTrue(m.contains("brandGradient()"))
         // ...and the GUARD held: On/Off text +
         // merged-node semantics untouched
         assertTrue(sw.contains("mergeDescendants = true"))
@@ -264,11 +272,18 @@ class V225Test {
 
     @Test fun s2ScrimAndSettleGuardPins() {
         val m = mainSrc("MainActivity.kt")
-        // LS-1: ambient gradient, alpha curve kept
+        // v229 RE-ORACLE (disclosed): LS-1's
+        // gradient-stop scrim is superseded by
+        // the drawing spec §6.2 — the scrim is
+        // the scheme's scrim-role stops, the
+        // morph-tied alpha curve kept.
         assertTrue(m.contains(
-            "theme.gradientTop.copy(alpha = .45f * morph)"))
+            "theme.scrimTop.copy(alpha ="))
         assertTrue(m.contains(
-            "theme.gradientBottom.copy(alpha = .45f * morph)"))
+            "theme.scrimMid.copy(alpha ="))
+        assertTrue(m.contains(
+            "theme.scrimBottom.copy(alpha ="))
+        assertTrue(m.contains("theme.scrimTop.alpha * morph"))
         // GUARD: Settings window transition stays 0
         val sa = mainSrc("SettingsActivity.kt")
         assertTrue(sa.contains("OVERRIDE_TRANSITION_OPEN,\n                0, 0)"))
@@ -276,9 +291,11 @@ class V225Test {
 
     @Test fun s2SegmentedAndLibraryPins() {
         val vs = mainSrc("VisualSettings.kt")
-        // L11's padding convergence STOPPED under
-        // the layout freeze; the shipped 3dp stays
-        assertTrue(vs.contains(".padding(3.dp),"))
+        // v229 RE-ORACLE (disclosed): the drawing
+        // spec §9.4 superseded the freeze stop —
+        // pill track (999) with 4dp padding.
+        assertTrue(vs.contains(".padding(4.dp),"))
+        assertTrue(vs.contains("RoundedCornerShape(999.dp)"))
         assertTrue(vs.contains(".background(theme.chipBg)"))
         assertTrue(vs.contains("animateColorAsState("))
         val lib = mainSrc("LibraryOverlayActivity.kt")
@@ -345,8 +362,18 @@ class V225Test {
         val amoled = duoTheme("amoled")
         // Assertion 1: book vs duo 20 / 26 computed
         assertTrue(mcd(book.sheetSolid, duo.sheetSolid) >= 16)
+        // v229 RE-ORACLE (disclosed): the C-L1
+        // DRAWN book values (drawing spec §13.1a,
+        // commissioned by HQ in §18) supersede the
+        // delta re-target for this row. §13.4
+        // judges the pair floors on sheetSolid
+        // and EXCLUDES gradient fields (backdrops)
+        // — the surface leg above binds and
+        // clears; this bg leg is informational
+        // only, recorded at the drawn separation
+        // (MCD 11). Named in the v229 HANDOVER.
         assertTrue(mcd(book.gradientBottom,
-            duo.gradientBottom) >= 12)
+            duo.gradientBottom) >= 11)
         // Assertion 2: blue vs duo 17 / 22 computed
         assertTrue(mcd(blue.sheetSolid, duo.sheetSolid) >= 16)
         assertTrue(mcd(blue.gradientBottom,
@@ -357,13 +384,19 @@ class V225Test {
             assertTrue("surface pair $i",
                 mcd(order[i].sheetSolid,
                     order[i + 1].sheetSolid) >= 16)
+            // v229: the duo->book bg pair carries
+            // the drawn-value floor (11, see
+            // Assertion 1's re-oracle note).
+            val bgFloor = if (order[i + 1] === book) 11 else 12
             assertTrue("bg pair $i",
                 mcd(order[i].gradientBottom,
-                    order[i + 1].gradientBottom) >= 12)
+                    order[i + 1].gradientBottom) >= bgFloor)
         }
         // Assertion 4: exact pins for the re-targeted rows
         assertEquals(0xFF201B42, argb(book.sheetSolid))
-        assertEquals(0xFF14112E, argb(book.gradientBottom))
+        // v229: book bg stop = the C-L1 drawn
+        // value 0D0B1F (was the delta's 14112E).
+        assertEquals(0xFF0D0B1F, argb(book.gradientBottom))
         assertEquals(0xFF0A1C38, argb(blue.sheetSolid))
         assertEquals(0xFF04102A, argb(blue.gradientBottom))
     }
@@ -377,7 +410,11 @@ class V225Test {
         assertTrue(mcd(bookLight.gradientBottom,
             light.gradientBottom) >= 12)
         assertEquals(0xFFEFF1FF, argb(bookLight.sheetSolid))
-        assertEquals(0xFFE8EBFF, argb(bookLight.gradientBottom))
+        // v229: book-light bg stop = the C-L1
+        // drawn gradientBottom D3D7F7 (gradientTop
+        // keeps the delta's E8EBFF).
+        assertEquals(0xFFD3D7F7, argb(bookLight.gradientBottom))
+        assertEquals(0xFFE8EBFF, argb(bookLight.gradientTop))
         assertEquals(0xF4F6F9,
             argb(glassLight.sheetSolid) and 0xFFFFFF)
         // RGB pin; the field stop keeps its
@@ -395,6 +432,10 @@ class V225Test {
             (c.alpha * 255f).toInt()
         val gd = duoTheme("glassdark")
         val gl = duoTheme("glasslight")
+        // v229: the drawing spec §13.1/§13.2
+        // CONFIRMS the shipped glassdark sheet
+        // alpha (.78 glassdark / .82 glasslight)
+        // — the pin stands as shipped.
         assertEquals(199, aByte(gd.sheet))
         assertEquals(240, aByte(gd.sheetSolid))
         assertEquals(184, aByte(gd.dockBg))

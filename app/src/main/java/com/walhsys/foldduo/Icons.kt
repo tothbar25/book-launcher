@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.SpringSpec
@@ -107,22 +110,53 @@ fun expressiveShapes(): Shapes = Shapes(
     extraLarge = RoundedCornerShape(36.dp))
 
 fun expressiveTypography(): Typography {
-    val base = Typography()
-    return base.copy(
-        displayLarge = base.displayLarge.copy(
-            fontWeight = FontWeight.SemiBold),
-        headlineLarge = base.headlineLarge.copy(
-            fontWeight = FontWeight.SemiBold),
-        headlineMedium = base.headlineMedium.copy(
-            fontWeight = FontWeight.SemiBold),
-        headlineSmall = base.headlineSmall.copy(
-            fontWeight = FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(
-            fontWeight = FontWeight.SemiBold),
-        titleMedium = base.titleMedium.copy(
-            fontWeight = FontWeight.SemiBold),
-        labelLarge = base.labelLarge.copy(
-            fontWeight = FontWeight.SemiBold))
+    // v229 (drawing spec §2.4, the L7 tranche):
+    // the token type scale, applied per role —
+    // display 40/700 ls-0.5, headline 28/700
+    // ls-0.3, title 20/600 ls-0.1, body 16/400,
+    // bodySmall 14/400, label 13/600 ls+0.1,
+    // caption 12/400 ls+0.1, micro 11/500 ls+0.2.
+    // Line heights from the token table.
+    fun st(size: Int, weight: Int, ls: Float,
+           line: Int) = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight(weight),
+        fontSize = size.sp, lineHeight = line.sp,
+        letterSpacing = ls.sp)
+    val display = st(40, 700, -0.5f, 44)
+    val headline = st(28, 700, -0.3f, 34)
+    val title = st(20, 600, -0.1f, 26)
+    val body = st(16, 400, 0f, 24)
+    val bodySmall = st(14, 400, 0f, 20)
+    val label = st(13, 600, 0.1f, 18)
+    val caption = st(12, 400, 0.1f, 16)
+    val micro = st(11, 500, 0.2f, 14)
+    return Typography(
+        displayLarge = display, displayMedium = display,
+        displaySmall = display,
+        headlineLarge = headline, headlineMedium = headline,
+        headlineSmall = headline,
+        titleLarge = title, titleMedium = title,
+        titleSmall = title,
+        bodyLarge = body, bodyMedium = body,
+        bodySmall = bodySmall,
+        labelLarge = label, labelMedium = label,
+        labelSmall = micro)
+}
+
+// v229 (drawing spec §14): the token motion set
+// for settings/menu surfaces (capsule and home
+// motion are settled contracts and keep their own
+// values). Curves: standard (0.2,0,0,1),
+// emphasized (0.05,0.7,0.1,1), exit (0.3,0,1,1).
+val DuoStandardEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+val DuoEmphasizedEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+val DuoExitEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+object DuoMotion {
+    const val FAST = 120
+    const val STANDARD = 200
+    const val EMPHASIZED = 320
+    const val SLOW = 480
 }
 
 /** Expressive spatial spring (movement/size): slight bounce. */
@@ -134,14 +168,14 @@ fun <T> expressiveEffects(): SpringSpec<T> = spring(
 
 object DuoTokens {
     val screenPad = 16.dp
-    val cardRadius = 24.dp
+    val cardRadius = 20.dp // v229 (drawing spec §2.1): card tier 20 (was 24)
     val sheetRadius = 28.dp
     val tileRadius = 26.dp
     val iconRadius = 16.dp
     val chipRadius = 50.dp
-    val animFast = 180
-    val animMed = 260
-    val animSlow = 340
+    val animFast = 120 // v229 (§14 token set)
+    val animMed = 200 // v229 (§14 token set)
+    val animSlow = 320 // v229 (§14 token set)
     val touchTarget = 48.dp
 }
 

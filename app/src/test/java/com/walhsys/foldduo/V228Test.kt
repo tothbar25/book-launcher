@@ -618,10 +618,13 @@ class V228Test {
             "fun clearFleetSecurityState"))
     }
 
-    /** The core pin stays 0.11.0 — this build
-     *  consumes it, it does not move it. */
-    @Test fun coreVersionStays0110() {
-        assertEquals("0.11.0",
+    /** v229 fold (S-CORE): the pin moved
+     *  0.11.0 -> 0.12.0 when ExtractionCore
+     *  landed mid-build; re-oracled here and
+     *  in the older pins, disclosed in the
+     *  v229 HANDOVER. */
+    @Test fun coreVersionFoldedTo0120() {
+        assertEquals("0.12.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 }

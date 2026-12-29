@@ -1,45 +1,41 @@
-# Release notes v228 (0.228.0)
+# Release notes v229 (0.229.0)
 
 ## en-GB / en-US
-• Your devices, watched over:
-Settings › Intent Engine ›
-Sync now shows a calm note
-when a new device joins your
-fleet, and the one warning
-that matters — a known
-device's sync key changing
-with no signed record to
-explain it. The revoke path
-sits right beside both.
-• A quiet standing line about
-this phone itself: if it
-appears to be rooted, its
-bootloader unlocked, or
-verified boot not clean, the
-surface says so — as an
-appearance, never a
-certainty — and everything
-keeps working. Shown once,
-dismissible, never blocking.
-• Your devices can now find
-each other away from home
-through a privacy-preserving
-pointer board: sealed,
-rotating pointers, posted no
-faster than the sync window
-itself. Best-effort extra
-reach — home sync is
-unchanged.
-• Sync security hardened to
-the shared standard: one
-caller check for every
-Boo(k) app, no pause-state
-leak to unverified callers,
-and a cheap door check on
-the sync receiver before any
-work is spent.
+• A redrawn finish across the
+whole launcher: the same
+cards, wells, switches and
+sliders in every theme —
+Dark, Boo(k), Blue, Frosted
+Glass at both levels and
+Material You.
+• Switches are now the family
+switch — a soft pill that
+fills with the Boo(k)
+indigo-to-teal gradient when
+on — and sliders match, with
+a gradient-filled track and
+a clean white thumb.
+• Settings category icons sit
+in calm tinted wells instead
+of bright solid circles, and
+headings follow one type
+scale throughout Settings,
+the setup wizard and the
+tutorial.
+• The Boo(k) theme is redrawn
+from the design board —
+deeper indigo surfaces with
+periwinkle accents — and
+Frosted Glass sheets sit a
+touch more solid so text
+stays crisp.
+• Nothing moved and nothing
+was removed: every option,
+layout and gesture is exactly
+where you left it. This
+release is the finish only.
 • No new permissions. Installs
-straight over v227.
+straight over v228.
 • Sideload-only build: Play
 stays on its current release
 until this has your verdict.

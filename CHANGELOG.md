@@ -5,6 +5,163 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.231.0 (237)
+
+**FeedbackCore adoption — Barney's 28 December law executed
+in full: "We need obviously all user feedback to go back and
+forth not just pushing our learned data on to the user."**
+v230 closed the search consumption bypass and landed the
+fold; v231 makes the Launcher an AUTHOR of FeedbackCore
+records on every surface the 28 December audit named, and
+consumes the fold at the three non-search surfaces the
+audit's asymmetry ran through. The founding case is closed
+from both sides: a "Don't suggest this" on a website now
+travels the fleet as a signed record and is honoured by the
+browsing filter that consumes the (always-travelling) visit
+data — and fifty more visits cannot resurrect it, because
+the gate reads no weight.
+
+**S1 — authoring.** One new seam, `authorFeedback`
+(FeedbackLauncher.kt): the act is built into a core
+FeedbackCore record, appended to this device's signed sync
+chain (the chain keeps the full history; the store merge
+keeps the fold winner per item), written through into the
+local feedback store immediately, and gossiped best-effort
+to paired siblings on the standing revoke-parcel shape;
+while sync is paused the act is still authored and held
+locally, and travels via pull/publish when sync runs.
+Wired surfaces: (i) the For now browsing card —
+`browsingFeedback` authors HOST don't-suggest / not-now
+(+7 days, the standing window) beside its local writes;
+(ii) app-suggestion acts — authored once at the
+`IntentStore.feedback` seam every surface funnels through
+(the Why-this? dialog, the capsule ✕, the capsule "Not
+now"), so the dismissal's NOT_NOW (+7 days) record rides
+the exact tap that also records the soft local decay,
+which stays local (it is per-suggestion-bucket learning;
+the record is the user's word, the weight is learning);
+(iii) hidden apps — hide authors PACKAGE hide, unhide
+authors allow-again (subject = the package; the fold's
+package namespace is package-keyed, and a hide is a
+statement about the app — the local hidden-apps set stays
+the per-device PIN-vault list, unchanged); (iv) Library
+category acts — `setCategoryOverride` authors a category
+correction (subject = the appKey the override system
+itself keys on) or allow-again when cleared; a custom
+category rename re-authors the correction under the new
+name per migrated app; a delete and the uninstall cleanup
+author allow-again per dropped key, so the fold cannot
+resurrect a dead correction after a reinstall.
+**STOPPED, named:** learned-interests concept acts
+(Forget / Allow again on concepts) author NO FeedbackCore
+records in v231. The audit found they already travel
+inside the concept-weights record, honoured as a hard
+gate in the core — but the two vehicles merge by
+different laws (the concept record unions `dontSuggest`
+across the newest snapshot per origin; FeedbackCore is
+per-item last-writer-wins across origins), so the same
+act recorded on both roads can diverge: an "Allow again"
+on one device would lift the fold ban while another
+device's older concept snapshot still bans the topic,
+and the search gate reads both. The commission's stop
+condition is met; the concept acts keep travelling the
+weights road exactly as today. Brick request to Engine:
+one merge law for concept explicit state, after which
+the Launcher authors them on the feedback road too.
+FORGET (erase learned data for an app) authors nothing
+either — it is not a gate act and the contract has no
+act for it; mapping it to don't-suggest would change
+what the user asked for.
+
+**S2 — consumption at the non-search surfaces.** The
+fold gates, ahead of any learned weight, unioned with
+this device's local acts exactly as v230's search gate
+does: (i) `browsingSuggestions()` reads
+`suppressedSubjects(fold, HOST)` into its filter — the
+core's founding consumer shape; (ii) `IntentStore`'s
+package gate unions the fold's PACKAGE suppressions, so
+a fleet-authored don't-suggest or hide stops the app
+being suggested here even with no local act, while a
+local dismissal's decaying weight remains in addition;
+(iii) the Library's applied category overrides are the
+local map folded with the core's per-item winners
+(`categoryOverridesWithFold`: a fold correction sets, a
+fold allow-again removes; pre-v231 local corrections —
+which predate any fold act by construction — stand until
+a fleet act speaks). Pull serving carries the real
+signed feedback updates inside the state log
+(`pullStateLog`), so a recovering peer's `planPull`
+fold verifies and serves the winners — the store's
+updates ride as themselves, never as record shells.
+The precedence everywhere is the core's pattern
+generalised: the feedback set is a GATE ahead of
+learned weights; only a newer explicit act lifts it.
+
+**S3 — proof + hygiene (V231Test, 14 tests).** Executed:
+the surface mappings (incl. FORGET → no record) and
+every authored record shape through the core's strict
+parse; the full round trip — acts authored with a
+software identity, merged into a second member's store,
+folded, and honoured at the browsing filter (the
+founding case), the package gate set and the Library's
+applied overrides; last-writer-wins by authored-at with
+arrival order reversed; not-now expiry at +1d/+8d;
+forged correction and hide updates (wrong key) and a
+subject-tampered update folding to nothing — v230's
+forgery proof extended to the new surfaces; pull serving
+the fold winners (the allow-again, not the superseded
+ban) and the served lines folding back to the same
+state; the store's serialise/parse round trip. Hygiene:
+NO new pref keys (authored acts persist into v230's
+feedback store — DEVICE-classified, never exported, as
+before); the level-3 wipe clears the local copies via
+the fleet-security clearer on both level-3 paths, and
+the wipe's learned branch still clears the host sets
+S1 writes (source-pinned). The search panel's press
+gate + DiagLog instruments are untouched (re-pinned).
+
+**Wording.** The Why-this? dialog's sentence "Feedback
+is stored only on this phone and changes future
+ranking." was the audit's named falsehood; it now reads
+"Feedback is shared across your Boo(k) apps and
+devices, and changes future ranking." (EN + HU; the
+other 17 languages fall back to the new English until
+translated — the old translations stated the falsehood
+and were blanked rather than left lying). Flagged and
+reviewed, deliberately unchanged: the Intent Engine
+header's "Everything stays on this phone. No account,
+no analytics upload." and the About privacy line — both
+speak of accounts and uploads (no server exists; fleet
+sync is encrypted between the user's own apps and
+devices) and neither describes feedback as local-only;
+both predate this build and already coexisted with
+synced concept weights. Rewriting the general privacy
+copy is a wording decision for Barney/HQ, not a
+correctness fix in this build.
+
+**S-CORE fold — BookCore 0.14.0 (fold-if-safe).** The
+tree stood at 0.13.0 as commissioned; 0.14.0 landed in
+the shared tree meanwhile (ConnectionShareCore — an
+additive surface in the security-core module, consumed
+by NO Launcher code in this build — and the
+ReleaseStates Mail row, Engine's deliberate releasestate
+re-freeze). Folded as its own section under Barney's
+17:45 rule: the safety test passed (frozen vectors
+md5-verified from this side, 23/23 against the brick's
+baseline; the fold lands as this named section; the
+suite stands at the named baseline with zero new
+failures). User-visible consequence, intended: the
+"More Boo(k) apps" shelf gains the Boo(k) Mail row
+(COMING_SOON, no Play URL). Disclosed re-oracles: the
+seven core-version pins 0.13.0 → 0.14.0 (V196Test,
+V215Test, V224Test, V225Test, V226Test, V227Test,
+V228Test); V223Test's shelf-rows and setup-rows
+expectations gain "mail"; the two current-build
+version pins move to 237 / 0.231.0 (V223Test,
+V229Test).
+
+Sideload-only: Play stays put until Barney's verdict.
+
 ## 0.230.0 (236)
 - SLICE 2 — INTENT SEARCH COMPLETED, AUDIT-FIRST (commission: close what slice 2 actually still owed after v227's disclosure that re-rank wiring and settings hosting + persistence already shipped live in v216). S1 CONFORMANCE AUDIT, line by line against the Intent Search department's slice definitions: re-rank wiring = the module's OWN ProfileIntentScorer over LearningStore.mergedProfile, with the app delegate filling conceptIds via the shared ContentClassifier — exactly the app-layer wiring the module's HANDOVER §4 prescribes (NOT a local shape); suppression active (Don't suggest on any concept withholds absolutely, Not now on all concepts withholds until expiry — executed at the seam). Settings hosting + persistence = FULL: the module's own copy rendered verbatim (DEFAULT_PANEL_LINE / PENDING_SEAT_LINE / OPT_IN_LINE / QWANT_UNVERIFIED_LINE / OPT_IN_WARNING) plus the master switch and per-engine opt-in toggles, persisted (intentSearchOptInsV216, backup-classified) and honoured by the engine call. Fallback = the user's chosen provider only (explicit, else the Addendum S adopted value); no choice anywhere = NO fallback row, never a dead tap. Private/device mode never calls the engine (zero fetches; the module's hard gate is executed). TWO GAPS CONVICTED and closed in S3; the third seat re-probed in S2.
 - S2 — THIRD-SEAT RE-PROBE (PROBE-2 method, build environment, the exact request shapes the app uses: adapter-built Qwant requests + the adapter-pattern Mojeek GET, desktop PROBE_USER_AGENT, the Step-1 query set). QWANT: HTTP 403 with the exact Step-1 body {"status":"error","data":{"error_code":50}} on all three queries — the adapter's capture-verified Blocked path, again. MOJEEK: no HTTP response of any kind (curl exit 52, empty reply) on all three queries, the homepage, www + bare domain, curl + Python — the Probe-2 egress-drop replicated exactly. NEITHER ENGINE QUALIFIES: the seat stays PENDING (PendingThirdSeat untouched; panel stays the capture-verified duo). Stated plainly, as Probe 2 stated it: this environment's egress is a datacentre/proxy IP and Mojeek's failure mode is an IP-level drop — the probe does NOT prove Mojeek would refuse a phone; the seat remains held for a true on-device capture under Decision 4.

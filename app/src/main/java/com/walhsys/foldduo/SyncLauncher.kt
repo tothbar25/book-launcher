@@ -21,6 +21,8 @@ import com.walhsys.bookcore.sync.SYNC_REVOCATION_CATEGORY
 import com.walhsys.bookcore.sync.SiblingLinkStatus
 import com.walhsys.bookcore.sync.autoJoinAckBytes
 import com.walhsys.bookcore.sync.autoJoinChallengeBytes
+import com.walhsys.bookcore.sync.FeedbackAction
+import com.walhsys.bookcore.sync.FeedbackSubjectKind
 import com.walhsys.bookcore.sync.browsingSuggestionsFromRecords
 import com.walhsys.bookcore.sync.clearRejectsFor
 import com.walhsys.bookcore.sync.createSyncUpdate
@@ -42,6 +44,7 @@ import com.walhsys.bookcore.sync.parseSyncRecords
 import com.walhsys.bookcore.sync.serialiseRecordForLog
 import com.walhsys.bookcore.sync.serialiseSyncPayload
 import com.walhsys.bookcore.sync.serialiseSyncRecords
+import com.walhsys.bookcore.sync.suppressedSubjects
 import com.walhsys.bookcore.sync.siblingHeadlineStatus
 import com.walhsys.bookcore.sync.siblingLinkStatus
 import com.walhsys.bookcore.sync.syncB64
@@ -2246,7 +2249,21 @@ fun pullStateLog(ctx: Context,
             hash = "", signatureB64 = "")
         shell.copy(hash = shell.computeHash())
     }
-    return SyncLog(updates)
+    // v231 (S1): the held explicit-feedback updates
+    // ride the state view as THEMSELVES — the real
+    // signed updates from the feedback store, not
+    // record shells — because planPull serves the
+    // fold winners by folding the log's updates
+    // (feedbackState verifies each one; an unsigned
+    // shell could never fold, so the user's word
+    // would silently not be served). stateRecords
+    // excludes the feedback category by the core's
+    // own rule, so nothing here is served twice:
+    // the records above are state, these updates
+    // are the fold's input, and the planner keeps
+    // the two apart.
+    return SyncLog(updates +
+        feedbackUpdatesFromString(store.feedbackUpdates))
 }
 
 /** Caller gate shared by the pull methods: the
@@ -3188,8 +3205,21 @@ private fun applyBrowserSuggestions(
 fun browsingSuggestions(store: BookSyncStore):
         List<BrowsingSuggestion> {
     val now = System.currentTimeMillis()
+    // v231 (S2): the fleet fold's HOST acts gate
+    // here too — the founding consumer shape from
+    // the FeedbackCore contract (suppressedSubjects
+    // fed straight into the core filter's
+    // suppressedHosts parameter). A don't-suggest
+    // authored on ANY fleet app's surface is
+    // honoured by this filter, not only this
+    // device's own local sets; the local sets stay
+    // unioned in, as v230's search gate unions
+    // them — the user's word, whichever vehicle
+    // carries it.
     val suppressed = store.suppressedHosts +
-        store.notNowHosts.filterValues { it > now }.keys
+        store.notNowHosts.filterValues { it > now }.keys +
+        suppressedSubjects(fleetFeedbackStateCached(store),
+            FeedbackSubjectKind.HOST, now)
     return browsingSuggestionsFromRecords(
         parseSyncRecords(store.browserRecords)
             ?: emptyList(), suppressed)
@@ -3211,12 +3241,29 @@ fun refreshBrowsingForNow(ctx: Context,
 fun browsingFeedback(ctx: Context, host: String,
                      dontSuggest: Boolean) {
     val store = BookSyncStore(ctx)
+    val now = System.currentTimeMillis()
     if (dontSuggest)
         store.suppressedHosts =
             store.suppressedHosts + host
     else store.notNowHosts = store.notNowHosts +
-        (host to System.currentTimeMillis() +
-            7L * 24 * 3600_000L)
+        (host to now + FEEDBACK_NOT_NOW_MS)
+    // v231 (S1): the act also authors a FeedbackCore
+    // record into the fleet publish path — the
+    // founding case of the 28 Dec trace (this tap
+    // used to write ONLY the local sets above, so
+    // the veto never left this app while the visit
+    // data it vetoes travelled freely). One clock
+    // for both forms: the record's not-now lifts at
+    // the same instant the local entry does. The
+    // local sets remain, as the write-through cache
+    // of this device's own acts.
+    authorFeedback(ctx, FeedbackSubjectKind.HOST,
+        host,
+        if (dontSuggest) FeedbackAction.DONT_SUGGEST
+        else FeedbackAction.NOT_NOW_UNTIL,
+        until = if (dontSuggest) 0L
+            else now + FEEDBACK_NOT_NOW_MS,
+        atMs = now)
     refreshBrowsingForNow(ctx, store)
 }
 

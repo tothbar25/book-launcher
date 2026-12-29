@@ -173,6 +173,67 @@ fun categoryOverridesFromPrefs(context: Context): Map<String, String> =
         context.getSharedPreferences("foldduo", Context.MODE_PRIVATE)
             .getString("categoryOverridesV63", ""))
 
+/**
+ * v231 (S2): the overrides the Library actually
+ * applies — the local map unioned with the fleet
+ * fold's category corrections. The fold's act in
+ * force decides for its item: a CATEGORY_CORRECTION
+ * sets the override, an ALLOW_AGAIN lifts it; an
+ * item the fold has never spoken about keeps its
+ * local entry. That IS last-writer-wins across the
+ * union: since v231 every local act writes through
+ * to the fold in the same beat (Prefs.setCategory-
+ * Override and its rename/delete/uninstall
+ * siblings), a local entry with no fold act can
+ * only be a pre-v231 act — older than any fold act
+ * by construction — and this device's own newer
+ * acts are IN the fold, so the fold's winner is
+ * never older than the local word it overrides.
+ * Manual override still wins over the automatic
+ * categoriser and persists — the settled rule; the
+ * fold only decides WHICH manual override stands.
+ * Pure over (local map, folded state); executed by
+ * V231Test.
+ */
+fun categoryOverridesWithFold(
+        local: Map<String, String>,
+        state: List<com.walhsys.bookcore.sync
+            .ExplicitFeedback>):
+        Map<String, String> {
+    val out = local.toMutableMap()
+    for (act in state) {
+        if (act.subjectKind !=
+                com.walhsys.bookcore.sync
+                    .FeedbackSubjectKind.PACKAGE)
+            continue
+        when (act.action) {
+            com.walhsys.bookcore.sync.FeedbackAction
+                .CATEGORY_CORRECTION ->
+                act.correctedCategory?.let {
+                    out[act.subject] = it }
+            com.walhsys.bookcore.sync.FeedbackAction
+                .ALLOW_AGAIN -> out.remove(act.subject)
+            else -> { }
+        }
+    }
+    return out
+}
+
+/** The applied overrides, read live: local prefs
+ *  unioned with the fleet fold (see
+ *  [categoryOverridesWithFold]). A fold fault
+ *  degrades to the local map alone — the Library
+ *  never fails to open over a sync store. */
+fun effectiveCategoryOverrides(
+        context: Context): Map<String, String> {
+    val local = categoryOverridesFromPrefs(context)
+    val state = try {
+        fleetFeedbackStateCached(BookSyncStore(context))
+    } catch (e: Throwable) { emptyList() }
+    if (state.isEmpty()) return local
+    return categoryOverridesWithFold(local, state)
+}
+
 /** Built-in glyph per category, for picker/settings rows. */
 fun builtinCategoryGlyph(category: String): String = when (category) {
     "Social" -> "apps"; "Media" -> "news"; "Games" -> "sparkle"

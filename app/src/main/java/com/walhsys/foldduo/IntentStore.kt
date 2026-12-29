@@ -2,6 +2,8 @@ package com.walhsys.foldduo
 
 import android.content.Context
 import android.content.res.Configuration
+import com.walhsys.bookcore.sync.FeedbackSubjectKind
+import com.walhsys.bookcore.sync.suppressedSubjects
 import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -418,7 +420,7 @@ object IntentStore {
     fun suppressedPackages(context: Context): Set<String> {
         val now = System.currentTimeMillis()
         val surfaceKey = surface(context).key
-        return synchronized(lock) {
+        val local = synchronized(lock) {
             val profile = loadLocked(context)
             profile.dontSuggest.toSet() + profile.notNowUntil
                 .filter { (k, until) ->
@@ -426,6 +428,25 @@ object IntentStore {
                         k.substringBeforeLast('|') == surfaceKey }
                 .keys.map { it.substringAfterLast('|') }
         }
+        // v231 (S2): the fleet fold's PACKAGE acts
+        // gate here too, ahead of any learned weight
+        // (the FeedbackCore precedence contract): a
+        // don't-suggest, hide or in-window not-now
+        // authored on ANY fleet app's surface
+        // suppresses the package's suggestions here,
+        // and only a newer explicit act lifts it.
+        // The local per-surface not-now stays as the
+        // finer local refinement the record contract
+        // has no dimension for. A fold fault must
+        // never take suggestions down with it — the
+        // local gate stands alone then.
+        val fold = try {
+            suppressedSubjects(
+                fleetFeedbackStateCached(
+                    BookSyncStore(context)),
+                FeedbackSubjectKind.PACKAGE, now)
+        } catch (e: Throwable) { emptySet() }
+        return local + fold
     }
 
     fun rankingFor(context: Context, app: AppEntry,
@@ -441,13 +462,35 @@ object IntentStore {
         // (it applies when re-enabled), but never before
         // the wizard disclosure has been consented to.
         if (!learningConsented(context)) return
+        val now = System.currentTimeMillis()
         synchronized(lock) {
             val profile = loadLocked(context)
             IntentEngineCore.applyFeedback(profile, packageName,
-                feedback, surface(context),
-                System.currentTimeMillis())
+                feedback, surface(context), now)
             saveLocked(context, profile)
         }
+        // v231 (S1): the act also authors a FeedbackCore
+        // record into the fleet publish path — until
+        // this build the profile above was the only
+        // copy, and the 28 Dec audit named it: the
+        // fleet received at most a decayed weight,
+        // never the user's act. Every dismissal path
+        // pairs recordIgnore with feedback(NOT_NOW),
+        // so the dismissal's record is authored here,
+        // once, as NOT_NOW_UNTIL with the standing
+        // seven-day window; recordIgnore's per-bucket
+        // soft decay stays a local refinement (the
+        // record contract has no surface/bucket
+        // dimension). FORGET authors nothing — it
+        // erases learned data, it is not a gate act
+        // (feedbackActForIntentFeedback).
+        feedbackActForIntentFeedback(feedback, now)
+            ?.let { (action, until) ->
+                authorFeedback(context,
+                    FeedbackSubjectKind.PACKAGE,
+                    packageName, action,
+                    until = until, atMs = now)
+            }
         SuggestionRefresh.tick++
     }
 

@@ -931,7 +931,7 @@ fun IntentFeedbackDialog(app: AppEntry, apps: List<AppEntry>,
                     color = theme.onSheet.copy(alpha = .75f),
                     lineHeight = 19.sp)
                 Spacer(Modifier.height(8.dp))
-                Text(tr("Feedback is stored only on this phone and changes future ranking."),
+                Text(tr("Feedback is shared across your Boo(k) apps and devices, and changes future ranking."),
                     color = theme.onSheet.copy(alpha = .65f),
                     fontSize = 12.sp, lineHeight = 17.sp)
             }

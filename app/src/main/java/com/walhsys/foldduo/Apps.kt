@@ -291,7 +291,13 @@ fun loadApps(context: Context): List<AppEntry> {
     }
     val distinct = raw.distinctBy { it.pkg + "/" + it.cls + "/" + it.user.hashCode() }
     // v63: user category overrides win over automatic.
-    val overrides = categoryOverridesFromPrefs(context)
+    // v231 (S2): the applied map is the local map
+    // unioned with the fleet fold's corrections
+    // (effectiveCategoryOverrides) — a correction
+    // made on any fleet device applies here, and a
+    // lifted correction stops applying, under the
+    // fold's last-writer-wins.
+    val overrides = effectiveCategoryOverrides(context)
     // v54 icon styles: resolved once per load (pack parsed once,
     // cached), applied per icon below. Original = untouched path.
     val iconConfig = iconStyleConfig(context)

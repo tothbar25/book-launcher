@@ -1,4 +1,67 @@
-# Boo(k) Launcher handover - v230 (0.230.0 / 236)
+# Boo(k) Launcher handover - v231 (0.231.0 / 237)
+
+## v231 — FEEDBACKCORE ADOPTION: the Launcher authors the fleet's explicit-feedback records and honours the fold at every surface
+
+**Delivered:** vc237 / 0.231.0, direct install-over v230. NOT pushed to Play — Barney's explicit push word gates it. APK `book-launcher-v231.apk` (7,160,937 B) SHA-256 `e2c036578857e5de93b875030ec21d35a9a2881647cbada9c366d812de343408`; AAB `book-launcher-v231-play.aab` (7,202,537 B) SHA-256 `cc9027af8169e6d0956256ba13434189f48e9fd0f24273d881df94d48384de1f`; signer cert SHA-256 `b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc` = the pinned sideload cert, verified first-hand on the shipped file (apksigner); badging com.walhsys.foldduo vc237/0.231.0 (aapt2). **Suite at sealing: 1085 run / 12 failures = the named baseline verbatim, ZERO new** (LogicTest.noUntranslatedTrKeysV60, V136ExportTest.sourceScanFindsNoUnclassifiedPrefKey, V160Test.pairedDeviceLastVerifiedRoundTrip, V163Test.visualWindowNeverTouchable, V164Test.dotsWindowed, V164Test.thresholdAndVersion, V166Test.capsuleFullyOpaque, V168Test.solidOpaqueEveryTheme, V170Test.solidArgbEveryTheme, V177Test.versionIs183, V178Test.versionIs184, V179Test.versionIs185). 1085 = v230's 1071 + V231Test's 14 (all passing). Both message-bearing baseline failures were read at seal: LogicTest's untranslated list does NOT contain the new feedback sentence (its HU is filled) and matches the pre-existing set; V136's unclassified list is the baseline's own six keys — v231 adds NO pref keys, by design. Frozen vectors md5-verified from this side against the 0.14.0 baseline: 23/23 OK. Core shipped: **BookCore 0.14.0** (folded, S-CORE below).
+
+**The law executed (Barney, 28 Dec 19:06):** "We need obviously all user feedback to go back and forth not just pushing our learned data on to the user." v230 consumed the fold on the search path and landed the store; v231 makes the Launcher an AUTHOR on every surface the 28 Dec trace named, and consumes the fold at the three non-search surfaces. The founding asymmetry is closed from both sides.
+
+### S1 — AUTHORING: verdict SHIPPED (one sub-item STOPPED, named; one act class out of contract, named)
+
+One seam, `authorFeedback` (FeedbackLauncher.kt): the act becomes a core FeedbackCore record, is appended to this device's signed sync chain (the chain keeps the full history), is written through into the local feedback store at once (so this device's own fold honours it immediately), and is gossiped best-effort to paired siblings on the standing revoke-parcel shape. While sync is paused the act is still authored and held locally — it travels via pull-serving and the next publish. The local act always lands FIRST; a sync fault can never break the surface (the seam swallows throwables after the local write).
+
+**Authoring surface inventory (each surface: record authored?):**
+
+| Surface | Authored? | Record |
+|---|---|---|
+| For now "Continue browsing" — "Don't suggest this" | YES | HOST / DONT_SUGGEST |
+| For now "Continue browsing" — "Not now" (✕ and menu) | YES | HOST / NOT_NOW_UNTIL (+7 days, the standing window) |
+| App "Don't suggest" (Why-this? dialog) | YES | PACKAGE / DONT_SUGGEST |
+| App dismissals (dialog, capsule ✕, capsule "Not now") | YES | PACKAGE / NOT_NOW_UNTIL (+7 days), authored once at the `IntentStore.feedback` seam every dismissal path funnels through; the per-bucket soft decay stays local learning, in addition |
+| Hide app | YES | PACKAGE / HIDE (subject = package name) |
+| Unhide app | YES | PACKAGE / ALLOW_AGAIN |
+| Library category override set | YES | PACKAGE / CATEGORY_CORRECTION (subject = the appKey the override system keys on; corrected category carried) |
+| Library category override cleared | YES | PACKAGE / ALLOW_AGAIN (same appKey) |
+| Custom category rename | YES | fresh CATEGORY_CORRECTION under the new name, per migrated app |
+| Custom category delete / uninstall cleanup | YES | ALLOW_AGAIN per dropped key (the fold cannot resurrect a dead correction) |
+| Learned-interests concept Forget / Allow again | **NO — STOPPED** | see below |
+| IntentFeedback FORGET (erase an app's learned data) | NO — not a gate act | the contract has no act for erasure; mapping it to don't-suggest would change what the user asked |
+
+**STOPPED sub-item — concept acts, with the convicted reasoning.** The audit found concept Forget/Allow-again already travel inside the concept-weights record, honoured as a hard gate in the core. The commission allowed dual authoring ONLY if the two representations are "the same act seen once". They are not: the concept record merges by unioning `dontSuggest` across the NEWEST SNAPSHOT PER ORIGIN, while FeedbackCore merges PER-ITEM last-writer-wins ACROSS ORIGINS. Divergence, user-visible: device A forgets topic X (both vehicles ban), device B taps "Allow again" — the fold lifts the ban fleet-wide, but A's concept snapshot still carries it, the merged profile still bans X, and the search gate reads both — the user's newer word does NOT win. Authoring both would create exactly the disagreement the law exists to prevent. Per the commission's stop condition, concept acts author NO FeedbackCore records in v231; they keep travelling the weights road exactly as today (pinned in V231Test: LearningStore contains no authoring call). **Brick request to Engine: one merge law for concept explicit state** (per-item LWW inside the concept vehicle, or concept acts moving to the feedback vehicle wholesale) — after which the Launcher authors them on the feedback road too.
+
+**HIDE / Library boundary, named for HQ:** the fold's HIDE gates app SUGGESTIONS fleet-wide (S2). It does not rewrite another device's hidden-apps VAULT list — that list is the per-device PIN-gated surface, and v231 does not silently expand a suggestion-gate act into a cross-device vault operation. If HQ wants hide itself to travel as a vault act, that is a separate ruling.
+
+### S2 — CONSUMPTION AT NON-SEARCH SURFACES: verdict SHIPPED
+
+The fold gates ahead of any learned weight, unioned with this device's local acts exactly as v230's search gate does:
+- **Browsing suggestions** (`browsingSuggestions()`): the host filter now unions `suppressedSubjects(fold, HOST)` — the core's founding consumer shape. A don't-suggest authored by the Browser (or any fleet app) is honoured here; fifty visits do not resurrect a vetoed host (executed).
+- **App suggestions** (`IntentStore.suppressedPackages()`): unioned with the fold's PACKAGE suppressions — a fleet-authored don't-suggest or hide stops the app being suggested here with no local act; a local dismissal's decaying weight remains IN ADDITION (the record is the user's word, the weight is learning; the word wins on conflict).
+- **Library**: the applied overrides are the local map folded with the core's per-item winners (`categoryOverridesWithFold` — a fold correction sets, a fold allow-again removes; pre-v231 local corrections predate any fold act by construction and stand until a fleet act speaks). Manual override still wins and persists — the settled rule, now fleet-wide.
+- **Pull serving**: `pullStateLog` now carries the store's real signed feedback updates as themselves, so `planPull`'s fold verifies and serves the WINNERS to a recovering peer (executed: the allow-again is served, the superseded ban is not).
+
+### S3 — ROUND-TRIP PROOF + FLEET HYGIENE: verdict SHIPPED
+
+V231Test (14 tests, all passing) executes: the surface mappings incl. FORGET → no record; every authored record shape through the core's strict parse; the full round trip (author with a software identity → merge into a second member's store → fold → honoured at the browsing filter, the package gate set, and the Library's applied overrides); LWW by authored-at with arrival order reversed; not-now expiry at +1d/+8d; forged correction and hide updates (wrong key) and a subject-tampered update folding to nothing — v230's forgery proof extended to the new surfaces; pull serving the fold winners, parsed back the way a recovering peer parses them; the store's serialise/parse round trip. Hygiene: NO new pref keys (authored acts persist into v230's `syncFeedbackUpdates` store — DEVICE-classified, never exported, unchanged); the level-3 wipe clears the local copies via the fleet-security clearer on both level-3 paths, and the wipe's learned branch still clears the host sets S1 writes (all source-pinned). The search panel's press gate + DiagLog instruments are untouched (re-pinned).
+
+### Wording inventory
+
+- **FIXED:** the Why-this? dialog's "Feedback is stored only on this phone and changes future ranking." — the audit's named falsehood — now reads "Feedback is shared across your Boo(k) apps and devices, and changes future ranking." EN at the call site + HU in the dictionary (the other 17 language slots were blanked rather than left stating the falsehood; they fall back to the new English, the standing pattern for new strings).
+- **FLAGGED, reviewed, deliberately unchanged:** the Intent Engine header "Everything stays on this phone. No account, no analytics upload." and the About privacy line ("personalisation is calculated and stored only on this phone… nothing is uploaded"). Both speak of accounts and uploads — no server exists; fleet sync is encrypted between the user's own apps and devices — and neither describes FEEDBACK as local-only; both predate this build and already coexisted with synced concept weights. Rewriting the general privacy copy is a wording decision for Barney/HQ, named here rather than silently passed over or silently rewritten.
+
+### S-CORE fold — BookCore 0.14.0 (fold-if-safe, Barney's 17:45 rule)
+
+The tree stood at 0.13.0 as commissioned; 0.14.0 landed in the shared tree meanwhile (ConnectionShareCore — additive, in the security-core module the Launcher already srcDir-consumes; NOT consumed by Launcher code in this build — plus the ReleaseStates Mail row, Engine's deliberate releasestate re-freeze). Safety test passed: frozen vectors md5-verified 23/23 from this side; the fold lands as this named section; the suite stands at the named baseline with zero new failures. User-visible consequence, intended family behaviour: the "More Boo(k) apps" shelf and setup rows gain the Boo(k) Mail row (COMING_SOON, no Play URL). Disclosed re-oracles: seven core-version pins 0.13.0 → 0.14.0 (V196Test, V215Test, V224Test, V225Test, V226Test, V227Test, V228Test); V223Test shelf-rows and setup-rows expectations gain "mail"; the two current-build version pins move to 237 / 0.231.0 (V223Test.versionIs231, V229Test.versionIs231).
+
+**Build accounting, plainly.** Sealed on the VM (no laptop window was granted for this build; none requested). Load checked before every heavy phase (0.5–3.3 throughout; never a queue wait). Two compile incidents, both mine, both fixed before sealing: the first main compile failed on two missing core imports in the new authoring seam (`parcelBytes`/`PARCEL_BUDGET_BYTES`); the first run of the new pull test failed on my own test's wrong assumption about the plan's wire shape (plan lines are record lines; winners are served as records — the test now parses them the way a recovering peer does, and the production code was never at fault). One test re-oracle beyond the core fold: none. Targeted classes were run during the build (159 run, then 58 run, all green after the two fixes); the full suite ran ONCE at sealing (1085/12, above). Assemble+bundle 32m 10s under cross-agent VM contention. Idle Gradle daemons stopped at seal. Changelog EN+HU (Changelog.kt + CHANGELOG.md) and docs/play updated. Capsule and taskbar files are absent from the diff — §74 untouched.
+
+**Barney's acceptance script (v231):**
+1. On the For now "Continue browsing" card: tap "Don't suggest this" on a website. It disappears — and it is now a fleet act, not a local note (the Launcher-side proof is in DiagLog-free terms: the act is in this device's fold immediately; the Browser honours it when ITS FeedbackCore consumption lands — that leg is the Browser department's, and until then the honest claim is: authored, travelling, and honoured by every Launcher surface).
+2. Hide an app from the Library/App info: it stops being suggested anywhere in the Launcher. Unhide: suggestions may return.
+3. Set a Library category correction (long-press an app → set category): it applies and persists as before — now also authored to the fleet.
+4. In the Why-this? dialog on a suggestion: the second line now says feedback is SHARED across your Boo(k) apps and devices (it used to say "stored only on this phone").
+5. "Allow again" where you previously said don't-suggest: the ban lifts.
+6. Regression sweep: search panel taps (top row, Likely shelf, typed results) exactly as v230; sync with the Browser as on v230; the "More Boo(k) apps" shelf now includes Boo(k) Mail (Coming soon).
+7. What is NOT provable from the Launcher alone today: the Browser honouring a Launcher-authored veto on ITS surfaces (its adoption is its own build), and any second-device behaviour (single-device fleet here proves authoring + local fold + pull serving in tests, not a live two-device run).
 
 ## v230 — SLICE 2: Intent Search completed audit-first; cooldowns persist; the search gate honours the fleet feedback record
 

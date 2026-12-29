@@ -110,8 +110,16 @@ class V223Test {
 
     @Test fun s2ShelfRowsOrderHostOmitted() {
         val rows = crossPromoShelfRows(emptySet())
+        // v231 re-oracle (S-CORE fold, BookCore
+        // 0.14.0): the ReleaseStates roster gains
+        // the Mail row (Engine's deliberate
+        // releasestate re-freeze, specced in
+        // DATA-PACKS-HANDOVER) — the shelf is the
+        // shared table minus the host, so mail
+        // joins the rows after messenger.
         assertEquals(listOf("browser", "vault", "keyboard",
-            "wallet", "messenger"), rows.map { it.entry.id })
+            "wallet", "messenger", "mail"),
+            rows.map { it.entry.id })
         val forward = crossPromoForwardRows(emptySet())
         assertEquals(listOf("extension", "walhsys"),
             forward.map { it.entry.id })
@@ -171,8 +179,12 @@ class V223Test {
     @Test fun s2SetupRowsSuppressAdvantageByState() {
         val setup = crossPromoSetupRows(emptySet())
             .associateBy { it.entry.id }
+        // v231 re-oracle (S-CORE fold, BookCore
+        // 0.14.0): the setup rows are the same
+        // roster minus the host — the Mail row
+        // joins them, as on the shelf.
         assertEquals(listOf("browser", "vault", "keyboard",
-            "wallet", "messenger"),
+            "wallet", "messenger", "mail"),
             crossPromoSetupRows(emptySet()).map { it.entry.id })
         assertNotNull(setup["browser"]!!.advantage)
         assertNotNull(setup["vault"]!!.advantage)
@@ -269,9 +281,12 @@ class V223Test {
     // v230: renamed from versionIs229 — same
     // current-build pin, same precedent,
     // disclosed in the v230 HANDOVER.
-    @Test fun versionIs230() {
-        assertEquals(236, CURRENT_VERSION_CODE)
-        assertEquals("0.230.0", changelogEntries.first().version)
-        assertEquals(236, changelogEntries.first().code)
+    // v231: renamed from versionIs230 — same
+    // current-build pin, same precedent,
+    // disclosed in the v231 HANDOVER.
+    @Test fun versionIs231() {
+        assertEquals(237, CURRENT_VERSION_CODE)
+        assertEquals("0.231.0", changelogEntries.first().version)
+        assertEquals(237, changelogEntries.first().code)
     }
 }

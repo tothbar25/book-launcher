@@ -1,14 +1,23 @@
 package com.walhsys.foldduo
 
+import android.content.Context
+import android.content.Intent
+import com.walhsys.bookcore.intent.IntentFeedback
 import com.walhsys.bookcore.intentsearch.Suppression
 import com.walhsys.bookcore.sync.ExplicitFeedback
 import com.walhsys.bookcore.sync.FeedbackAction
 import com.walhsys.bookcore.sync.FeedbackSubjectKind
 import com.walhsys.bookcore.sync.SYNC_FEEDBACK_CATEGORY
+import com.walhsys.bookcore.sync.PARCEL_BUDGET_BYTES
+import com.walhsys.bookcore.sync.SyncLog
+import com.walhsys.bookcore.sync.SyncRecord
 import com.walhsys.bookcore.sync.SyncUpdate
+import com.walhsys.bookcore.sync.encryptSyncPayload
+import com.walhsys.bookcore.sync.parcelBytes
 import com.walhsys.bookcore.sync.feedbackGate
 import com.walhsys.bookcore.sync.feedbackState
 import com.walhsys.bookcore.sync.parseSyncUpdate
+import com.walhsys.bookcore.sync.serialiseSyncPayload
 import com.walhsys.bookcore.sync.serialiseSyncUpdate
 import java.net.URI
 
@@ -55,6 +64,20 @@ import java.net.URI
  * this build closes the search path's bypass, as
  * commissioned, and leaves the fold accessor here
  * for that section to build on.
+ *
+ * v231 (FeedbackCore adoption): the section below
+ * IS that Launcher-wide adoption — authoring from
+ * every surface the 28 Dec audit named, and the
+ * fold consumed at the non-search surfaces (the
+ * browsing card filter, the app-suggestion gate,
+ * the Library's applied overrides). The concept
+ * sub-item is the one named exception: see
+ * [feedbackActForIntentFeedback]'s sibling note in
+ * the v231 HANDOVER — concept Forget/Allow-again
+ * keep travelling inside the concept-weights record
+ * only, because the two vehicles merge by
+ * different laws and dual representation would
+ * diverge.
  */
 
 const val FEEDBACK_UPDATES_CAP = 512
@@ -260,4 +283,139 @@ fun searchSuppression(
             return Suppression.NOT_NOW
     }
     return null
+}
+
+// ---- authoring (v231, S1) ---------------------------
+
+/** The family's standing not-now window: seven
+ *  days — the window the local stores have always
+ *  used (browsingFeedback's +7d host entries, and
+ *  the intent core's own NOT_NOW_MS in
+ *  applyFeedback). An authored NOT_NOW_UNTIL
+ *  record carries this window so the fleet reads
+ *  the same act the local store keeps. */
+const val FEEDBACK_NOT_NOW_MS = 7L * 24 * 3600_000L
+
+/**
+ * The pure surface mapping for the Why-this?
+ * dialog's acts (IntentStore.feedback): which
+ * FeedbackCore act, and for a not-now the instant
+ * it lifts. Returns null for FORGET — deliberately:
+ * forgetting an app erases its LEARNED data, it is
+ * not a suggestion-gate act, and the FeedbackCore
+ * action set has no act for it; mapping it to a
+ * ban would change what the user asked for.
+ * Executed by V231Test.
+ */
+fun feedbackActForIntentFeedback(
+        feedback: IntentFeedback, nowMs: Long):
+        Pair<FeedbackAction, Long>? =
+    when (feedback) {
+        IntentFeedback.NOT_NOW ->
+            FeedbackAction.NOT_NOW_UNTIL to
+                nowMs + FEEDBACK_NOT_NOW_MS
+        IntentFeedback.DONT_SUGGEST ->
+            FeedbackAction.DONT_SUGGEST to 0L
+        IntentFeedback.ALLOW_AGAIN ->
+            FeedbackAction.ALLOW_AGAIN to 0L
+        IntentFeedback.FORGET -> null
+    }
+
+/** The record one surface act authors — the core's
+ *  own record shape, built here so every surface
+ *  authors identically. Pure; executed by
+ *  V231Test through the strict parse. */
+fun authoredFeedbackRecord(
+        kind: FeedbackSubjectKind, subject: String,
+        action: FeedbackAction, at: Long,
+        originDeviceId: String, until: Long = 0L,
+        correctedCategory: String? = null):
+        SyncRecord =
+    ExplicitFeedback(kind, subject, action, at,
+        originDeviceId, until, correctedCategory)
+        .toRecord()
+
+/**
+ * Author one explicit act into the fleet: the act
+ * is signed into this device's sync chain
+ * (appendSyncUpdates — the same locked transaction
+ * the revocation path uses), written through to
+ * the local feedback store at once (so every local
+ * gate honours it before any peer answers, and
+ * pull serving can carry it — pullStateLog folds
+ * the store's real updates), and gossiped to the
+ * auto-recognised peers immediately, best-effort,
+ * in the revocation path's shape. While sync is
+ * paused the act is still authored and held
+ * locally — it travels when sync runs (the pull
+ * refusal enforces the pause on the serving side).
+ *
+ * Failure discipline: the caller has ALREADY
+ * landed the act in its local store before calling
+ * this — the user's word stands on this device no
+ * matter what sync does — and any fault here is
+ * swallowed whole: sync must never break the
+ * surface that took the tap.
+ */
+fun authorFeedback(ctx: Context,
+                   kind: FeedbackSubjectKind,
+                   subject: String,
+                   action: FeedbackAction,
+                   until: Long = 0L,
+                   correctedCategory: String? = null,
+                   atMs: Long =
+                       System.currentTimeMillis()) {
+    try {
+        val store = BookSyncStore(ctx)
+        val own = ensureSyncIdentity(store)
+        val record = authoredFeedbackRecord(kind,
+            subject, action, atMs, own.deviceId,
+            until, correctedCategory)
+        val update = appendSyncUpdates(store, own,
+            listOf(record)).single()
+        // Write-through: the local fold gains the
+        // act in the same beat as the local store.
+        recordFeedbackUpdates(store, listOf(update))
+        if (!store.syncEnabled || !store.autoEnabled)
+            return
+        val peers = autoAppPeers(store)
+        if (peers.isEmpty()) return
+        Thread {
+            try {
+                val text = encryptSyncPayload(
+                    serialiseSyncPayload(listOf(update),
+                        SyncLog(listOf(update))
+                            .haveVector()),
+                    listOf(SYNC_FEEDBACK_CATEGORY),
+                    own, sign = { keystoreSign(it) },
+                    deviceRecipients = peers.map {
+                        it.identity },
+                    recoveryKeyNormalised = null,
+                    createdAt = atMs)
+                if (parcelBytes(text) <=
+                        PARCEL_BUDGET_BYTES) {
+                    for (peer in peers) {
+                        if (peer.appPackage.isBlank())
+                            continue
+                        ctx.sendBroadcast(
+                            Intent(SYNC_APP_ACTION)
+                                .setPackage(
+                                    peer.appPackage)
+                                .putExtra(
+                                    "bookSyncPackage",
+                                    text)
+                                .putExtra(
+                                    "bookSyncAutomatic",
+                                    true))
+                    }
+                }
+            } catch (e: Throwable) {
+                // Best-effort gossip: the act is in
+                // the chain and the local store, and
+                // pull serving carries it from there.
+            }
+        }.start()
+    } catch (e: Throwable) {
+        // See the failure discipline above.
+    }
 }

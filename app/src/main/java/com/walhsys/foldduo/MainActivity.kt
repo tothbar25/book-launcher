@@ -1123,6 +1123,20 @@ class Prefs(context: Context) {
     fun hideApp(app: AppEntry) {
         hiddenApps = hiddenApps + appKey(app)
         sp.edit().putStringSet("hiddenApps", hiddenApps).apply()
+        // v231 (S1): the hide also authors a
+        // FeedbackCore HIDE record (subject: the
+        // package — the fold's PACKAGE namespace is
+        // package-keyed, and a hide is a statement
+        // about the app). The local set stays the
+        // vault list itself (its PIN/biometric
+        // semantics are per-device); the record is
+        // what carries the act to the fleet's
+        // suggestion gates.
+        authorFeedback(appContext,
+            com.walhsys.bookcore.sync.FeedbackSubjectKind
+                .PACKAGE, app.packageName,
+            com.walhsys.bookcore.sync.FeedbackAction
+                .HIDE)
     }
     // v23: "Hidden apps" category tile at the very end of the App
     // Library (blank placeholder icons only; tap = PIN/biometric
@@ -1136,6 +1150,15 @@ class Prefs(context: Context) {
     fun unhideApp(app: AppEntry) {
         hiddenApps = hiddenApps - appKey(app)
         sp.edit().putStringSet("hiddenApps", hiddenApps).apply()
+        // v231 (S1): the unhide authors the lift —
+        // an ALLOW_AGAIN for the package, the newer
+        // explicit act that ends the HIDE in the
+        // fold (merge law, not a special mechanism).
+        authorFeedback(appContext,
+            com.walhsys.bookcore.sync.FeedbackSubjectKind
+                .PACKAGE, app.packageName,
+            com.walhsys.bookcore.sync.FeedbackAction
+                .ALLOW_AGAIN)
     }
     /** "unset" (ask on first open) | "pin" | "biometric" | "none". */
     var hiddenLockMode by mutableStateOf(
@@ -1198,6 +1221,31 @@ class Prefs(context: Context) {
             categoryOverrides - appKey(app)
         else categoryOverrides + (appKey(app) to cat)
         saveCategoryOverrides()
+        // v231 (S1): the correction also authors a
+        // FeedbackCore record — CATEGORY_CORRECTION
+        // carrying the chosen category, or ALLOW_AGAIN
+        // when the correction is cleared (the newer
+        // explicit act lifts it in the fold). The
+        // subject is the app entry's own key
+        // (package/activity — the item the local
+        // override system corrects); the core
+        // contract carries it under the PACKAGE kind
+        // with no encoding invented here.
+        if (cat != null)
+            authorFeedback(appContext,
+                com.walhsys.bookcore.sync
+                    .FeedbackSubjectKind.PACKAGE,
+                appKey(app),
+                com.walhsys.bookcore.sync
+                    .FeedbackAction.CATEGORY_CORRECTION,
+                correctedCategory = cat)
+        else
+            authorFeedback(appContext,
+                com.walhsys.bookcore.sync
+                    .FeedbackSubjectKind.PACKAGE,
+                appKey(app),
+                com.walhsys.bookcore.sync
+                    .FeedbackAction.ALLOW_AGAIN)
     }
     /** v191 (audit H7): uninstall cleanup for one
      *  package, routed through THIS shared instance.
@@ -1209,8 +1257,21 @@ class Prefs(context: Context) {
         val kept = categoryOverrides.filterKeys {
             !it.startsWith("$pkg/") }
         if (kept.size != categoryOverrides.size) {
+            // v231 (S1): the dropped corrections author
+            // their lift too — otherwise the fold
+            // would resurrect an override for the app
+            // if it is ever reinstalled, an act the
+            // user never re-made.
+            val dropped = categoryOverrides.keys - kept.keys
             categoryOverrides = kept
             saveCategoryOverrides()
+            for (key in dropped)
+                authorFeedback(appContext,
+                    com.walhsys.bookcore.sync
+                        .FeedbackSubjectKind.PACKAGE,
+                    key,
+                    com.walhsys.bookcore.sync
+                        .FeedbackAction.ALLOW_AGAIN)
         }
     }
     fun addCustomCategory(c: CustomCategory) {
@@ -1223,8 +1284,25 @@ class Prefs(context: Context) {
         saveCustomCategories()
         if (c.name != oldName) {
             // Rename migrates overrides + drag order.
+            // v231 (S1): each migrated override is a
+            // correction whose category changed — it
+            // authors a fresh CATEGORY_CORRECTION
+            // under the new name, so the fleet's
+            // applied overrides follow the rename
+            // instead of resurrecting the old name.
+            val migrated = categoryOverrides.filterValues {
+                it == oldName }.keys
             categoryOverrides = categoryOverrides.mapValues {
                 if (it.value == oldName) c.name else it.value }
+            for (key in migrated)
+                authorFeedback(appContext,
+                    com.walhsys.bookcore.sync
+                        .FeedbackSubjectKind.PACKAGE,
+                    key,
+                    com.walhsys.bookcore.sync
+                        .FeedbackAction
+                        .CATEGORY_CORRECTION,
+                    correctedCategory = c.name)
             if (oldName in categoryOrder)
                 updateCategoryOrder(categoryOrder.map {
                     if (it == oldName) c.name else it })
@@ -1236,9 +1314,23 @@ class Prefs(context: Context) {
         saveCustomCategories()
         // Its apps fall back to their automatic category.
         if (categoryOverrides.values.any { it == name }) {
+            // v231 (S1): each dropped override authors
+            // its lift (ALLOW_AGAIN per app entry), so
+            // the fold does not keep applying a
+            // correction whose category no longer
+            // exists here.
+            val dropped = categoryOverrides.filterValues {
+                it == name }.keys
             categoryOverrides = categoryOverrides.filterValues {
                 it != name }
             saveCategoryOverrides()
+            for (key in dropped)
+                authorFeedback(appContext,
+                    com.walhsys.bookcore.sync
+                        .FeedbackSubjectKind.PACKAGE,
+                    key,
+                    com.walhsys.bookcore.sync
+                        .FeedbackAction.ALLOW_AGAIN)
         }
         if (name in categoryOrder)
             updateCategoryOrder(categoryOrder - name)

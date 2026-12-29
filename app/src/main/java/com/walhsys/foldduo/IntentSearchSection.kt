@@ -80,12 +80,22 @@ fun IntentSearchSection(prefs: Prefs, query: String,
         val scorer = withContext(Dispatchers.IO) {
             launcherIntentScorer(context) }
         val report = withContext(Dispatchers.IO) {
-            IntentSearchRuntime.engine.search(
+            // v230 (Slice 2, S3a): cooldown deadlines
+            // survive the process now — restore once
+            // before the fan-out, persist the settled
+            // deadlines after it.
+            val syncStore = BookSyncStore(context)
+            IntentSearchRuntime
+                .restoreCooldowns(syncStore)
+            val r = IntentSearchRuntime.engine.search(
                 query = q, settings = settings,
                 privateMode = false,
                 intentScorer = scorer,
                 onMerged = { merged ->
                     results = merged })
+            IntentSearchRuntime
+                .persistCooldowns(syncStore)
+            r
         }
         header = report.headerLine
         results = report.results

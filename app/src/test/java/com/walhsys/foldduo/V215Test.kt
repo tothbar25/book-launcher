@@ -95,7 +95,7 @@ class V215Test {
     // app consumes); same reconciliation,
     // disclosed in the v226 HANDOVER (S2-core).
     @Test fun coreVersionIs0110() {
-        assertEquals("0.12.0",
+        assertEquals("0.13.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

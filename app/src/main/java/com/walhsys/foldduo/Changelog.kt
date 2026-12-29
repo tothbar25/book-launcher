@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 235
+const val CURRENT_VERSION_CODE = 236
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.230.0", 236,
+        "Intent Search completed — and your word now travels",
+        "• Intent Search is finished to its design. The third engine seat was checked again: Qwant still refuses our requests and Mojeek still cannot be reached from here, so the seat stays held open — the settings page says exactly that — rather than being filled with an engine that has not proven itself. DuckDuckGo and Bing carry on as the two default engines. • If an engine blocks or drops out, its cool-down now survives closing and reopening Boo(k): a blocked engine stays blocked for its full cool-down instead of being asked again the moment the app restarts. • Your explicit word now reaches web search from across your Boo(k) apps: if you said \u201cDon't suggest this\u201d — about a website or a topic — on any of your devices, web results here honour it, and no amount of learned ranking can bring a vetoed result back. • Nothing else moved: search looks and behaves exactly as before.",
+        "Az Intent Search elkészült — és a szavad mostantól utazik",
+        "• Az Intent Search a terve szerint elkészült. A harmadik motor helyét újra ellenőriztük: a Qwant továbbra is elutasítja a kéréseinket, a Mojeek pedig továbbra sem érhető el innen, így a hely nyitva marad — a beállítások oldala pontosan ezt mondja —, ahelyett hogy egy bizonyítatlan motorral töltenénk fel. A DuckDuckGo és a Bing marad a két alapértelmezett motor. • Ha egy motor blokkol vagy kiesik, a lehűlési ideje mostantól túléli a Boo(k) bezárását és újranyitását: a blokkolt motor a teljes lehűlésig blokkolva marad, ahelyett hogy az app újraindulásakor azonnal újra kérdeznénk. • A kimondott szavad mostantól minden Boo(k) appodból eléri a webes keresést: ha bármelyik eszközödön azt mondtad egy weboldalra vagy témára, hogy \u201eNe javasold ezt\u201d, az itteni webes találatok tiszteletben tartják, és semmilyen tanult rangsor nem hozhat vissza egy megvétózott találatot. • Semmi más nem változott: a keresés pontosan úgy néz ki és úgy viselkedik, mint eddig."),
     ChangelogEntry("0.229.0", 235,
         "A redrawn finish — every surface, every theme",
         "• The whole launcher has been re-finished to one drawing: the same cards, wells, switches and sliders in every theme — Dark, Boo(k), Blue, Frosted Glass at both levels and Material You. • Switches are now the family switch: a soft pill that fills with the Boo(k) indigo-to-teal gradient when on. Sliders match — a slim track that fills with the same gradient and a clean white thumb. • Settings category icons sit in calm tinted wells instead of bright solid circles, cards are lighter, and headings follow one type scale throughout Settings, the setup wizard and the tutorial. • The Boo(k) theme itself is redrawn from the design board — deeper indigo surfaces with periwinkle accents — and Frosted Glass sheets sit a touch more solid so text stays crisp. • The search sheet's dim is now your theme's own scrim colours, and its border is a single fine line. Nothing moved, nothing was removed: every option, layout and gesture is exactly where you left it — this release is the finish only.",

@@ -151,7 +151,14 @@ fun recordFleetEvidence(store: BookSyncStore,
  *  discovered endpoints, the rendezvous status
  *  and cadence memory, and the integrity
  *  bookkeeping. Called from both level-3 paths
- *  in Wipe.kt (own wipe + received epoch). */
+ *  in Wipe.kt (own wipe + received epoch).
+ *  v230: the same clear also drops this device's
+ *  persisted explicit-feedback copy and the
+ *  search cooldown deadlines — per-device sync
+ *  state of the same class. (Fleet acts still in
+ *  force re-arrive from the fleet; the wipe's own
+ *  semantics for learned/feedback data are the
+ *  level definitions in Wipe.kt, unchanged.) */
 fun clearFleetSecurityState(store: BookSyncStore) {
     store.fleetEvidence = ""
     store.fleetNoticeSeen = ""
@@ -159,6 +166,8 @@ fun clearFleetSecurityState(store: BookSyncStore) {
     store.rendezvousStatus = ""
     store.rendezvousPosted = ""
     store.fleetIntegrity = ""
+    store.feedbackUpdates = ""
+    store.searchCooldowns = ""
 }
 
 // ---- classification -------------------------------

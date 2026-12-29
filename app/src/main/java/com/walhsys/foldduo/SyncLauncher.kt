@@ -287,6 +287,29 @@ class BookSyncStore(context: Context) {
             ?: ""
         set(v) = sp.edit()
             .putString("syncFleetNoticeSeen", v).apply()
+    // v230 (Slice 2, S3b): verified explicit-feedback
+    // updates from consumed packages, serialised by
+    // the core's own serialiseSyncUpdate, folded by
+    // FeedbackCore's feedbackState for the search
+    // gate (FeedbackLauncher). Local-only: never
+    // served from here, never exported — the acts
+    // themselves travel as signed log updates.
+    var feedbackUpdates: String
+        get() = sp.getString("syncFeedbackUpdates", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncFeedbackUpdates", v).apply()
+    // v230 (Slice 2, S3a): the Intent Search
+    // cooldown deadlines, "engineId=untilMs" pairs
+    // joined by ';' — the tracker's deadlines
+    // carried across a process death (slice 1 kept
+    // them per-process only). Operational state:
+    // local-only, never exported.
+    var searchCooldowns: String
+        get() = sp.getString("syncSearchCooldowns", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncSearchCooldowns", v).apply()
     // v228 (S-SYNC): rendezvous-discovered peer
     // endpoints, "fingerprint=host:port" entries
     // joined by ';' — the Vault's exact shape.
@@ -2706,6 +2729,14 @@ fun consumeSyncFromApp(ctx: Context,
                 // since this app keeps record stores,
                 // not an update log.
                 recordFleetEvidence(store,
+                    verifiedUpdates)
+                // v230 (Slice 2, S3b): persist the
+                // verified explicit-feedback updates
+                // alongside — the search gate's fold
+                // input (FeedbackLauncher). Same
+                // discipline: verified only, bounded,
+                // local-only.
+                recordFeedbackUpdates(store,
                     verifiedUpdates)
                 // v159 stolen-device: revocations in
                 // this batch apply to the batch too,

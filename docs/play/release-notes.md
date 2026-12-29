@@ -1,41 +1,42 @@
-# Release notes v229 (0.229.0)
+# Release notes v230 (0.230.0)
 
 ## en-GB / en-US
-• A redrawn finish across the
-whole launcher: the same
-cards, wells, switches and
-sliders in every theme —
-Dark, Boo(k), Blue, Frosted
-Glass at both levels and
-Material You.
-• Switches are now the family
-switch — a soft pill that
-fills with the Boo(k)
-indigo-to-teal gradient when
-on — and sliders match, with
-a gradient-filled track and
-a clean white thumb.
-• Settings category icons sit
-in calm tinted wells instead
-of bright solid circles, and
-headings follow one type
-scale throughout Settings,
-the setup wizard and the
-tutorial.
-• The Boo(k) theme is redrawn
-from the design board —
-deeper indigo surfaces with
-periwinkle accents — and
-Frosted Glass sheets sit a
-touch more solid so text
-stays crisp.
-• Nothing moved and nothing
-was removed: every option,
-layout and gesture is exactly
-where you left it. This
-release is the finish only.
-• No new permissions. Installs
-straight over v228.
+• Intent Search is finished
+to its design. The third
+engine seat was checked
+again: Qwant still refuses
+our requests and Mojeek
+still cannot be reached
+from here, so the seat stays
+held open — Settings says
+exactly that — rather than
+being filled with an engine
+that has not proven itself.
+DuckDuckGo and Bing carry on
+as the two default engines.
+• If an engine blocks or
+drops out, its cool-down now
+survives closing and
+reopening Boo(k): a blocked
+engine stays blocked for its
+full cool-down instead of
+being asked again the moment
+the app restarts.
+• Your explicit word now
+reaches web search from
+across your Boo(k) apps: if
+you said "Don't suggest
+this" — about a website or
+a topic — on any of your
+devices, web results here
+honour it, and no amount of
+learned ranking can bring a
+vetoed result back.
+• Nothing else moved: search
+looks and behaves exactly
+as before.
+• No new permissions.
+Installs straight over v229.
 • Sideload-only build: Play
 stays on its current release
-until this has your verdict.
+until Barney's push word.

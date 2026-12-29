@@ -93,13 +93,103 @@ class HttpEngineTransport : EngineTransport {
     }
 }
 
-/** The one process-wide engine + cooldown tracker
- *  (the core's state model: cooldowns are per-process
- *  bookkeeping, not persisted). */
+/** Every engine id a cooldown can ever be recorded
+ *  for: the default panel, the opt-ins, and the
+ *  pending-seat candidates (harmless superset — a
+ *  snapshot line for an engine that never cooled
+ *  down is simply absent). */
+val COOLDOWN_ENGINE_IDS: List<String> =
+    IntentSearchSettings.DEFAULT_PANEL +
+        IntentSearchSettings.OPT_IN_ENGINES +
+        listOf("mojeek")
+
+/** The persisted form of the cooldown deadlines:
+ *  "engineId=untilMs" pairs joined by ';' — the
+ *  peer-endpoints shape. Pure; executed by
+ *  V230Test. */
+fun cooldownSnapshotToString(
+        snapshot: Map<String, Long>): String =
+    snapshot.entries
+        .sortedBy { it.key }
+        .joinToString(";") { "${it.key}=${it.value}" }
+
+fun cooldownSnapshotFromString(text: String):
+        Map<String, Long> =
+    text.split(";").filter { it.isNotBlank() }
+        .mapNotNull { part ->
+            val kv = part.split("=", limit = 2)
+            if (kv.size != 2) null
+            else kv[1].toLongOrNull()
+                ?.let { kv[0] to it }
+        }.toMap()
+
+/** Read a tracker's live deadlines into a snapshot,
+ *  keeping only deadlines still in the future at
+ *  [nowMs]. Pure over the tracker; executed by
+ *  V230Test. */
+fun cooldownSnapshot(tracker: CooldownTracker,
+                     engineIds: List<String>,
+                     nowMs: Long): Map<String, Long> =
+    engineIds.mapNotNull { id ->
+        val until = tracker.cooldownUntilMs(id)
+        if (until > nowMs) id to until else null
+    }.toMap()
+
+/** Restore a persisted snapshot into a tracker
+ *  (the core's restoreCooldownUntil decides what
+ *  still binds: past deadlines are no-ops, a
+ *  restore never shortens a longer live one).
+ *  Executed by V230Test. */
+fun restoreCooldownSnapshot(
+        tracker: CooldownTracker,
+        snapshot: Map<String, Long>) {
+    for ((id, until) in snapshot)
+        tracker.restoreCooldownUntil(id, until)
+}
+
+/** The one process-wide engine + cooldown tracker.
+ *  v216–v229 the tracker was per-process bookkeeping
+ *  only (slice 1's honesty condition 2: cooldowns
+ *  reset on process death). v230 (Slice 2) persists
+ *  the deadlines in the sync store and restores
+ *  them through [restoreCooldowns] — the tracker
+ *  itself stays the single writer of what "cooling
+ *  down" means; the store only carries its
+ *  deadlines across a death. */
 object IntentSearchRuntime {
     private val cooldowns = CooldownTracker()
     val engine = IntentSearchEngine(
         HttpEngineTransport(), cooldowns)
+
+    @Volatile private var cooldownsRestored = false
+
+    /** Restore the persisted cooldown deadlines
+     *  once per process, before the first search.
+     *  Idempotent; a later call never re-applies a
+     *  stale snapshot over live state. */
+    fun restoreCooldowns(store: BookSyncStore) {
+        if (cooldownsRestored) return
+        synchronized(this) {
+            if (cooldownsRestored) return
+            restoreCooldownSnapshot(cooldowns,
+                cooldownSnapshotFromString(
+                    store.searchCooldowns))
+            cooldownsRestored = true
+        }
+    }
+
+    /** Persist the tracker's live deadlines after
+     *  a search settles. Cheap and total: the whole
+     *  snapshot is rewritten from the tracker, so a
+     *  deadline the tracker cleared (an engine
+     *  answered) disappears from the store too. */
+    fun persistCooldowns(store: BookSyncStore) {
+        store.searchCooldowns =
+            cooldownSnapshotToString(
+                cooldownSnapshot(cooldowns,
+                    COOLDOWN_ENGINE_IDS,
+                    System.currentTimeMillis()))
+    }
 
     /** The module settings from the user's choices.
      *  The fallback is the user's chosen provider
@@ -131,23 +221,43 @@ val INTENT_SEARCH_OPT_IN_NAMES: Map<String, String> =
  *  the fleet concept profile scores it via the
  *  module's own ProfileIntentScorer. Unlabelled
  *  results get no boost and no suppression — the
- *  Intent Engine does not guess. */
+ *  Intent Engine does not guess.
+ *
+ *  v230 (Slice 2, S3b): BEFORE the learned profile
+ *  is consulted, the explicit-feedback gate runs
+ *  (FeedbackLauncher.searchSuppression): the
+ *  fleet's folded FeedbackCore acts plus this
+ *  device's local host sets. A result the user
+ *  vetoed — by host or by concept, on any fleet
+ *  app whose word reached this phone — is withheld
+ *  no matter what the learned profile would have
+ *  scored it. The profile gate inside the delegate
+ *  still runs for everything the explicit gate
+ *  passes: the two are unioned, never alternatives. */
 fun launcherIntentScorer(context: Context):
         IntentScorer {
     val profile = LearningStore.mergedProfile(context)
     val labels = knownConceptIds().associateWith {
         conceptDisplayName(it) }
     val delegate = ProfileIntentScorer(profile, labels)
+    val syncStore = BookSyncStore(context)
+    val feedback = fleetFeedbackStateCached(syncStore)
+    val localDontSuggest = syncStore.suppressedHosts
+    val localNotNow = syncStore.notNowHosts
     return IntentScorer { result, nowMs ->
         val classified = ContentClassifier.classify(
             PageText(title = result.title,
                 bodyText = result.snippet))
             .map { it.id }.toSet()
-        if (classified.isEmpty() &&
-            result.conceptIds.isEmpty())
+        val conceptIds = result.conceptIds + classified
+        val veto = searchSuppression(feedback,
+            localDontSuggest, localNotNow, conceptIds,
+            searchHostOf(result.url), nowMs)
+        if (veto != null)
+            IntentEvaluation(suppression = veto)
+        else if (conceptIds.isEmpty())
             IntentEvaluation()
         else delegate.evaluate(
-            result.copy(conceptIds =
-                result.conceptIds + classified), nowMs)
+            result.copy(conceptIds = conceptIds), nowMs)
     }
 }

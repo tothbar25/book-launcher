@@ -390,6 +390,13 @@ val BACKUP_DEVICE_KEYS = setOf(
     "syncFleetEvidence", "syncFleetNoticeSeen",
     "syncPeerEndpoints", "syncRendezvousStatus",
     "syncRendezvousPosted", "syncFleetIntegrity",
+    // v230 Slice 2 (book_sync): this device's
+    // persisted copy of the fleet's explicit
+    // feedback (the acts travel as signed log
+    // updates, not in backups) and the Intent
+    // Search cooldown deadlines — operational
+    // per-device state, never exported.
+    "syncFeedbackUpdates", "syncSearchCooldowns",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

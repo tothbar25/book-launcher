@@ -266,9 +266,12 @@ class V223Test {
     // v229: renamed from versionIs228 — same
     // current-build pin, same precedent,
     // disclosed in the v229 HANDOVER.
-    @Test fun versionIs229() {
-        assertEquals(235, CURRENT_VERSION_CODE)
-        assertEquals("0.229.0", changelogEntries.first().version)
-        assertEquals(235, changelogEntries.first().code)
+    // v230: renamed from versionIs229 — same
+    // current-build pin, same precedent,
+    // disclosed in the v230 HANDOVER.
+    @Test fun versionIs230() {
+        assertEquals(236, CURRENT_VERSION_CODE)
+        assertEquals("0.230.0", changelogEntries.first().version)
+        assertEquals(236, changelogEntries.first().code)
     }
 }

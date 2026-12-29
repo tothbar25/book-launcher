@@ -225,12 +225,22 @@ class V227Test {
             "adoptedSearchProvider"))
     }
 
-    /** Honesty condition 2, executed: cooldowns
-     *  are per-instance bookkeeping over an
-     *  injected clock. A fresh tracker — a new
-     *  process — knows nothing of a block recorded
-     *  in another instance: cooldowns reset on
-     *  process death, as the HANDOVER states. */
+    /** Honesty condition 2 — SUPERSEDED in v230
+     *  (Slice 2), re-oracled here with the reason
+     *  stated: slice 1 kept cooldowns as
+     *  per-instance bookkeeping (a fresh tracker —
+     *  a new process — knew nothing of a block),
+     *  and slice 2 was always assigned the
+     *  persistence. The TRACKER-level fact below
+     *  still holds exactly as written in v227 —
+     *  the core tracker alone remembers nothing
+     *  across instances; what changed is the APP:
+     *  v230 persists the deadlines and restores
+     *  them into the fresh tracker before the
+     *  first fan-out (executed end-to-end in
+     *  V230Test). The v227 source pins asserting
+     *  NO cooldown key exists are inverted: the
+     *  key now exists and is DEVICE-classified. */
     @Test fun sliceOneCooldownsResetWithTheProcess() {
         var now = 1_000_000L
         val tracker = CooldownTracker { now }
@@ -240,20 +250,22 @@ class V227Test {
         now += CooldownTracker.BLOCKED_COOLDOWN_MS + 1
         assertFalse(tracker.isCoolingDown("duckduckgo"))
         // A fresh instance (process restart) has no
-        // memory of the block.
+        // memory of the block — until the app's
+        // v230 restore step runs (V230Test).
         val fresh = CooldownTracker { 1_000_000L }
         assertFalse(fresh.isCoolingDown("duckduckgo"))
-        // And nothing persists cooldown state: the
-        // backup/safety-net key lists carry no
-        // cooldown key (source pin).
-        assertFalse(src("Backup.kt")
-            .contains("cooldown", ignoreCase = true))
-        assertFalse(src("SafetyNet.kt")
-            .contains("cooldown", ignoreCase = true))
+        // v230: the persisted deadlines live under
+        // a DEVICE-classified backup key (pin).
+        assertTrue(src("Backup.kt")
+            .contains("\"syncSearchCooldowns\""))
         // The one process-wide tracker lives in the
         // runtime object (source pin).
         assertTrue(src("IntentSearchBridge.kt")
             .contains("CooldownTracker()"))
+        assertTrue(src("IntentSearchBridge.kt")
+            .contains("restoreCooldowns"))
+        assertTrue(src("IntentSearchBridge.kt")
+            .contains("persistCooldowns"))
     }
 
     /** The transparency presence: the module's own
@@ -637,7 +649,7 @@ class V227Test {
      *  by this build's own test as well as the
      *  five renamed pins. */
     @Test fun coreVersionIs0110() {
-        assertEquals("0.12.0",
+        assertEquals("0.13.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

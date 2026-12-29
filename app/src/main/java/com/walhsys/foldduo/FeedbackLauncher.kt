@@ -1,0 +1,263 @@
+package com.walhsys.foldduo
+
+import com.walhsys.bookcore.intentsearch.Suppression
+import com.walhsys.bookcore.sync.ExplicitFeedback
+import com.walhsys.bookcore.sync.FeedbackAction
+import com.walhsys.bookcore.sync.FeedbackSubjectKind
+import com.walhsys.bookcore.sync.SYNC_FEEDBACK_CATEGORY
+import com.walhsys.bookcore.sync.SyncUpdate
+import com.walhsys.bookcore.sync.feedbackGate
+import com.walhsys.bookcore.sync.feedbackState
+import com.walhsys.bookcore.sync.parseSyncUpdate
+import com.walhsys.bookcore.sync.serialiseSyncUpdate
+import java.net.URI
+
+/**
+ * v230 (Slice 2, S3b): the Launcher's consume-side
+ * adoption of FeedbackCore (BookCore 0.11.0 §B) for
+ * the SEARCH suppression path.
+ *
+ * The founding trace (audits/launcher-dont-suggest-
+ * sync-trace-2026-12-28.md) convicted the pattern:
+ * explicit user feedback travelled only where it
+ * could be squeezed into a vehicle built for
+ * something else. FeedbackCore is the dedicated
+ * vehicle — one record per item, LWW merge, a gate
+ * ahead of learned weights. Until this build the
+ * Launcher neither authored nor consumed it: the
+ * web-search re-rank withheld only on the merged
+ * concept profile (the concept-weights vehicle), so
+ * an explicit act that arrived as a FeedbackCore
+ * record — the fleet's canonical form since
+ * 0.11.0 — was invisible to search.
+ *
+ * This file is the consume half, scoped to search:
+ * verified explicit-feedback updates from consumed
+ * packages are persisted (bounded, local-only —
+ * this app keeps record stores, not an update log,
+ * the same reason v228 built its evidence store),
+ * folded by the core's own [feedbackState], and
+ * applied in the search scorer as a gate AHEAD of
+ * the learned profile. The Launcher's own local
+ * host sets (the For-now card's Don't suggest /
+ * Not now) are unioned into the same gate for
+ * hosts: they are this device's own explicit word
+ * in its pre-FeedbackCore local form, and search
+ * honours the word whichever vehicle carries it.
+ *
+ * NOT in this build (named, not silent): authoring
+ * FeedbackCore records from the Launcher's own
+ * feedback surfaces (For-now cards, the Why-this?
+ * dialog, Learned interests, Library corrections)
+ * and consuming the fold at non-search surfaces.
+ * That is the Launcher-wide FeedbackCore adoption
+ * the 28 Dec placement queued as its own section;
+ * this build closes the search path's bypass, as
+ * commissioned, and leaves the fold accessor here
+ * for that section to build on.
+ */
+
+const val FEEDBACK_UPDATES_CAP = 512
+
+// ---- the feedback store ---------------------------
+
+fun feedbackUpdatesFromString(text: String):
+        List<SyncUpdate> =
+    text.lines().filter { it.isNotBlank() }
+        .mapNotNull { parseSyncUpdate(it) }
+
+fun feedbackUpdatesToString(
+        updates: List<SyncUpdate>): String =
+    updates.joinToString("\n") {
+        serialiseSyncUpdate(it) }
+
+/** The core fold's winner order, per item
+ *  (FeedbackCore's compareFeedbackWriters):
+ *  authored-at (the record's updatedAt), then
+ *  origin deviceId, then update hash — a total
+ *  order over updates, so the merge keeps exactly
+ *  the update [feedbackState] would elect. */
+private fun feedbackWriterOrder(a: SyncUpdate,
+                                b: SyncUpdate): Int {
+    val byTime = a.record.updatedAt
+        .compareTo(b.record.updatedAt)
+    if (byTime != 0) return byTime
+    val byOrigin = a.originDeviceId
+        .compareTo(b.originDeviceId)
+    if (byOrigin != 0) return byOrigin
+    return a.hash.compareTo(b.hash)
+}
+
+/** Merge [incoming] verified updates into the
+ *  feedback store: only explicit-feedback category
+ *  updates are kept, one per item (the record id
+ *  IS the (kind, subject) key), the fold winner
+ *  under [feedbackWriterOrder]; deterministic
+ *  order; hard-capped at [FEEDBACK_UPDATES_CAP]
+ *  with the oldest acts dropped first. Pure and
+ *  executed by V230Test. */
+fun mergeFeedbackUpdates(
+        existing: List<SyncUpdate>,
+        incoming: List<SyncUpdate>):
+        List<SyncUpdate> {
+    val byItem = LinkedHashMap<String, SyncUpdate>()
+    fun offer(u: SyncUpdate) {
+        if (u.record.category !=
+            SYNC_FEEDBACK_CATEGORY) return
+        val key = u.record.id
+        val cur = byItem[key]
+        if (cur == null ||
+            feedbackWriterOrder(u, cur) > 0)
+            byItem[key] = u
+    }
+    existing.forEach(::offer)
+    incoming.forEach(::offer)
+    var out = byItem.values.sortedWith(
+        compareBy({ it.record.updatedAt },
+            { it.originDeviceId }, { it.hash }))
+    if (out.size > FEEDBACK_UPDATES_CAP)
+        out = out.drop(out.size - FEEDBACK_UPDATES_CAP)
+    return out
+}
+
+/** Persist verified explicit-feedback updates
+ *  from a consumed package. Called from
+ *  consumeSyncFromApp with the updates that
+ *  passed verify() — never with anything else.
+ *  A package carrying no feedback updates leaves
+ *  the store untouched. */
+fun recordFeedbackUpdates(store: BookSyncStore,
+                          verified: List<SyncUpdate>) {
+    if (verified.none { it.record.category ==
+            SYNC_FEEDBACK_CATEGORY }) return
+    val merged = mergeFeedbackUpdates(
+        feedbackUpdatesFromString(
+            store.feedbackUpdates), verified)
+    store.feedbackUpdates =
+        feedbackUpdatesToString(merged)
+}
+
+/** The fleet's folded explicit feedback, from
+ *  this device's persisted verified updates.
+ *  [feedbackState] verifies every update again
+ *  on the way in — a tampered stored line can
+ *  never reach the fold. */
+fun fleetFeedbackState(store: BookSyncStore):
+        List<ExplicitFeedback> =
+    feedbackState(feedbackUpdatesFromString(
+        store.feedbackUpdates))
+
+/** Memoised [fleetFeedbackState]: the fold runs
+ *  ECDSA verifies, and the search scorer is built
+ *  per query change, so the fold is recomputed
+ *  only when the persisted text actually changes
+ *  (a consumed package landing new acts). */
+private object FeedbackStateMemo {
+    private var text: String? = null
+    private var state: List<ExplicitFeedback> =
+        emptyList()
+    @Synchronized fun get(store: BookSyncStore):
+            List<ExplicitFeedback> {
+        val t = store.feedbackUpdates
+        if (t != text) {
+            state = feedbackState(
+                feedbackUpdatesFromString(t))
+            text = t
+        }
+        return state
+    }
+}
+
+fun fleetFeedbackStateCached(store: BookSyncStore):
+        List<ExplicitFeedback> =
+    FeedbackStateMemo.get(store)
+
+// ---- the search gate ------------------------------
+
+/** Host comparison form: case-insensitive, one
+ *  leading "www." ignored — the same host named
+ *  with or without it is the same site. */
+fun normalisedSearchHost(host: String): String =
+    host.lowercase().removePrefix("www.")
+
+fun searchHostOf(url: String): String? =
+    try { URI(url).host } catch (e: Exception) {
+        null }
+
+/**
+ * THE SEARCH GATE (pure; executed by V230Test):
+ * should this web result be withheld at [nowMs],
+ * on explicit user word alone? Sources, in order:
+ *  1. the fleet fold, HOST acts — a Don't suggest
+ *     (or Hide) on the result's host withholds as
+ *     DONT_SUGGEST; an in-window Not now withholds
+ *     as NOT_NOW; an expired Not now or a newer
+ *     Allow again lifts it (the core gate decides);
+ *  2. this device's local host sets — the For-now
+ *     card's own Don't suggest / Not now, unioned
+ *     in (see the file header);
+ *  3. the fleet fold, CONCEPT acts — a Don't
+ *     suggest on ANY of the result's concepts
+ *     withholds absolutely; Not now on ALL of
+ *     them withholds until the windows pass.
+ * Learned weights are not an input: no score can
+ * resurrect what the user vetoed (the FeedbackCore
+ * precedence contract). The concept-profile gate
+ * inside ProfileIntentScorer still runs after
+ * this — the two are unioned, never alternatives.
+ */
+fun searchSuppression(
+        state: List<ExplicitFeedback>,
+        localDontSuggestHosts: Set<String>,
+        localNotNowHosts: Map<String, Long>,
+        conceptIds: Set<String>,
+        host: String?,
+        nowMs: Long): Suppression? {
+    if (host != null) {
+        val hostN = normalisedSearchHost(host)
+        for (act in state) {
+            if (act.subjectKind !=
+                FeedbackSubjectKind.HOST) continue
+            if (normalisedSearchHost(act.subject) !=
+                hostN) continue
+            val gate = feedbackGate(state,
+                FeedbackSubjectKind.HOST,
+                act.subject, nowMs)
+            if (gate.suppressed) return when (
+                gate.suppressingAction) {
+                FeedbackAction.NOT_NOW_UNTIL ->
+                    Suppression.NOT_NOW
+                else -> Suppression.DONT_SUGGEST
+            }
+        }
+        if (localDontSuggestHosts.any {
+                normalisedSearchHost(it) == hostN })
+            return Suppression.DONT_SUGGEST
+        val localUntil = localNotNowHosts.entries
+            .firstOrNull {
+                normalisedSearchHost(it.key) == hostN }
+            ?.value
+        if (localUntil != null && localUntil > nowMs)
+            return Suppression.NOT_NOW
+    }
+    if (conceptIds.isNotEmpty()) {
+        var allNotNow = true
+        var anyKnown = false
+        for (id in conceptIds) {
+            val gate = feedbackGate(state,
+                FeedbackSubjectKind.CONCEPT, id, nowMs)
+            if (gate.suppressed &&
+                gate.suppressingAction !=
+                    FeedbackAction.NOT_NOW_UNTIL)
+                return Suppression.DONT_SUGGEST
+            if (gate.current != null) anyKnown = true
+            if (!gate.suppressed ||
+                gate.suppressingAction !=
+                    FeedbackAction.NOT_NOW_UNTIL)
+                allNotNow = false
+        }
+        if (anyKnown && allNotNow)
+            return Suppression.NOT_NOW
+    }
+    return null
+}

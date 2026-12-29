@@ -624,7 +624,7 @@ class V228Test {
      *  in the older pins, disclosed in the
      *  v229 HANDOVER. */
     @Test fun coreVersionFoldedTo0120() {
-        assertEquals("0.12.0",
+        assertEquals("0.13.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 }

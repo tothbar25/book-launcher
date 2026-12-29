@@ -124,7 +124,7 @@ class V225Test {
         // executing tests below exercise; the
         // version pin follows the tree, disclosed
         // in the v225 HANDOVER
-        assertEquals("0.12.0",
+        assertEquals("0.13.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

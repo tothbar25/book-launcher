@@ -25,12 +25,23 @@ class V157Test {
 
 
     @Test fun registryAllThreeSyncServiceAndProvider() {
-        assertEquals(3, ECOSYSTEM_APPS.size)
-        assertTrue(ECOSYSTEM_APPS.all { it.syncService })
+        // v232 seal re-oracle (disclosed): core
+        // 0.17.0's Registry Completion added the
+        // Keyboard and Wallet rows — recognition
+        // rows, syncService = false honestly (they
+        // host no sync service/provider). The
+        // original three remain full peers.
+        assertEquals(5, ECOSYSTEM_APPS.size)
+        assertTrue(ECOSYSTEM_APPS.take(3)
+            .all { it.syncService })
+        assertTrue(ECOSYSTEM_APPS.drop(3)
+            .none { it.syncService })
         assertEquals(
             listOf("com.walhsys.foldduo.provider",
                 "com.walhsys.bookbrowser.provider",
-                "com.walhsys.intentlocker.provider"),
+                "com.walhsys.intentlocker.provider",
+                "com.walhsys.bookkeyboard.provider",
+                "com.walhsys.bookwallet.provider"),
             ECOSYSTEM_APPS.map { it.providerAuthority })
         // Pins exactly as shared contract 23 Dec.
         assertEquals(
@@ -42,6 +53,14 @@ class V157Test {
         assertEquals(
             "983702908e7ac0d248ee0d1e199b938b4022a6644e81b903a14a8f934946bccc",
             ECOSYSTEM_APPS[2].certSha256)
+        // 0.17.0 completion rows, certs as
+        // cross-checked in the core's own record.
+        assertEquals(
+            "39fa5abc56a32dc8358bfd988b3132c62e27206fbbd9dfbcf49592c11e77aa20",
+            ECOSYSTEM_APPS[3].certSha256)
+        assertEquals(
+            "ca692918010402315b76ed773a0703db7bd7f6e103461e5b66d850c01a75387a",
+            ECOSYSTEM_APPS[4].certSha256)
     }
 
     @Test fun providerContractConstants() {

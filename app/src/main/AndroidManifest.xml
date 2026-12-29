@@ -18,6 +18,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- v11 clock weather (coarse only, Open-Meteo) + next calendar event -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- v232 Place cards: fine location for place
+         alerts (proximity), background location so a
+         card can appear while the app is closed.
+         Both runtime, asked in context from Settings
+         › Live Capsule › Place cards — never cold. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- v26 Boo(k) Search everywhere: contacts + MediaStore files
          (optional, prompted in wizard/settings/search). -->
@@ -203,6 +211,17 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <!-- v232 Place cards: proximity-alert trigger
+             receiver (PendingIntents name it by
+             component) + the registration lifecycle's
+             boot leg. Not exported: nothing outside
+             the app may fire a place trigger. -->
+        <receiver android:name=".PlaceCardTriggerReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>
         </receiver>
         <service android:name=".TaskbarOverlayService" android:exported="false"

@@ -5,6 +5,108 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.232.0 (238)
+
+**Place cards — the WALLET_MOMENT capsule type gets its
+first producer.** When the user has been inside a saved
+place's radius for 60 continuous seconds, the Wallet card
+bound to that place appears in the capsule, resolved by
+BookCore 0.15.0's PlaceCard rule and gated by the
+FeedbackCore fold on the PLACE_CARD kind.
+
+**S-CORE — BookCore 0.15.0 surface adopted** (PlaceCard
+module, PLACE_CARD FeedbackSubjectKind, `cardDisplayName`
+on the binding). The shared tree's BookCore.VERSION
+already reads 0.16.0 (phase 2 in flight in the tree); the
+0.16.0 app-side adoption trigger had NOT landed at seal
+(no 0.16.0 handover file, no conceptmergelaw vectors), so
+the adoption is NOT folded — PlaceCard ships alone, per
+the commission. Frozen vectors: all 24 files in Engine's
+post-0.15.0 baseline md5-verified from this side, zero
+deviations; against the pre-0.15 baseline the only
+difference is the named FB.kindWires re-freeze plus
+additive pins. Core pins in tests re-oracled 0.14.0 →
+0.16.0 (the tree's current VERSION), disclosed in
+HANDOVER.md.
+
+**S1 — consumption + capability signal.**
+`PlaceCardLauncher.kt`: bindings merge at the existing
+sync consume point beside feedback (fold-winner merge,
+tombstones kept, category-filtered), ride `pullStateLog`
+as themselves, and resolve through core's
+`resolvePlaceCardForPlace` — the app adds no pick of its
+own. The capability signal publishes exactly {publisher
+id, capable boolean, published-at} via a new pin-gated
+`SyncProvider.call` method (`place-card-capability`,
+v228 verified-sibling pattern; publish-before-serve so a
+revocation is never served stale); device-local, never
+synced, DEVICE-classified for backup. Capable requires
+the master switch ON + FINE + BACKGROUND + registration
+live (Q6: foreground-only is not "registration live" —
+the Wallet fires instead).
+
+**S2 — geofence election.** Framework proximity alerts
+are the shipped universal backend (no GMS dependency; the
+app stays fully functional GMS-free). The GMS adapter is
+a NAMED STOP: the election seam, detection predicate and
+degrade law ship and are executed in tests, but the GMS
+registration adapter itself is not shipped — driving the
+Geofencing client reflectively could not be verified in
+this environment, and wiring it unverified on the
+registration path was judged not clean under the
+commission's escape hatch. Radius: 100 m floor applied at
+the registration boundary (the record is never
+rewritten), ~150 m default. No polling, ever.
+Registrations reconcile from the fold on consume, on
+process start, on BOOT_COMPLETED and from Settings.
+
+**S3 — the capsule card.** First producer for
+WALLET_MOMENT, feeding `capsuleCardPlan` unchanged (one
+card per type; §74 capsule untouched). Dwell 60 s
+continuous; early exit resets; 3 h staleness cap. Tap
+fires the Wallet's own contract — `bookwallet://card/
+{cardRef}`, consumed from Dept: Intent Wallet's
+placecard-tap-contract.md (implemented by Wallet
+v0.1.12) — records usage, never dismisses. ✕ = Not now
+(NOT_NOW +4 h). Long-press menu, verbatim and in order:
+"Open card" · "Not now" ("Hide for this visit") ·
+"Don't show this card here" (DONT_SUGGEST on the binding
+via the PLACE_CARD kind through v231's `authorFeedback`
+seam) · "Why this card?" (explains, authors nothing). No
+place-wide or global menu entry. Card line:
+`cardDisplayName` when present, else "Loyalty card — tap
+to open". Named deviation: the menu renders inline (the
+capsule's established expansion pattern — the card also
+runs in the overlay window, where a dialog cannot), not
+as the spec's §8 sheet; entries, order, copy and acts are
+verbatim.
+
+**S4 — Settings.** Settings › Live Capsule › Place cards
+(the spec's "Pop-ups & capsule behaviour" group is the
+shipped taxonomy's "Live Capsule" top): §9.6 explainer
+verbatim; master switch (default ON; off unregisters
+everything and publishes capable=false); honest Location
+row with the two-step flow (FINE in-context, then
+BACKGROUND via system settings); the active backend
+NAMED in the honesty copy (framework copy states plainly
+that a card can arrive a few minutes late); Saved places
+list with "Show again" (ALLOW_AGAIN) on suppressed rows.
+No "geofence"/"radius"/"dwell" in any user-facing string.
+Empty state uses the island glyph (the DuoGlyph set has
+no ghost glyph) — named in HANDOVER.md.
+
+**S5 — feedback gate.** The PLACE_CARD fold suppresses
+the candidate per binding; the dismissal round trip
+(author → fold → suppressed; allow-again lifts) is
+executed in V232Test, including the forged-act and
+reversed-arrival cases.
+
+**New permissions:** ACCESS_FINE_LOCATION,
+ACCESS_BACKGROUND_LOCATION, RECEIVE_BOOT_COMPLETED —
+all asked in context from the Place cards page, never
+cold. Location never leaves the phone, is never stored
+and is never synced.
+
 ## 0.231.0 (237)
 
 **FeedbackCore adoption — Barney's 28 December law executed

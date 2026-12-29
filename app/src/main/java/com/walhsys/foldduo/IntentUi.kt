@@ -1,6 +1,8 @@
 package com.walhsys.foldduo
 
 import com.walhsys.bookcore.sync.BROWSER_PACKAGE
+import com.walhsys.bookcore.sync.FeedbackAction
+import com.walhsys.bookcore.sync.FeedbackSubjectKind
 import com.walhsys.bookcore.sync.SYNC_REASON_CERT_MISMATCH
 import com.walhsys.bookcore.sync.SYNC_REASON_PAUSED
 import com.walhsys.bookcore.sync.SiblingLinkStatus
@@ -18,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -999,12 +1002,13 @@ fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
  *  - CONTINUE_BROWSING: the top browsing
  *    suggestion from Boo(k) Browser same-device
  *    sync (BrowsingForNowState) — real.
- *  - WALLET_MOMENT: Intent Wallet does not exist
- *    yet — registered so the Wallet brick plugs
- *    its moment surfacing (ticket / loyalty at
- *    the right moment) into this same stack.
- *    NO producer, NEVER renders in this build;
- *    no fake content is invented for it.
+ *  - WALLET_MOMENT: producer landed in v232 —
+ *    PlaceCard: the user is at a place saved on
+ *    one of their Wallet cards (the binding fold
+ *    + geofence trigger + dwell, resolved by
+ *    PlaceCardCore's one rule and gated by
+ *    FeedbackCore; PlaceCardLauncher.kt). Real
+ *    content only: no trigger, no card.
  *  - MORNING_BRIEFING: producer landed in
  *    v194 (Step 2e) — see MorningBriefingState.
  *    First expansion inside the user's learned
@@ -1024,6 +1028,7 @@ fun capsuleCardTypeHasProducer(
         type: CapsuleCardType): Boolean =
     type == CapsuleCardType.FOR_NOW ||
         type == CapsuleCardType.CONTINUE_BROWSING ||
+        type == CapsuleCardType.WALLET_MOMENT ||
         type == CapsuleCardType.MORNING_BRIEFING
 
 /** Per-type relevance floor: below it the type
@@ -1114,7 +1119,8 @@ fun capsuleCardCandidates(
         appPickConfidence: Double?,
         appPickDismissed: Boolean,
         browsingVisits: Int?,
-        briefingEligible: Boolean):
+        briefingEligible: Boolean,
+        placeCardTriggered: Boolean = false):
         List<CapsuleCardCandidate> {
     val out = mutableListOf<CapsuleCardCandidate>()
     if (appPickConfidence != null && !appPickDismissed)
@@ -1124,6 +1130,16 @@ fun capsuleCardCandidates(
         out += CapsuleCardCandidate(
             CapsuleCardType.CONTINUE_BROWSING,
             capsuleBrowsingRelevance(browsingVisits))
+    // v232 (PlaceCard): a place trigger is a hard
+    // event, not a score — while the trigger is
+    // live the candidate carries relevance 1.0
+    // (above every floor, and ahead of a merely-
+    // likely app pick while the user stands in the
+    // shop); when the trigger clears there is no
+    // candidate at all and the type omits entirely.
+    if (placeCardTriggered)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.WALLET_MOMENT, 1.0)
     if (briefingEligible)
         out += CapsuleCardCandidate(
             CapsuleCardType.MORNING_BRIEFING,
@@ -1181,7 +1197,9 @@ fun capsuleFooterPlan(): List<CapsuleCardType> {
         browsingVisits =
             BrowsingForNowState.pick?.visits,
         briefingEligible =
-            MorningBriefingState.hasContent))
+            MorningBriefingState.hasContent,
+        placeCardTriggered =
+            PlaceCardUiState.binding != null))
 }
 
 /** v202 Item T (Barney 14:51): what a tap on
@@ -1445,6 +1463,12 @@ fun CapsuleIntentProbe(prefs: Prefs,
         withContext(Dispatchers.IO) {
             refreshBrowsingForNow(context,
                 BookSyncStore(context))
+            // v232 (PlaceCard): the place-card state
+            // rides the same probe beat — fold +
+            // trigger + gate recomputed from the
+            // stores, so the dwell boundary and the
+            // staleness cap land without a timer.
+            refreshPlaceCardUiState(context)
             // v194 (Step 2e): morning briefing
             // eligibility, computed on the same
             // probe beat. Content is set only when
@@ -1537,6 +1561,8 @@ fun CapsuleIntentCard(prefs: Prefs,
                     CapsuleForNowAppCard(prefs)
                 CapsuleCardType.CONTINUE_BROWSING ->
                     BrowsingForNowCard(prefs)
+                CapsuleCardType.WALLET_MOMENT ->
+                    PlaceCardForNowCard(prefs)
                 CapsuleCardType.MORNING_BRIEFING ->
                     MorningBriefingCard(prefs)
                 // Registered types without a producer
@@ -1925,6 +1951,163 @@ fun BrowsingForNowCard(prefs: Prefs) {
                         Text(tr("Don't suggest this"),
                             color = theme.onIsland,
                             fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** v232 (PlaceCard, S3): the place card — the
+ *  WALLET_MOMENT producer's card body, beside
+ *  BrowsingForNowCard in the same footer path.
+ *  Content from the binding only (drawing spec
+ *  §6.6): line 1 = the place label; line 2 = the
+ *  card line (the binding's cardDisplayName, or
+ *  the generic line for a pre-amendment binding).
+ *  The acts are §6.6's, verbatim: a tap opens the
+ *  card in Intent Wallet (the Q3 contract,
+ *  consumed from the Wallet's receiving end) and
+ *  records usage — a tap NEVER dismisses; the ✕
+ *  is "Not now" (NOT_NOW_UNTIL, +4h); long-press
+ *  opens the menu — "Open card" · "Not now" ·
+ *  "Don't show this card here" (DONT_SUGGEST on
+ *  the binding) · "Why this card?" (explains,
+ *  authors nothing). No place-wide or global
+ *  entry exists here — the global act is the
+ *  §9.6 master switch. The menu renders inline,
+ *  the capsule's established expansion pattern
+ *  (the same reason BrowsingForNowCard's Why
+ *  this? expands inline: this also runs in the
+ *  overlay window, where a dialog cannot). */
+@Composable
+fun PlaceCardForNowCard(prefs: Prefs) {
+    if (!prefs.intentEngineEnabled ||
+            !prefs.intentCapsuleEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis()) return
+    val context = LocalContext.current
+    val theme = LocalDuoTheme.current
+    var menuOpen by remember { mutableStateOf(false) }
+    var whyOpen by remember { mutableStateOf(false) }
+    val binding = PlaceCardUiState.binding ?: return
+    val walletPresent = PlaceCardUiState.walletPresent
+    fun notNow() {
+        authorFeedback(context,
+            FeedbackSubjectKind.PLACE_CARD,
+            binding.recordId(),
+            FeedbackAction.NOT_NOW_UNTIL,
+            until = System.currentTimeMillis() +
+                PLACECARD_NOT_NOW_MS)
+        refreshPlaceCardUiState(context)
+    }
+    fun openCard() {
+        if (!walletPresent) return
+        IslandState.minimise()
+        openPlaceCardInWallet(context, binding)
+        refreshPlaceCardUiState(context)
+    }
+    CapsuleSolidSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderColor = BookAiPurple,
+        borderWidth = 1.5.dp,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 2.dp)) {
+        Column(Modifier.padding(
+                horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment =
+                    Alignment.CenterVertically) {
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("For now") + " · " +
+                        tr("Place card"),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { notNow() },
+                    contentPadding =
+                        androidx.compose.foundation.layout
+                            .PaddingValues(
+                                horizontal = 8.dp,
+                                vertical = 4.dp)) {
+                    Text("✕", color = theme.onIsland,
+                        fontSize = 14.sp) }
+            }
+            Column(Modifier.fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { openCard() },
+                        onLongClick = {
+                            menuOpen = !menuOpen })
+                    .padding(top = 4.dp)) {
+                Text(binding.label,
+                    color = theme.onIsland,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, lineHeight = 20.sp)
+                Text(if (binding.cardDisplayName != null)
+                        binding.cardDisplayName!!
+                    else tr(PLACECARD_GENERIC_CARD_LINE),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 14.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
+            if (menuOpen) {
+                @Composable
+                fun MenuRow(title: String,
+                            subtitle: String,
+                            act: () -> Unit,
+                            rawSubtitle: Boolean = false) {
+                    Column(Modifier.fillMaxWidth()
+                            .clickable { act() }
+                            .padding(horizontal = 8.dp,
+                                vertical = 6.dp)) {
+                        Text(tr(title),
+                            color = theme.onIsland,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(if (rawSubtitle) subtitle
+                                else tr(subtitle),
+                            color = theme.onIsland
+                                .copy(alpha = .65f),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp)
+                    }
+                }
+                Column(Modifier.padding(top = 6.dp)) {
+                    MenuRow("Open card",
+                        "Opens in Intent Wallet",
+                        { menuOpen = false; openCard() })
+                    MenuRow("Not now",
+                        "Hide for this visit",
+                        { menuOpen = false; notNow() })
+                    MenuRow("Don't show this card here",
+                        "Until you turn it back on in Place cards settings",
+                        {
+                        menuOpen = false
+                        authorFeedback(context,
+                            FeedbackSubjectKind.PLACE_CARD,
+                            binding.recordId(),
+                            FeedbackAction.DONT_SUGGEST)
+                        refreshPlaceCardUiState(context) })
+                    MenuRow("Why this card?",
+                        tr("You're at ") + binding.label +
+                            tr(", saved on this card in your Wallet"),
+                        { whyOpen = !whyOpen },
+                        rawSubtitle = true)
+                    if (whyOpen)
+                        Text(tr("You're at ") +
+                                binding.label +
+                                tr(", saved on this card in your Wallet"),
+                            color = theme.onIsland
+                                .copy(alpha = .75f),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            softWrap = true,
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp,
+                                    vertical = 4.dp))
                 }
             }
         }

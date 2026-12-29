@@ -13,7 +13,10 @@ import org.junit.Test
  *    render — no fake content. MORNING_BRIEFING
  *    was producer-less at v193; its producer
  *    landed in v194 (Step 2e) and V194Test pins
- *    the new registry state,
+ *    the new registry state. WALLET_MOMENT's
+ *    producer (PlaceCard) landed in v232; the
+ *    v232 seal updated the two pins below to the
+ *    new registry state, as v194's did,
  *  - gating: a candidate below its type's
  *    relevance floor is omitted ENTIRELY,
  *  - max one card per type (strongest wins),
@@ -38,10 +41,12 @@ class V193Test {
             CapsuleCardType.FOR_NOW))
         assertTrue(capsuleCardTypeHasProducer(
             CapsuleCardType.CONTINUE_BROWSING))
-        // No Intent Wallet app yet: registered,
-        // never renders. (MORNING_BRIEFING's
-        // producer landed in v194 — see V194Test.)
-        assertFalse(capsuleCardTypeHasProducer(
+        // WALLET_MOMENT's producer (PlaceCard)
+        // landed in v232 — it renders now, fed by
+        // real place-card bindings only.
+        // (MORNING_BRIEFING's producer landed in
+        // v194 — see V194Test.)
+        assertTrue(capsuleCardTypeHasProducer(
             CapsuleCardType.WALLET_MOMENT))
         assertTrue(capsuleCardTypeHasProducer(
             CapsuleCardType.MORNING_BRIEFING))
@@ -63,13 +68,20 @@ class V193Test {
     // ---- gating ----
 
     @Test fun producerlessTypesNeverRender() {
-        // Even a maximally "relevant" candidate for
-        // a producer-less type is omitted entirely.
-        // (MORNING_BRIEFING left this set in v194:
-        // its producer is real now — V194Test.)
+        // v232 supersession (disclosed at the v232
+        // seal): WALLET_MOMENT was the last
+        // producer-less type; its PlaceCard
+        // producer landed in v232, so a maximally
+        // "relevant" WALLET_MOMENT candidate now
+        // RENDERS — the assertion inverts, as
+        // MORNING_BRIEFING's did in v194. All four
+        // registered types have real producers;
+        // the producer gate itself is unchanged.
         val plan = capsuleCardPlan(listOf(
             cand(CapsuleCardType.WALLET_MOMENT, 1.0)))
-        assertTrue(plan.isEmpty())
+        assertEquals(
+            listOf(CapsuleCardType.WALLET_MOMENT),
+            plan)
     }
 
     @Test fun weakSignalsOmittedEntirely() {

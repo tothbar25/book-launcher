@@ -397,6 +397,15 @@ val BACKUP_DEVICE_KEYS = setOf(
     // Search cooldown deadlines — operational
     // per-device state, never exported.
     "syncFeedbackUpdates", "syncSearchCooldowns",
+    // v232 PlaceCard (book_sync): the held binding
+    // updates (the acts travel as signed log
+    // updates), the trigger, the usage map, the
+    // registered set, the capability signal and the
+    // master switch — per-device operational state,
+    // never exported.
+    "syncPlaceCardUpdates", "syncPlaceCardTrigger",
+    "syncPlaceCardUsage", "syncPlaceCardSignal",
+    "syncPlaceCardRegistered", "syncPlaceCardEnabled",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

@@ -168,6 +168,18 @@ fun clearFleetSecurityState(store: BookSyncStore) {
     store.fleetIntegrity = ""
     store.feedbackUpdates = ""
     store.searchCooldowns = ""
+    // v232 (PlaceCard): the same clear drops this
+    // device's binding copies, trigger, usage map,
+    // registered set and capability signal — the
+    // section's per-device state of the same class.
+    // (Bindings still in force re-arrive from the
+    // fleet; registrations reconcile against the
+    // emptied fold at the next start.)
+    store.placeCardUpdates = ""
+    store.placeCardTrigger = ""
+    store.placeCardUsage = ""
+    store.placeCardSignal = ""
+    store.placeCardRegistered = ""
 }
 
 // ---- classification -------------------------------

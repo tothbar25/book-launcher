@@ -1412,6 +1412,11 @@ class IslandOverlayService : Service(), LifecycleOwner,
         } catch (e: Throwable) { }
         wm = getSystemService(WindowManager::class.java)
         startAsForeground()
+        // v232 (PlaceCard): a capsule-service start
+        // is a publish event for the capability
+        // signal (prep §2.5 cadence).
+        try { publishPlaceCardCapability(this) }
+        catch (e: Throwable) { }
         FoldPostureTracker.start(this)
         if (!buildWindow()) { stopSelf(); return }
         // v213: the standing window is born

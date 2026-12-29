@@ -313,6 +313,59 @@ class BookSyncStore(context: Context) {
             ?: ""
         set(v) = sp.edit()
             .putString("syncSearchCooldowns", v).apply()
+    // v232 (PlaceCard capsule section): this
+    // device's persisted copy of the fleet's
+    // card↔place binding updates, serialised by the
+    // core's own serialiseSyncUpdate and folded by
+    // PlaceCardCore's placeCardState (the bindings
+    // themselves travel as signed log updates). The
+    // trigger (a placeId + an entry timestamp —
+    // never coordinates from a fix), the usage map
+    // (core's resolution input) and the registered
+    // set are this device's operational state; the
+    // capability signal is device-local election
+    // state, served only through the pin-gated
+    // provider, never synced. All DEVICE-classified,
+    // never exported.
+    var placeCardUpdates: String
+        get() = sp.getString("syncPlaceCardUpdates", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncPlaceCardUpdates", v)
+            .apply()
+    var placeCardTrigger: String
+        get() = sp.getString("syncPlaceCardTrigger", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncPlaceCardTrigger", v)
+            .apply()
+    var placeCardUsage: String
+        get() = sp.getString("syncPlaceCardUsage", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncPlaceCardUsage", v)
+            .apply()
+    var placeCardSignal: String
+        get() = sp.getString("syncPlaceCardSignal", "")
+            ?: ""
+        set(v) = sp.edit().putString("syncPlaceCardSignal", v)
+            .apply()
+    var placeCardRegistered: String
+        get() = sp.getString("syncPlaceCardRegistered", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncPlaceCardRegistered", v)
+            .apply()
+    // v232: the Place cards master switch (§9.6) —
+    // the user's own setting, default on. Off
+    // unregisters everything and publishes
+    // capable=false (PlaceCardGeofence).
+    var placeCardEnabled: Boolean
+        get() = sp.getBoolean("syncPlaceCardEnabled",
+            true)
+        set(v) = sp.edit()
+            .putBoolean("syncPlaceCardEnabled", v)
+            .apply()
     // v228 (S-SYNC): rendezvous-discovered peer
     // endpoints, "fingerprint=host:port" entries
     // joined by ';' — the Vault's exact shape.
@@ -2072,6 +2125,61 @@ class SyncProvider : ContentProvider() {
                         SYNC_REASON_NO_ANSWER)
                 }
             }
+            PLACECARD_CAPABILITY_METHOD -> try {
+                // v232 (PlaceCard, S1): the capability
+                // signal the Wallet's fire-time
+                // election reads — exactly {publisher
+                // id, capable, published-at}, served
+                // ONLY to a pin-verified sibling
+                // through the v228 core decision
+                // (verifySyncCaller). Unverified
+                // callers get the shared contract's
+                // code 0 + SYNC_REASON_CERT_MISMATCH
+                // and no data. Device-local by
+                // construction: a provider answer,
+                // never a sync record, never exported.
+                val app = caller?.let {
+                    verifySyncCaller(ctx, it,
+                        listOf(it),
+                        Binder.getCallingUid())?.app }
+                if (app == null) Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, 0)
+                    putString(SYNC_EXTRA_REASON,
+                        SYNC_REASON_CERT_MISMATCH)
+                } else Bundle().apply {
+                    // Publish before serving: the
+                    // answer is recomputed from the
+                    // live facts at the moment it is
+                    // asked for, so a revocation
+                    // observed since the last publish
+                    // event can never be served stale.
+                    publishPlaceCardCapability(ctx)
+                    val signal = placeCardSignalFromString(
+                        BookSyncStore(ctx).placeCardSignal)
+                    putInt(SYNC_EXTRA_CODE, 1)
+                    if (signal != null) {
+                        val fields =
+                            placeCardSignalFields(signal)
+                        putString("publisher",
+                            fields["publisher"] as String)
+                        putBoolean("capable",
+                            fields["capable"] as Boolean)
+                        putLong("publishedAt",
+                            fields["publishedAt"] as Long)
+                    } else {
+                        putString("publisher",
+                            LAUNCHER_PACKAGE)
+                        putBoolean("capable", false)
+                        putLong("publishedAt", 0L)
+                    }
+                }
+            } catch (e: Throwable) {
+                Bundle().apply {
+                    putInt(SYNC_EXTRA_CODE, 0)
+                    putString(SYNC_EXTRA_REASON,
+                        SYNC_REASON_NO_ANSWER)
+                }
+            }
             SYNC_PROVIDER_HELLO -> try {
                 val r = SyncServerCore.hello(ctx,
                     extras?.getString(
@@ -2262,8 +2370,17 @@ fun pullStateLog(ctx: Context,
     // the records above are state, these updates
     // are the fold's input, and the planner keeps
     // the two apart.
+    // v232 (PlaceCard, S1): the held binding updates
+    // ride the state view as themselves too — the
+    // same reasoning as the feedback updates above:
+    // planPull serves place-card FOLD WINNERS by
+    // folding the log's updates (placeCardState
+    // verifies each one), and stateRecords excludes
+    // the place-card category by the core's own
+    // rule, so nothing is served twice.
     return SyncLog(updates +
-        feedbackUpdatesFromString(store.feedbackUpdates))
+        feedbackUpdatesFromString(store.feedbackUpdates) +
+        placeCardUpdatesFromString(store.placeCardUpdates))
 }
 
 /** Caller gate shared by the pull methods: the
@@ -2755,6 +2872,25 @@ fun consumeSyncFromApp(ctx: Context,
                 // local-only.
                 recordFeedbackUpdates(store,
                     verifiedUpdates)
+                // v232 (PlaceCard, S1): persist the
+                // verified card↔place binding updates
+                // alongside — the capsule section's
+                // fold input (PlaceCardLauncher). Same
+                // discipline: verified only, bounded,
+                // local-only. A fold change re-derives
+                // the registration set and refreshes
+                // the capsule's place-card state.
+                if (verifiedUpdates.any {
+                        it.record.category ==
+                            com.walhsys.bookcore.sync
+                                .SYNC_PLACECARD_CATEGORY }) {
+                    recordPlaceCardUpdates(store,
+                        verifiedUpdates)
+                    try {
+                        PlaceCardGeofence.reconcile(ctx)
+                        refreshPlaceCardUiState(ctx)
+                    } catch (e: Throwable) { }
+                }
                 // v159 stolen-device: revocations in
                 // this batch apply to the batch too,
                 // and later updates from a revoked

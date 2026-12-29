@@ -3617,6 +3617,13 @@ class MainActivity : ComponentActivity() {
             SearchLaunchRequest.pending = true
         if (intent?.getBooleanExtra("open_island_settings", false) == true)
             SettingsLaunchRequest.pendingSection = "island/behaviour"
+        // v232 (PlaceCard): process-start
+        // reconciliation — the registration set is
+        // re-derived from the fold and the capability
+        // signal re-published (its heartbeat rides
+        // existing lifecycle events like this one).
+        try { PlaceCardGeofence.reconcile(this) }
+        catch (e: Throwable) { }
         handleShareIntent(intent)
         // v15 startup: shortcut publishing + receiver registration are
         // not needed for the first frame; defer past it.
@@ -18255,11 +18262,18 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
         }
 
         if (section == "island" &&
-            sub in listOf("behaviour", "overlay", "access"))
+            sub in listOf("behaviour", "overlay", "access",
+                "placecards"))
             SettingsCard("island",
                 when (sub) { "overlay" -> "Over other apps"
                     "access" -> "Access & test"
+                    "placecards" -> "Place cards"
                     else -> "Pop-ups" }) {
+            if (sub == "placecards") {
+            // v232 (PlaceCard, S4; drawing spec §9.6):
+            // the feature's own surface.
+            PlaceCardsSettings()
+            }
             if (sub == "behaviour") {
             SettingSwitch("Live Capsule pop-ups",
                 "Silent notifications are never shown.",

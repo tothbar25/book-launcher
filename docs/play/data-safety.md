@@ -1,4 +1,17 @@
-# Data safety form — exact answers (v133)
+# Data safety form — exact answers (v133; v232 addendum below)
+
+- **v232 addendum (Place cards):** the app now also declares
+  ACCESS_FINE_LOCATION, ACCESS_BACKGROUND_LOCATION and
+  RECEIVE_BOOT_COMPLETED. Precise location is processed
+  **on-device only** — it is compared against places the user
+  saved on their own Wallet cards and is never stored, never
+  synced, never transmitted and never shared; it does not
+  change the "No data collected, no data shared" answers.
+  Both location permissions are optional and requested in
+  context from Settings › Live Capsule › Place cards; the
+  feature degrades honestly without them. The Play Console
+  permissions declaration for background location is Release's
+  console-side step at submission.
 
 - Does your app collect or share any of the required user data
   types? **No data collected, no data shared** by the developer:

@@ -476,9 +476,14 @@ class V231Test {
                 "fleetFeedbackStateCached(store),"))
         assertTrue(sync.contains(
             "return SyncLog(updates +"))
+        // v232 seal re-pin (disclosed): pullStateLog
+        // now appends the place-card updates after
+        // the feedback updates (v232 S1) — the
+        // feedback leg's shape is unchanged, the
+        // expression continues instead of closing.
         assertTrue(sync.contains(
             "feedbackUpdatesFromString(" +
-                "store.feedbackUpdates))"))
+                "store.feedbackUpdates) +"))
         val store = src("IntentStore.kt")
         assertTrue(store.contains(
             "suppressedSubjects("))

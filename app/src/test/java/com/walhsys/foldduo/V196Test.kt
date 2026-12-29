@@ -73,7 +73,7 @@ class V196Test {
         // own baseline from this side); same
         // reconciliation, disclosed in the
         // v226 HANDOVER.
-        assertEquals("0.14.0",
+        assertEquals("0.17.0",
             com.walhsys.bookcore.BookCore.VERSION)
         assertEquals(IntentEngineCore.PROFILE_FORMAT,
             com.walhsys.bookcore.BookCore.INTENT_PROFILE_FORMAT)

@@ -320,6 +320,27 @@ the laptop (upload key never leaves the VM); the Play bundle is
 15:05 choice; the flip had not taken effect at seal time). The
 GitHub release v232 carries the APK; the AAB joins it when the VM
 bundle lands.
+**AAB — route-3 outcome (30 Dec, post-seal amend):** route 3
+(laptop bundle + VM jarsigner signing — the route that landed
+v233's AAB the same day) was assessed for v232 and **STOPPED on
+core provenance**: v232 sealed against **BookCore 0.17.0**, and
+that source tree no longer exists anywhere reachable — the VM's
+shared-core now reads **0.18.0**, the laptop's synced core reads
+**0.17.1**, `scratch-0170/` preserves only logs and the frozen
+vector-output md5s (26 files), the core tree is not a git
+repository, and a workspace-wide search found no other core
+copy. The 0.17.0 → 0.17.1 delta is real code (the
+ExtractionCore `CodeExtractor` stack-overflow rewrite,
+EXTRACTION-STACKOVERFLOW-HANDOVER.md), so bundling `ffc0cde`
+against 0.17.1 or 0.18.0 would produce an AAB whose core
+differs from the sealed v232 APK — a different artefact under
+v232's name. The named path back, for HQ/Engine to judge: if
+Engine re-derives a verified 0.17.0 tree (their 0.17.1 phase-2
+method re-derived byte-identical edits from the record once
+already) and it checks against the frozen 0.17.0 baseline
+(`scratch-0170-baseline-md5.txt`), route 3 applies to v232
+unchanged. Until then the v232 AAB stays owed; Barney's push
+authorisation (29 Dec 17:39) stands recorded against it.
 **Seal-time fixes and re-oracles, all disclosed (none hidden):**
 (1) IntentUi.kt — the PlaceCard long-press menu's three
 trailing-lambda `MenuRow` calls could not compile (`act` is not

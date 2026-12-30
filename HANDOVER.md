@@ -173,6 +173,70 @@ two-app device path whose full verdict
 remains **device verdict outstanding** —
 nothing in this build upgrades it.
 
+### S-A11Y — FOLDED, then REFUTED on its own evidence (no app code change)
+
+Folded per the consolidation rule from the
+Launcher rig sweep (30 Dec 21:31), finding
+F-1: the Place cards STEP-2 disclosure text
+"renders verbatim on screen but is ABSENT
+from the accessibility tree" on v233
+(evidence cited: `pc-step2b.xml`). The fold
+was investigated BEFORE any edit, and the
+finding does not survive its own evidence:
+
+1. **The two call sites are identical.**
+   Step 1 and step 2 in
+   `PlaceCardSettings.kt` are both plain
+   material3 `Text(tr(...))` with the same
+   colour/size/lineHeight/padding — no
+   semantics modifier exists anywhere in the
+   file. There is no step-2-specific
+   exposure path to fix.
+2. **The first dump caught the block
+   uncomposed.** `pc-step2.xml` (32 nodes)
+   contains NEITHER the step-2 text NOR its
+   "Open settings" button — the honesty line
+   sits directly under the Location row. The
+   whole conditional block was not in the
+   tree yet at that snapshot (a capture-
+   timing artefact across the permission
+   flow's state beat).
+3. **The cited re-dump carries the text.**
+   `pc-step2b.xml` (36 nodes) — the very
+   file F-1 cites — parsed with a real XML
+   parser contains exactly one node with the
+   COMPLETE step-2 disclosure text, verbatim,
+   at the disclosure's bounds. (Why a quick
+   scan misses it: the dump writer
+   single-quotes that `text` attribute
+   because the value contains double quotes —
+   `"Allow all the time"` — so a
+   `text="..."` grep reads the node as
+   empty. The same trap caught this build's
+   first evidence pass; the parser verdict
+   is the one that stands.)
+
+**Disposition: NOT A DEFECT in the app.**
+No semantics change was made — forcing one
+onto an identical call site would be a
+guesswork patch for a non-defect, against
+the standing rule. What ships is the gate's
+named fallback with real guard value:
+`V235Test.placeCardDisclosureStepsExposeTextIdentically`
+pins at source level that both disclosure
+call sites keep the identical plain-Text
+exposure shape and that neither grows a
+semantics-suppressing modifier
+(`clearAndSetSemantics`, `invisibleToUser`,
+`.semantics`, `mergeDescendants`) — the
+parity F-1 claimed was broken, pinned so it
+cannot silently break later. The sweep's
+finding should be corrected at its source;
+the discriminating re-check, if anyone wants
+a third data point, is a fresh dump on the
+sealed v235 with the step-2 block visibly
+open, read with a real XML parser.
+
 ### Disclosed re-oracles (test-side only)
 
 - **V157Test.registryAllThreeSyncServiceAndProvider**

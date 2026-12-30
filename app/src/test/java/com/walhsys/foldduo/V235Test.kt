@@ -30,6 +30,24 @@ import java.io.File
  * split by row); the executed registry truth
  * is pinned here as well.
  *
+ * S-A11Y — the rig sweep's F-1 (Place cards
+ * step-2 disclosure "absent from the
+ * accessibility tree") was folded in and
+ * REFUTED on its own evidence before any
+ * edit: the two disclosure call sites are
+ * the identical plain-Text shape, and the
+ * sweep's cited re-dump (pc-step2b.xml,
+ * parsed with a real XML parser) carries
+ * the step-2 text verbatim in the tree —
+ * the first dump caught the block
+ * uncomposed, and the text attribute is
+ * single-quoted in the dump (its value
+ * contains double quotes), which a naive
+ * text=" scan reads as empty. No app code
+ * changes; the parity pin below guards the
+ * two sites against drifting apart. Full
+ * record in the HANDOVER's S-A11Y section.
+ *
  * S-GHOST — the ghost-mouth queue record
  * (launcher-ghost-mouth-removal-queued-
  * 2026-12-30) inventoried the shipped tree
@@ -170,6 +188,30 @@ class V235Test {
         assertTrue(icons.contains("\"island\""))
         assertTrue(icons.contains("\"gear\""))
         assertTrue(icons.contains("\"about\""))
+    }
+
+    // ---------- S-A11Y ----------
+
+    @Test fun placeCardDisclosureStepsExposeTextIdentically() {
+        val s = src("PlaceCardSettings.kt")
+        // Both disclosure steps are plain
+        // material3 Text calls — the exposure
+        // path for a Compose Text's semantics
+        // text is the call site itself. Step 1
+        // (whose tree presence the sweep
+        // confirmed) and step 2 must keep the
+        // identical shape; neither may grow a
+        // semantics-suppressing modifier.
+        assertTrue(s.contains(
+            "Text(tr(\"Boo(k) checks your location " +
+            "on this phone only"))
+        assertTrue(s.contains(
+            "Text(tr(\"One more step: Boo(k) collects " +
+            "location data to enable place cards"))
+        assertFalse(s.contains("clearAndSetSemantics"))
+        assertFalse(s.contains("invisibleToUser"))
+        assertFalse(s.contains(".semantics"))
+        assertFalse(s.contains("mergeDescendants"))
     }
 
     // ---------- S-CORE ----------

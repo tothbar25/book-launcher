@@ -584,8 +584,13 @@ class V222Test {
         // Guard: same values, with the profile
         // namespaces now stamped by the LEARNED
         // epoch (1000), not the settings one.
+        // v234 RE-ORACLE (deliberate, S-CORE):
+        // app-settings joins the settings epoch's
+        // guard at 2000 (the same 0.18.0 addition
+        // as the matrix above).
         assertEquals(
-            "browser.discover=2000," +
+            "app-settings=2000," +
+                "browser.discover=2000," +
                 "browser.extensions=2000," +
                 "browser.settings=2000," +
                 "browser.suggestions=1000," +

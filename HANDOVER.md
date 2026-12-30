@@ -1,3 +1,317 @@
+# Boo(k) Launcher handover - v234 (0.234.0 / 240)
+
+## v234 — IZZY'S TWO TRACED FIXES (MY-DARK CONTRAST + OVERLAY LIBRARY SEAM) + PLACECARD DISCLOSURE (FOLDED) + BookCore 0.18.0
+
+**✅ SEALED — laptop + VM route 3, 30 Dec evening**
+(Barney's laptop window extended to midnight at
+20:06; all laptop phases ran inside it). Governing
+trace for S1+S2:
+`ecosystem/audits/launcher-izzy-my-contrast-gap-trace-2026-12-29.md`
+(Izzy's Pixel 10 Pro Fold, Play build, Material You
+expressive dark). Code checkpoints: `68c5e93`
+(sections), `298b1ee` + `d5a399d` (the two V222
+re-oracles below). Suite + assemble + unsigned
+bundle ON THE LAPTOP (clone at the pushed commits;
+app/src + harness tar-synced byte-exact from the
+VM — see Seal incidents for why that mattered;
+core tar-synced at 0.18.0); AAB signed on the VM
+via route 3 (below).
+**Suite at sealing: 1137 run / 12 failures = the
+named baseline verbatim, ZERO new** (JUnitCore
+harness from the clone root over the
+Gradle-compiled release classes; 1137 = v233's
+1125 + V234Test's 12, all passing; the 12:
+LogicTest.noUntranslatedTrKeysV60 — its message
+read at seal: no v234 string in the list (the new
+S3 sentence carries an I18n entry, HU filled) —
+V136ExportTest.sourceScanFindsNoUnclassifiedPrefKey
+— its message read at seal: exactly the baseline
+six keys, v234 adds no pref keys —
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed, V164Test.thresholdAndVersion,
+V166Test.capsuleFullyOpaque,
+V168Test.solidOpaqueEveryTheme,
+V170Test.solidArgbEveryTheme, V177Test.versionIs183,
+V178Test.versionIs184, V179Test.versionIs185).
+**APK:** `book-launcher-v234.apk` (7,210,237 B)
+SHA-256
+`a66057c6ac9fb5aec7496d5c8312353ce7ed55bea403b567da840a31ed4bd1f0`
+— signer verified on the VM after pull-back = the
+pinned sideload cert `b0421d87…25abc`; vc240 /
+0.234.0 (aapt2).
+**AAB — LANDED via route 3:** `:app:bundlePlayRelease`
+(PlayRelease lintVital exclusions) ran ON THE
+LAPTOP against this tree, UNSIGNED (the laptop
+holds no release.properties, by design; no dummy
+key, no signature-strip step); the unsigned bundle
+(7,381,486 B, SHA-256
+`678c5574fc93224fb53e4635610a80afa35ebef6e0956c8efd41ed9e2460080a`)
+came back to the VM; the VM signed it with the real
+upload key via `jarsigner` (passwords read from
+`release.properties` into environment variables
+inside the signing script only, never printed; the
+keystore never left the VM). **Signed AAB:
+`book-launcher-v234-play.aab`, 7,400,906 B, SHA-256
+`96af2490fad31eee1bff38f90c682f160eb3f5232b52fedd0ab7f146df8ca784`;
+signer fingerprint printed from the signed file
+(`keytool -printcert -jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match; `jarsigner -verify`:
+jar verified; BundleConfig + BUNDLE-METADATA +
+base/dex present.** GitHub release v234 carries
+APK + AAB.
+**Frozen vectors, from this side:** `md5sum -c`
+against Engine's 0.18.0 baseline
+(`scratch-0180-baseline-md5.txt`): **25/25 OK**;
+the new `settingssync-vectors.txt` is additive
+(md5 `a973362342fcd78f75e824bf05abd543`, matching
+Engine's handover).
+**RIG STATUS (Barney's rule, 30 Dec 20:25 — a fix
+is not verified on JVM evidence alone while the
+rig is available):** S1 and S2 are both
+**device verdict outstanding**. Their rig legs run
+in tonight's sweep stream on this sealed build
+(S1: MY-dark board photographed on the AVD against
+the v233 before-board; S2: the strip measured on
+the AVD). Nothing in this handover claims either
+fix verified; the JVM + render evidence below is
+what it is. Neither section is rig-unverifiable —
+both paths run on the AVD; Izzy's phone remains
+the final verdict for both.
+
+### S1 — Material You DARK contrast (trace Finding 2)
+
+One role change, inside the MY branch of
+`duoThemeBase` ONLY (`MainActivity.kt`): in the
+dark register, `tileBg` (the category card) now
+derives from `dynamic.surfaceContainerHigh` at
+the same .82 alpha instead of
+`dynamic.primaryContainer` @ .82. The plate
+(`iconBg`, PC @ .72), the icon bitmap's own PC
+ground with its onPrimaryContainer glyph (M3's
+designed pair — not the defect), and the dock
+(PC @ .88, the M3 dock idiom) are untouched; the
+LIGHT register's mapping is byte-identical
+(V234Test.myLightUnchanged pins the PC @ .82
+card and the v227 M-PLATE plate blend); every
+fixed scheme is byte-identical (spot pins in
+V234Test, full pin set stands in V227Test C5).
+Guard 6: no option removed or re-meaned — the
+MY structure (dynamic roles, per-seed) is
+unchanged; one role's source family moved in
+one register.
+**The missing assertions now exist**
+(V234Test.myDarkAdjacencyFloorsPerSeed): MY-dark
+card↔plate (both the bitmap ground and the
+iconBg role composited through the cell),
+dock↔card and field↔card at the §13.4 dark floor
+(MCD ≥ 16), executed per palette over five
+representative M3 dark palettes (the baseline
+scheme + green/blue/warm/grey seed families;
+the green row's surface and primaryContainer
+are Izzy's measured device colours verbatim).
+**Render proof (the gate):** headless JVM/AWT
+colour-stack boards drawn from the compiled
+app's own `duoTheme()` values, one per palette,
+filed with driver source at
+`ecosystem/design-system/refresher-renders/v234/`
+(`V234RenderBoards.kt`, 5 boards +
+`boards-v234-values.txt`). Computed separations
+(before, from the trace, on Izzy's colours:
+card↔plate 4, dock↔card 3, floor 16):
+
+| palette | field↔card | card↔plate (bitmap) | card↔plate (role) | dock↔card |
+|---|---|---|---|---|
+| baseline | 20 | 95 | 64 | 81 |
+| green (Izzy) | 20 | 46 | 28 | 38 |
+| blue | 20 | 71 | 46 | 60 |
+| warm | 20 | 79 | 52 | 67 |
+| grey | 21 | 51 | 32 | 42 |
+
+Every asserted pair clears the floor on every
+palette. Boards are colour stacks, NOT device
+screenshots; the rig photograph (tonight's
+sweep) and Izzy's phone are the visual verdict.
+
+### S2 — Overlay Library ↔ dock seam (trace Finding 1)
+
+Geometry inside `LibraryOverlayActivity` /
+`Taskbar` / `Island` only; the capsule, the
+home pager and the in-app Library are untouched
+(its 14dp seam is a different, lesser term —
+out of scope per the trace). Term by term
+(bottom dock; band = ceil(110 + framePad)):
+
+| term | before | after |
+|---|---|---|
+| Band slack (band top 110 vs dock surface top 104 = 12 + 92) | 6dp of band painted dark above the dock surface | **0** — new `LIBRARY_DOCK_SLACK_DP = 6`, derived from the HomeData constants and pinned against them in V234Test; `libraryBottomExclusionDp(band) = band − 6`, so the Library window's bottom edge lands EXACTLY on the dock surface's top edge |
+| Retract handle seat (`libraryRetractHandleBottomPadDp(false)`) | 10dp (2 + the v112 window-extension inset) above the window's bottom edge | **2dp** — the v111 seat, now measured from an edge that sits on the dock surface itself |
+| Navigation double-count | content box applied `.navigationBarsPadding()` inside a window whose band already carries the bottom frame pad — grid + handle floated up by the delivered inset (~6dp on Izzy's phone) | **0 for the bottom dock** — the pad now applies only when `sideDock` (whose window runs the full display height and needs it); the status-bars pad is unchanged |
+| Content reserve (`libraryRetractBottomInsetDp("bottom")`) | 46dp (seat-top 38 + 8 frame gap) | **38dp** — the same v207 arithmetic on the new seat (2 + 28 pill = 30, + the 8dp frame gap, which survives as the visual frame gap inside the window) |
+| Fallback exclusion (`LIBRARY_BOTTOM_BAND_DP`) | 126 | **120** (the same fallback in exclusion form) |
+
+Total photographed seam ≈22dp (16 + nav term)
+→ **2dp designed minimum** (the v111 handle
+seat). The v112 question is answered in the
+code comment at `libraryBottomExclusionDp`:
+the black app strip v112 convicted cannot
+reappear, because there is no longer any band
+segment between the window and the dock surface
+for the app underneath to show through — the
+dock surface fills everything below the
+window's edge. Side-dock geometry is untouched
+(handle pad 0, reserve 34, side insets as
+shipped). Executing proof: V234Test's
+`dockSlackIsDerivedFromTheDockConstants`,
+`overlayStackSitsFlushOnTheDock` (the full
+stack re-derived at three frame pads: window
+bottom == dock top, seam == 2),
+`contentReserveFollowsTheNewSeat`,
+`navPadAppliesToSideDocksOnly` (source pin) —
+plus the re-oracled geometry pins below.
+**Device proof OWED:** Izzy's phone (and the
+rig measurement in tonight's sweep) — in both
+nav modes, per the trace. Not claimed here.
+
+### S3 — FOLDED: PlaceCard disclosure strengthening
+
+Copy only (audit:
+`launcher-placecard-disclosure-strengthening-queued-2026-12-30.md`).
+The step-2 text in `PlaceCardSettings.kt` now
+reads: "One more step: Boo(k) collects location
+data to enable place cards to appear even when
+the app is closed or not in use. Your location
+is checked on this phone only — it is never
+stored, never synced and never leaves this
+phone. Android asks for this in Settings —
+choose \"Allow all the time\" for Boo(k)." —
+Google's template sentence shape carried
+explicitly, the shipped honest facts kept, the
+Settings instruction kept. HU translated truly;
+the other languages' entry for this string was
+already blank-to-English and stays so. No
+behaviour, flow or permission change.
+Source-pin test:
+V234Test.placeCardStepTwoCarriesTheStrengthenedSentence
+(the strengthened sentence is the shipped
+step-2 text; the old sentence is gone).
+
+### S-CORE — BookCore 0.18.0 re-vendor (fold-if-safe)
+
+Safety test, from this side: Engine's
+SETTINGSSYNC-HANDOVER records the brick as
+purely additive (dedicated `app-settings`
+category outside the frozen enum; LogCore /
+PublishCore carriage wiring; WipeCat SETTINGS
+namespaces gain `app-settings`); every
+pre-existing frozen vector file is
+md5-identical to the 0.18.0 baseline (25/25
+verified above); the full suite stands at the
+named baseline with zero new failures after the
+two disclosed V222 re-oracles the brick's one
+behaviour-visible change forces (below). The
+seven standing core-version pins re-oracled
+0.17.1 → 0.18.0 (V196/V215/V224/V225/V226/
+V227/V228), value only. **No SettingsSync
+consumption in this build** — the Launcher's
+schema declaration, authoring and restore offer
+are Engine's per-app adoption sections (AC-1/2/3)
+and are NOT folded here; this section is the
+re-vendor only, on the v227–v233 precedent.
+
+### Disclosed re-oracles (test-side only, except as noted)
+
+- **V222Test.step4Section15Matrix (×2)** — core
+  0.18.0's WipeCat addition moves the §15
+  settings matrix and the wipe-guard string by
+  exactly one namespace (`app-settings`,
+  guard-stamped 2000). Engine's handover
+  believed the addition "pinned by no suite";
+  this matrix is the pin. Commits `298b1ee`,
+  `d5a399d`.
+- **Geometry pins** — V110Test.libraryGapAboveSearchPill
+  (exclusion 110/134 → 104/128), V112Test
+  .libraryBackdropCoversGapStrip (134 → 128;
+  reserve 46 → 38; handle seat 10 → 2),
+  V207Test.libraryReserveMatchesThePillSeat
+  (seat 10 → 2; reserve 46 → 38), V105LibraryTest
+  .retractHandleClearsHeaderAndTiles (reserve
+  46 → 38). Each carries a v234 RE-ORACLE
+  comment naming S2 as the deliberate change.
+- **Version pins** — V223Test.versionIs233 →
+  versionIs234, V229Test.versionIs233 →
+  versionIs234 (the standing current-build pin
+  precedent).
+- **Core pins** — the seven 0.17.1 → 0.18.0
+  pins (S-CORE above).
+
+### Seal incidents, plainly
+
+- The laptop's Gradle test-executor run read
+  **1137/43**: the 12 baseline + 31
+  working-directory failures (the Gradle test
+  JVM does not run from the clone root, so the
+  source-scan tests cannot find their roots —
+  the v225 trial's environmental family). The
+  suite of record is the JUnitCore harness run
+  from the clone root (the v233 route), which
+  reads 1137/12. A workingDir init script was
+  tried first and did not move the test JVM's
+  directory; the harness route was used instead.
+- The harness's first run read **1137/14**: the
+  two V222 extras. step0's envelope failure was
+  environmental — the laptop clone's
+  `harness/fixtures` had been CRLF-converted by
+  git checkout (every fixture md5 differed);
+  tar-syncing `harness/` byte-exact from the VM
+  fixed it. step4 was the genuine 0.18.0
+  re-oracle above (two assertions, fixed in
+  two passes — the guard string only surfaces
+  after the matrix assertion passes).
+- The render-board driver took four attempts
+  to stand up on the laptop (embeddable-compiler
+  classpath assembly: stdlib, reflect 2.0.21,
+  coroutines, then a reduced classes.jar
+  classpath when the full test classpath
+  overflowed the Windows command line; the
+  Android unit-test classpath has no java.awt,
+  as the v229 driver notes — the driver is
+  compiled standalone and run on a plain JVM).
+  The boards and values above are from the
+  completed run.
+- One nohup-launched test run died silently
+  with its SSH session (the LAPTOP-BUILD lesson,
+  re-learned): all long laptop phases were run
+  in the foreground-with-log pattern after that.
+- No idle Gradle daemons at seal (laptop +
+  VM); the laptop clone carries one uncommitted
+  artefact by design (none — the driver lives
+  in the design-system folder, not the clone;
+  a temporary copy placed in the clone's test
+  tree for one compile attempt was removed).
+
+### Acceptance (Barney / Izzy)
+
+1. **Izzy, Material You dark (S1):** open the
+   App Library over an app — category cards,
+   the icon plates inside them and the dock
+   must read as three separate surfaces, on her
+   green seed and after a wallpaper change.
+2. **Izzy, the seam (S2):** the dark strip
+   between the Library's retract handle and the
+   dock should be gone (2dp seat remains by
+   design) — in gesture navigation AND in
+   3-button navigation if she can switch.
+3. Place cards settings: the Location step-2
+   text shows the new wording; the permission
+   flow is unchanged.
+4. Fleet sanity: same-device sync unchanged
+   under core 0.18.0.
+5. Rig legs (tonight's sweep): S1 AVD board
+   vs the v233 before-board; S2 strip measured
+   on the AVD — reported by the sweep, not here.
+
 # Boo(k) Launcher handover - v233 (0.233.0 / 239)
 
 ## v233 — ONE MERGE LAW ADOPTED (BookCore 0.16.0 content, core 0.17.1) + PRIVACY WORDING

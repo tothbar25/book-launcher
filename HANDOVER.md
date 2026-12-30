@@ -2,8 +2,18 @@
 
 ## v235 — THE PIN BUILD: BookCore 0.18.1 (REGISTRY AMENDMENT) + THE GHOST INVENTORY PINNED
 
-**⏳ SEAL IN PROGRESS** — seal record lands
-below when route 3 completes. Baseline v234 tip
+**✅ SEALED — laptop + VM route 3, 30 Dec
+evening** (inside Barney's extended laptop
+window; all laptop phases closed before
+23:30, daemons stopped). Code checkpoints:
+`393689b` (sections), `59fe8db` (S-A11Y fold),
+`50cd883` (S-GHOST pin scoping). Suite +
+assemble + unsigned bundle ON THE LAPTOP
+(clone at the pushed commits; app/src +
+harness + app/build.gradle.kts tar-synced
+byte-exact from the VM — md5-verified; core
+tar-synced at 0.18.1); AAB signed on the VM
+via route 3 (below). Baseline v234 tip
 `976ff55`. This build was reshaped by its own
 inventory stop: the ghost-mouth section's
 premise did not survive its inventory (S-GHOST
@@ -267,10 +277,86 @@ open, read with a real XML parser.
 
 ### Seal record
 
-_(filled at seal: suite count vs the named
-12-failure baseline, APK/AAB hashes, signer
-fingerprint printed from the signed AAB,
-GitHub release.)_
+**Suite at sealing: 1144 run / 12 failures =
+the named baseline verbatim, ZERO new**
+(JUnitCore harness from the laptop clone root
+over the Gradle-compiled debug classes;
+1144 = v234's 1137 + V235Test's 7, all
+passing; the 12 failure headers diffed
+against the v234 list — identical. The two
+message-bearing baseline failures'
+subjects — I18n keys, pref keys — are
+untouched by this build's diff, which
+contains no I18n or pref-key change.)
+**APK:** `book-launcher-v235.apk`
+(7,210,241 B) SHA-256
+`12aa0a78296b70fa2c20f5d65462b8071641ab3e1bfa21069f8c1d49255710d6`
+— signer verified on the VM after pull-back
+= the pinned sideload cert `b0421d87…25abc`;
+vc241 / 0.235.0 (aapt2).
+**AAB — LANDED via route 3:**
+`:app:bundlePlayRelease` ran ON THE LAPTOP
+against this tree, UNSIGNED (the laptop
+holds no release.properties, by design); the
+unsigned bundle (7,382,308 B, SHA-256
+`5e21c1fd7c02f6cd3876f3127d4cb328ee2a96b1dd6f69ba1d4cbd912894667a`)
+came back to the VM; the VM signed it with
+the real upload key via `jarsigner`
+(passwords read from `release.properties`
+into environment variables inside the
+signing script only, never printed; the
+keystore never left the VM). **Signed AAB:
+`book-launcher-v235-play.aab`, 7,401,734 B,
+SHA-256
+`4748b2d7f6361a0266761298a99388a98ee9604dd142c2a9acfa2bef59128c3d`;
+signer fingerprint printed from the signed
+file (`keytool -printcert -jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match;
+`jarsigner -verify`: jar verified;
+BundleConfig + BUNDLE-METADATA + base/dex
+present.** GitHub release v235 carries
+APK + AAB.
+**Frozen vectors, from this side:**
+`md5sum -c` against Engine's 0.18.1 baseline
+(`scratch-0181-baseline-md5.txt`): **27/27
+OK** (S-CORE above).
+
+**Seal incidents, plainly:** the first full
+suite run read **1144/13** — the one extra
+failure was this build's own new S-GHOST
+pin: its unscoped `smile` token caught the
+v235 changelog entry's prose in
+`Changelog.kt` (the baseline file had zero
+occurrences; both were this build's words).
+The pin was scoped to its honest subject
+(the token over `res/`, the path-data
+signatures tree-wide) in `50cd883` rather
+than the user-facing prose being bent to
+suit the test; the re-run read 1144/12.
+No other incidents: the laptop phases ran
+in the foreground-with-log pattern, the
+byte-exact syncs md5-verified both ways,
+and no idle Gradle daemons remain on the
+laptop at seal (**laptop work complete**).
+
+### Acceptance (Barney / Izzy)
+
+1. Nothing user-visible changes in this
+   build: it is a core-truth amendment and
+   two pins. Install-over should be a
+   non-event; the version reads 0.235.0 in
+   Settings › About and the changelog shows
+   the new entry.
+2. Fleet sanity: same-device sync unchanged
+   in behaviour; the registry now also lets
+   the Launcher initiate toward a Wallet on
+   v0.1.23+ — a two-app device path whose
+   verdict is outstanding (S-CORE above),
+   not claimed here.
+3. The icon is byte-identical to v234's —
+   if it ever looks different, that is a
+   finding against this handover's record.
 
 # Boo(k) Launcher handover - v234 (0.234.0 / 240)
 

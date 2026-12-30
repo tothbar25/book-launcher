@@ -5,6 +5,46 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.233.0 (239)
+
+**One merge law adopted — the v231 STOP lifts.** Concept
+Forget / Allow-again (Settings › Intent Engine › Learned
+interests) now author FeedbackCore CONCEPT records through
+the v231 seam, with the core's hashed subject
+(`conceptFeedbackSubject` — never a raw concept id). The
+merged profile is constructed by the core's
+`mergedConceptProfile` over the unified fold (authored
+CONCEPT acts + the legacy tier converted from snapshot
+fields at first-appearance timestamps), and the search
+gate's concept leg reads the unified fold through
+`feedbackGateForConcept`. The old direct
+`ConceptMerge.merge` profile read is deleted; publishing
+is unchanged (`z:`/`u:` still emitted and parsed — they
+are the legacy tier's evidence). Full record in
+HANDOVER.md.
+
+**S-CORE — BookCore 0.17.1.** The 0.16.0 One Merge Law
+content adopted as specified in the adoption prep
+(gate re-verification addendum in
+`ecosystem/audits/launcher-0160-adoption-prep-2026-12-29.md`);
+0.17.0 Registry Completion and the 0.17.1 extraction
+regeneration folded under the standing rule — neither
+touches the adoption's surfaces. Core pins in tests
+re-oracled 0.17.0 → 0.17.1, disclosed in HANDOVER.md.
+
+**Privacy wording (HQ-settled).** Two lines corrected to the
+whole truth — Line 1 (Intent Engine header): "No account, no
+analytics, no server — your learning stays yours, synced
+encrypted between your own devices only." Line 2 (About):
+"Privacy: personalisation is calculated on your devices and
+stored only on them. No account, no tracking, no server — if
+sync is on, it travels encrypted between your own devices
+and nowhere else; the only other network traffic is fetching
+the RSS feeds you chose." HU translated; the other languages
+fall back to the new English rather than keep stating the
+old locality claim (the v231 precedent). Reversible on
+Barney's word.
+
 ## 0.232.0 (238)
 
 **Place cards — the WALLET_MOMENT capsule type gets its

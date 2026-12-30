@@ -19764,7 +19764,7 @@ fun InterestsScreen(prefs: Prefs, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { confirmReset = true },
                         shape = RoundedCornerShape(50)) { Text(tr("Reset personalisation")) }
-                    Text(tr("Privacy: personalisation is calculated and stored only on this phone. No account, no tracking, nothing is uploaded — the only network traffic is fetching the RSS feeds you chose."),
+                    Text(tr("Privacy: personalisation is calculated on your devices and stored only on them. No account, no tracking, no server — if sync is on, it travels encrypted between your own devices and nowhere else; the only other network traffic is fetching the RSS feeds you chose."),
                         color = theme.onSheet.copy(alpha = .68f), fontSize = 12.sp,
                         modifier = Modifier.padding(top = 10.dp))
                 }

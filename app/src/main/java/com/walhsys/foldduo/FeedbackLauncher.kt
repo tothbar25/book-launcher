@@ -2,6 +2,7 @@ package com.walhsys.foldduo
 
 import android.content.Context
 import android.content.Intent
+import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.IntentFeedback
 import com.walhsys.bookcore.intentsearch.Suppression
 import com.walhsys.bookcore.sync.ExplicitFeedback
@@ -15,7 +16,9 @@ import com.walhsys.bookcore.sync.SyncUpdate
 import com.walhsys.bookcore.sync.encryptSyncPayload
 import com.walhsys.bookcore.sync.parcelBytes
 import com.walhsys.bookcore.sync.feedbackGate
+import com.walhsys.bookcore.sync.feedbackGateForConcept
 import com.walhsys.bookcore.sync.feedbackState
+import com.walhsys.bookcore.sync.unifiedConceptFeedbackState
 import com.walhsys.bookcore.sync.parseSyncUpdate
 import com.walhsys.bookcore.sync.serialiseSyncPayload
 import com.walhsys.bookcore.sync.serialiseSyncUpdate
@@ -71,13 +74,23 @@ import java.net.URI
  * fold consumed at the non-search surfaces (the
  * browsing card filter, the app-suggestion gate,
  * the Library's applied overrides). The concept
- * sub-item is the one named exception: see
- * [feedbackActForIntentFeedback]'s sibling note in
- * the v231 HANDOVER — concept Forget/Allow-again
- * keep travelling inside the concept-weights record
- * only, because the two vehicles merge by
- * different laws and dual representation would
- * diverge.
+ * sub-item was the one named exception in v231:
+ * concept Forget/Allow-again kept travelling
+ * inside the concept-weights record only, because
+ * the two vehicles merged by different laws and
+ * dual representation would diverge.
+ *
+ * v233 (0.16.0 adoption): the exception is CLOSED.
+ * The core's one merge law (ConceptMergeLaw) makes
+ * FeedbackCore the sole home of concept explicit
+ * state: LearningStore.setDontSuggest authors
+ * CONCEPT acts through this file's seam (hashed
+ * subjects, via the core's conceptFeedbackSubject),
+ * the merged profile is built by the core's
+ * mergedConceptProfile over the unified fold, and
+ * the search gate's concept leg reads the unified
+ * fold through feedbackGateForConcept (see
+ * [searchFeedbackState]).
  */
 
 const val FEEDBACK_UPDATES_CAP = 512
@@ -195,6 +208,66 @@ fun fleetFeedbackStateCached(store: BookSyncStore):
         List<ExplicitFeedback> =
     FeedbackStateMemo.get(store)
 
+/** Memoised unified concept fold: the fold runs
+ *  ECDSA verifies, and the search scorer is built
+ *  per query change, so it is recomputed only when
+ *  its inputs (the persisted updates text, the
+ *  snapshot contents) actually change — the
+ *  [FeedbackStateMemo] pattern, keyed on content. */
+private object UnifiedConceptStateMemo {
+    private var key: String? = null
+    private var state: List<ExplicitFeedback> =
+        emptyList()
+    @Synchronized fun get(
+            updatesText: String,
+            snapshots: List<ContributionSnapshot>):
+            List<ExplicitFeedback> {
+        val k = StringBuilder(updatesText)
+        for (s in snapshots) {
+            k.append('\u0001')
+            k.append(snapshotContentKey(s))
+        }
+        val keyNow = k.toString()
+        if (keyNow != key) {
+            state = unifiedConceptFeedbackState(
+                feedbackUpdatesFromString(updatesText),
+                snapshots)
+            key = keyNow
+        }
+        return state
+    }
+}
+
+/**
+ * THE SEARCH GATE'S STATE (v233): the plain fold's
+ * non-CONCEPT acts — HOST, PACKAGE and PLACE_CARD
+ * winners, exactly as [fleetFeedbackState] folds
+ * them — PLUS the unified fold's concept winners
+ * from [unifiedConceptFeedbackState] (authored
+ * CONCEPT acts under hashed subjects, and the
+ * legacy tier the snapshots' weights-road fields
+ * convert to). One list, two laws kept apart by
+ * kind: the gate's HOST leg reads the plain half,
+ * its CONCEPT leg reads the unified half, and no
+ * plain-fold concept act (a raw-id subject can
+ * never be a lawful concept act after 0.16.0)
+ * reaches the gate. [snapshots] is the merged
+ * profile's own snapshot list, exposed by
+ * LearningStore — the same evidence the profile
+ * constructor reads.
+ */
+fun searchFeedbackState(
+        store: BookSyncStore,
+        snapshots: List<ContributionSnapshot>):
+        List<ExplicitFeedback> {
+    val plain = fleetFeedbackStateCached(store)
+        .filter { it.subjectKind !=
+            FeedbackSubjectKind.CONCEPT }
+    val unified = UnifiedConceptStateMemo.get(
+        store.feedbackUpdates, snapshots)
+    return plain + unified
+}
+
 // ---- the search gate ------------------------------
 
 /** Host comparison form: case-insensitive, one
@@ -219,7 +292,7 @@ fun searchHostOf(url: String): String? =
  *  2. this device's local host sets — the For-now
  *     card's own Don't suggest / Not now, unioned
  *     in (see the file header);
- *  3. the fleet fold, CONCEPT acts — a Don't
+ *  3. the UNIFIED fold, CONCEPT acts — a Don't
  *     suggest on ANY of the result's concepts
  *     withholds absolutely; Not now on ALL of
  *     them withholds until the windows pass.
@@ -228,6 +301,21 @@ fun searchHostOf(url: String): String? =
  * precedence contract). The concept-profile gate
  * inside ProfileIntentScorer still runs after
  * this — the two are unioned, never alternatives.
+ *
+ * v233 (0.16.0 adoption, Site 2): the [state] this
+ * gate reads is the COMBINED state assembled by
+ * [searchFeedbackState] — the plain fold's
+ * non-CONCEPT acts (the HOST leg above, unchanged)
+ * plus the unified fold's concept winners
+ * (FeedbackCore CONCEPT acts under their hashed
+ * subjects, and the legacy tier converted from
+ * the snapshots' weights-road fields). The
+ * per-concept call is the core's
+ * [feedbackGateForConcept] — the hash is handled
+ * inside. Before this build the concept leg read
+ * the plain fold with RAW ids, which could never
+ * match a hashed subject: the v231 stop's second
+ * half, closed here.
  */
 fun searchSuppression(
         state: List<ExplicitFeedback>,
@@ -267,8 +355,8 @@ fun searchSuppression(
         var allNotNow = true
         var anyKnown = false
         for (id in conceptIds) {
-            val gate = feedbackGate(state,
-                FeedbackSubjectKind.CONCEPT, id, nowMs)
+            val gate = feedbackGateForConcept(state,
+                id, nowMs)
             if (gate.suppressed &&
                 gate.suppressingAction !=
                     FeedbackAction.NOT_NOW_UNTIL)

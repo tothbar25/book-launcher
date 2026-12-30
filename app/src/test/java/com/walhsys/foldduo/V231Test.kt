@@ -442,10 +442,13 @@ class V231Test {
     // ---------- wiring pins (Android-bound seams) --
 
     /** S1 authoring is wired at every commissioned
-     *  surface, and the concept sub-item stays on
-     *  the concept-weights vehicle ONLY (the named
-     *  STOP: dual representation would diverge —
-     *  per-origin snapshot union vs per-item LWW). */
+     *  surface. (v231: the concept sub-item stayed
+     *  on the concept-weights vehicle ONLY — the
+     *  named STOP, dual representation would
+     *  diverge. v233 FLIPS that pin, disclosed in
+     *  the v233 HANDOVER: under the core's one
+     *  merge law, LearningStore now authors
+     *  CONCEPT acts through the same seam.) */
     @Test fun authoringWiring() {
         val sync = src("SyncLauncher.kt")
         assertTrue(sync.contains(
@@ -460,10 +463,14 @@ class V231Test {
         val main = src("MainActivity.kt")
         assertEquals(7, Regex("authorFeedback" +
             "\\(appContext,").findAll(main).count())
-        // The STOP, pinned: LearningStore authors
-        // no FeedbackCore records for concept acts.
-        assertFalse(src("LearningStore.kt")
-            .contains("authorFeedback"))
+        // v233: the STOP is LIFTED (one merge law,
+        // BookCore 0.16.0): LearningStore authors
+        // FeedbackCore records for concept acts,
+        // with the core's hashed subject.
+        val learning = src("LearningStore.kt")
+        assertTrue(learning.contains("authorFeedback"))
+        assertTrue(learning.contains(
+            "conceptFeedbackSubject(conceptId)"))
     }
 
     /** S2 consumption is wired at the three

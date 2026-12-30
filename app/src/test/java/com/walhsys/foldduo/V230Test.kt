@@ -2,6 +2,7 @@ package com.walhsys.foldduo
 
 import com.walhsys.bookcore.intent.Contribution
 import com.walhsys.bookcore.intent.ContributionBrain
+import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.ContributionEvidence
 import com.walhsys.bookcore.intent.ContributionLedger
 import com.walhsys.bookcore.intentsearch.CooldownTracker
@@ -20,10 +21,12 @@ import com.walhsys.bookcore.sync.FeedbackAction
 import com.walhsys.bookcore.sync.FeedbackSubjectKind
 import com.walhsys.bookcore.sync.SyncRecord
 import com.walhsys.bookcore.sync.SYNC_FEEDBACK_CATEGORY
+import com.walhsys.bookcore.sync.buildConceptFeedbackUpdate
 import com.walhsys.bookcore.sync.buildFeedbackUpdate
 import com.walhsys.bookcore.sync.createSyncUpdate
 import com.walhsys.bookcore.sync.currentFeedback
 import com.walhsys.bookcore.sync.feedbackState
+import com.walhsys.bookcore.sync.unifiedConceptFeedbackState
 import com.walhsys.bookcore.sync.generateSoftwareIdentity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -415,13 +418,50 @@ class V230Test {
                 "weather")?.action)
     }
 
+    /** A concept act authored the lawful way:
+     *  through the core's concept helper, so the
+     *  subject is the concept's HASH (v233). */
+    private fun conceptUpdate(
+        id: Triple<com.walhsys.bookcore.sync
+            .SyncIdentity, KeyPair, KeyPair>,
+        seq: Long, at: Long, conceptId: String,
+        action: FeedbackAction, until: Long = 0L) =
+        buildConceptFeedbackUpdate(id.first,
+            signerFor(id.second), seq, "", at,
+            conceptId, action, until)
+
+    /** The gate's state, assembled exactly as
+     *  production assembles it (v233): the plain
+     *  fold's non-CONCEPT acts plus the UNIFIED
+     *  fold's concept winners. */
+    private fun gateState(
+        updates: List<com.walhsys.bookcore.sync
+            .SyncUpdate>,
+        snapshots: List<ContributionSnapshot>) =
+        feedbackState(updates).filter {
+            it.subjectKind !=
+                FeedbackSubjectKind.CONCEPT } +
+            unifiedConceptFeedbackState(updates,
+                snapshots)
+
     /** The gate itself, executed over a state
      *  folded from real signed updates: host vetoes
      *  (with www-normalisation), in-window and
      *  expired Not nows, the Allow-again lift,
      *  concept vetoes under the reranker's own
      *  convention, and this device's local host
-     *  sets unioned in. */
+     *  sets unioned in.
+     *
+     *  v233 RE-ORACLE (disclosed in the v233
+     *  HANDOVER): the concept fixtures are no
+     *  longer raw-subject records folded by the
+     *  plain fold — after the one merge law, a
+     *  lawful concept act carries a HASHED subject
+     *  and reaches the gate only through the
+     *  unified fold. The fixtures are authored
+     *  through buildConceptFeedbackUpdate and the
+     *  state is the production combined state;
+     *  every assertion below is unchanged. */
     @Test fun feedbackGateWithholdsInSearch() {
         val a = generateSoftwareIdentity("Phone A")
         val updates = listOf(
@@ -434,16 +474,12 @@ class V230Test {
                 "later.example",
                 FeedbackAction.NOT_NOW_UNTIL,
                 until = t0 + 7L * 24 * 3600_000L),
-            feedbackUpdate(a, 3, t0,
-                FeedbackSubjectKind.CONCEPT,
-                "betting",
+            conceptUpdate(a, 3, t0, "betting",
                 FeedbackAction.DONT_SUGGEST),
-            feedbackUpdate(a, 4, t0,
-                FeedbackSubjectKind.CONCEPT,
-                "sport",
+            conceptUpdate(a, 4, t0, "sport",
                 FeedbackAction.NOT_NOW_UNTIL,
                 until = t0 + 3_600_000L))
-        val state = feedbackState(updates)
+        val state = gateState(updates, emptyList())
         val none = emptySet<String>()
         val noLocal = emptyMap<String, Long>()
         // Host Don't suggest — and the www. form of
@@ -477,11 +513,12 @@ class V230Test {
             noLocal, setOf("sport", "weather"),
             null, t0))
         // A newer Allow again lifts a host veto.
-        val lifted = feedbackState(updates +
+        val lifted = gateState(updates +
             feedbackUpdate(a, 5, t0 + 1_000L,
                 FeedbackSubjectKind.HOST,
                 "bad.example",
-                FeedbackAction.ALLOW_AGAIN))
+                FeedbackAction.ALLOW_AGAIN),
+            emptyList())
         assertNull(searchSuppression(lifted, none,
             noLocal, emptySet(), "bad.example",
             t0 + 2_000L))
@@ -538,8 +575,15 @@ class V230Test {
         assertTrue(src("SyncLauncher.kt").contains(
             "recordFeedbackUpdates(store,"))
         val bridge = src("IntentSearchBridge.kt")
+        // v233 RE-ORACLE (disclosed in the v233
+        // HANDOVER): the bridge no longer reads
+        // the plain fold directly — it assembles
+        // the COMBINED gate state (plain non-concept
+        // acts + the unified concept fold) through
+        // searchFeedbackState. The pin follows the
+        // wiring it guards.
         assertTrue(bridge.contains(
-            "fleetFeedbackStateCached(syncStore)"))
+            "searchFeedbackState(syncStore,"))
         assertTrue(bridge.contains(
             "searchSuppression(feedback,"))
         val clearer = src("FleetSecurityLauncher.kt")

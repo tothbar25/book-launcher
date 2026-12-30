@@ -83,7 +83,7 @@ class V217Test {
             remoteText("dev-c", "cooking", 0.9, t0))
         var first: MergedConceptProfile? = null
         repeat(8) { i ->
-            val p = cache.merged(own, remotes,
+            val p = cache.merged(own, remotes, "",
                 t0 + i * 120L)
             if (first == null) first = p
             else assertSame(
@@ -109,18 +109,18 @@ class V217Test {
             remoteText("dev-b", "football", 2.4,
                 t0 + 60_000L),
             remotes[1])
-        val p2 = cache.merged(own, remotes2,
+        val p2 = cache.merged(own, remotes2, "",
             t0 + 61_000L)
         assertNotSame(first, p2)
         assertEquals(4, cache.parseCount)
         assertEquals(2, cache.mergeCount)
         assertSame(p2, cache.merged(own, remotes2,
-            t0 + 62_000L))
+            "", t0 + 62_000L))
         assertEquals(2, cache.mergeCount)
 
         // Own learning lands: one more recompute.
         cache.merged(ownSnapshot(1.5), remotes2,
-            t0 + 63_000L)
+            "", t0 + 63_000L)
         assertEquals(3, cache.mergeCount)
         assertEquals(6, cache.parseCount)
     }

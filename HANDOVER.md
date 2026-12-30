@@ -1,4 +1,262 @@
-# Boo(k) Launcher handover - v232 (0.232.0 / 238)
+# Boo(k) Launcher handover - v233 (0.233.0 / 239)
+
+## v233 — ONE MERGE LAW ADOPTED (BookCore 0.16.0 content, core 0.17.1) + PRIVACY WORDING
+
+**✅ SEALED — laptop + VM split, 30 Dec morning** (Barney:
+"Continue with building"; laptop window granted to 21:00 with
+the Launcher's first claim). Code and the gate re-verification
+were yesterday's work (29 Dec: the adoption written into the
+tree uncommitted; the §5 checklist re-verified against the
+landed 0.17.x core — addendum in
+`ecosystem/audits/launcher-0160-adoption-prep-2026-12-29.md`,
+GATE PASSED). Today's seal: completeness audit against the
+prep (below), V233Test written to the prep's §2 plan, the
+privacy-wording fold-in applied, then compile + targeted +
+full suite + assembleRelease ON THE LAPTOP (clone toolchain
+verified intact; tree + core tar-synced from the VM, file
+lists identical 236/236 app/src files; git pull only, never
+reset --hard; the Play upload keystore never left the VM),
+and bundlePlayRelease attempted ON THE VM under the landed
+other_tcp flip — the AAB is pending, environment-blocked;
+see the AAB paragraph below.
+**Suite at sealing: 1125 run / 12 failures = the named
+baseline verbatim, ZERO new** (the line's JUnitCore harness
+from the clone root; 1125 = v232's 1114 + V233Test's 11, all
+passing; the 12: LogicTest.noUntranslatedTrKeysV60 — its
+message read at seal: no v233 string in the list (both new
+privacy strings carry I18n entries) —
+V136ExportTest.sourceScanFindsNoUnclassifiedPrefKey, exactly
+the baseline six keys, V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable, V164Test.dotsWindowed,
+V164Test.thresholdAndVersion, V166Test.capsuleFullyOpaque,
+V168Test.solidOpaqueEveryTheme, V170Test.solidArgbEveryTheme,
+V177Test.versionIs183, V178Test.versionIs184,
+V179Test.versionIs185).
+**APK:** `book-launcher-v233.apk` (7,210,237 B) SHA-256
+`502750c6ff6f967d8e381a4be292ec87848463d9d7a5d3cac01edad8c80de88c`
+— signer verified on the VM after pull-back = the pinned
+sideload cert `b0421d87…25abc`; vc239 / 0.233.0 (aapt2).
+**AAB — PENDING, environment-blocked (named disposition, the
+v232 shape):** the Play bundle did not land in this seal.
+Four VM attempts on 30 Dec: two OOM-killed inside
+compilePlayReleaseKotlin under fleet-wide memory pressure
+(the cell's 6GB shared limit; the fleet's post-restart
+rebuild wave held load at 12–28 for hours), one killed by a
+VM service restart mid-compile, and the fourth — launched
+with the laptop's compiled playRelease outputs synced into
+the tree (the laptop compiled the variant in 1m 31s) —
+found the task not up-to-date across the path change and
+re-entered the compile; it was still running at this
+section's writing and its outcome, if it lands, supersedes
+this paragraph via an amend commit. The upload keystore
+never leaves the VM, so no laptop route exists for the
+bundle itself. Retry shape: `:app:bundlePlayRelease` ONLY
+(offline-mirror init script, PlayRelease lintVital
+exclusions, isolated GRADLE_USER_HOME), in a quiet window;
+on landing, the fingerprint is printed from the file (must
+read the upload key 7E:04:7E:DA…0B:46 — anything else is a
+HOLD), the AAB joins this release as
+`book-launcher-v233-play.aab`, and Release takes it under
+the standing no-verdict publishing order.
+**Frozen vectors, from this side:** `md5sum -c` against
+Engine's 0.17.1 baseline (`scratch-0171-baseline-md5.txt`):
+25/26 OK — the sole deviation is `extraction-vectors.txt`,
+the post-baseline 0.17.1 extraction regeneration named in
+the prep's gate addendum. No other deviation.
+
+### S1 — Authoring (§1a of the prep; route (a) as recommended)
+
+`LearningStore.setDontSuggest` — the only concept-explicit
+authoring seam — keeps its local ledger write FIRST and
+unchanged (the user's word stands on this device no matter
+what sync does; the local snapshot keeps carrying the state
+as legacy-tier evidence), then authors the fleet act through
+the v231 seam: `authorFeedback(CONCEPT,
+conceptFeedbackSubject(conceptId), DONT_SUGGEST /
+ALLOW_AGAIN)`. Subject from the core (a HASH, never a raw
+concept id); the record is built by the seam's existing
+`authoredFeedbackRecord` — route (a); route (b) (reworking
+the chain append) was not needed: V233Test's equivalence pin
+executes the seam-built record against
+`buildConceptFeedbackUpdate`'s output field-for-field.
+Concept Not-now authoring: no Launcher surface authors it
+(pre-existing; out of scope, as the prep states).
+
+### S2 — The gate switch (§1b; the old read path DELETED)
+
+Site 1 (profile): `MergedProfileCache.merged` now constructs
+through the core's `mergedConceptProfile` over the unified
+fold; the direct `ConceptMerge.merge` profile read is
+DELETED (the one deliberate exception stands, as the prep
+named it: `restoreUndoneCopy`'s own-origin weights rebase,
+which is not a profile read). The cache fingerprint extends
+by the persisted feedback-updates text — without it a newly
+landed ALLOW_AGAIN would not invalidate the cached profile
+(the defect re-forming inside the new law); the unified fold
+recomputes only on fingerprint change (V233Test §2.7
+executes both directions). `LearningStore.mergedProfile`
+passes the store's feedback text in; no new storage, no new
+pref keys.
+Site 2 (search gate): `searchSuppression`'s concept leg now
+calls `feedbackGateForConcept` (hashing inside) over the
+COMBINED state `searchFeedbackState` builds — the plain
+fold's non-CONCEPT acts (the HOST leg, unchanged) plus the
+unified fold's concept winners — assembled in
+`launcherIntentScorer` from the snapshot list
+`LearningStore.profileSnapshots` exposes (the cache's own
+parse; nobody re-parses), memoised on content change in the
+FeedbackStateMemo pattern. Publishing is UNCHANGED: `z:`/`u:`
+keep being emitted and parsed — they are the legacy tier's
+evidence (prep §1c).
+
+### S3 — Privacy wording (HQ-settled fold-in; its own section)
+
+Settled by HQ on the verbatim text under Barney's 29 Dec
+21:52 instruction ("make recommendations and run those");
+exact strings, before → after:
+- Line 1 — Intent Engine header (IntentUi.kt:109):
+  "Everything stays on this phone. No account, no analytics
+  upload." → "No account, no analytics, no server — your
+  learning stays yours, synced encrypted between your own
+  devices only."
+- Line 2 — About privacy line (MainActivity.kt:19767):
+  "Privacy: personalisation is calculated and stored only
+  on this phone. No account, no tracking, nothing is
+  uploaded — the only network traffic is fetching the RSS
+  feeds you chose." → "Privacy: personalisation is
+  calculated on your devices and stored only on them. No
+  account, no tracking, no server — if sync is on, it
+  travels encrypted between your own devices and nowhere
+  else; the only other network traffic is fetching the RSS
+  feeds you chose."
+Grounds (HQ's): the old locality claims are false under
+default-on fleet sync; the true claims (no account, no
+analytics, no tracking, no server) are kept. HU translated
+truly for both; the other languages' entries for these two
+strings are blanked to the new English rather than left
+stating the old claim (the v231 falsehood-correction
+precedent). Reversible on Barney's word.
+
+### S-CORE — BookCore 0.17.1
+
+The tree compiles the core from source; v233 ships 0.17.1
+(the 0.16.0 One Merge Law content included unchanged —
+ConceptMergeLaw.kt byte-untouched since its phase-1
+landing; 0.17.0 Registry Completion and the 0.17.1
+extraction regeneration folded under the standing rule,
+neither touches the adoption's surfaces). The seven
+standing core-version pins re-oracled 0.17.0 → 0.17.1,
+disclosed below.
+
+### Proof — V233Test (11 tests, all executing)
+
+The prep's §2 plan, item for item: (1) THE ACCEPTANCE TEST
+— the v231 divergence case in both directions, through the
+app's own MergedProfileCache and the production combined
+gate state (an ALLOW_AGAIN newer than a legacy ban's first
+appearance lifts it in the profile AND at the gate; an
+older one does not), plus the republication variant
+executed at the app level: the store's v216 content gate
+(`remoteSnapshotReplaces`) refuses the identical-content
+republication, so the stored evidence keeps its
+first-appearance stamp. (2) Authoring shape + the route-(a)
+equivalence pin + no-raw-subject scan + the seam called
+exactly once. (3) LWW arrival-independence, both directions.
+(4) The real-before-synthetic exact tie. (5) Legacy-only
+equivalence with the old ConceptMerge profile (same
+dontSuggest set, same effectiveWeight for every concept at
+four instants, incl. the dontSuggest-shadowed not-now).
+(6) Forgery folds to nothing (wrong key, forged lift
+against a real legacy ban, tampered subject) through the
+profile. (7) Gate specifics (legacy ban, not-now window and
+release, authored ban with no weights anywhere, unknown
+hash inert). (8) Cache invalidation on a feedback-text
+change, mergeCount pinned. (9) Wipe semantics as designed:
+authored acts cleared, legacy tier from surviving snapshots
+still applies. Plus the adoption wiring pins.
+Targeted neighbours at seal: V233Test 11/11, V231Test 14/14,
+V227Test 23/23 (48 run / 0 failures).
+
+### Disclosed re-oracles (test-side only; no product code)
+
+- V231Test's stop-pin flip (the prep's named re-oracle):
+  `authoringWiring` now asserts LearningStore DOES author
+  via the seam with `conceptFeedbackSubject(conceptId)`.
+- V230Test's concept-leg fixtures re-authored through
+  `buildConceptFeedbackUpdate`, its gate state assembled as
+  the production combined state (assertions unchanged); and
+  at seal, `feedbackGateWiring`'s bridge pin re-oracled
+  from `fleetFeedbackStateCached(syncStore)` to
+  `searchFeedbackState(syncStore,` — the wiring it guards
+  is the thing v233 changed.
+- V229Test.versionIs232 → versionIs233 (239 / 0.233.0) —
+  the standing current-build pin precedent; V223Test's
+  carrier pin renamed the same way by the build.
+- The seven core-version pins 0.17.0 → 0.17.1 (V196, V215,
+  V217, V223, V224, V225, V226, V227, V228 families).
+
+### Seal incidents, plainly
+
+- The VM bundle storm (30 Dec): two bundle attempts
+  OOM-killed inside compilePlayReleaseKotlin, one
+  compile-only attempt killed by a VM service restart, and
+  one wedged attempt I killed myself after 15 minutes with
+  no daemon and no tasks (a thread dump later showed the
+  relaunched equivalent was in fact crawling through
+  build-logic compilation at ~7% CPU share — the kill was
+  premature, harmless, and is recorded as mine). The
+  laptop-compile hedge (compile on BT1995M, sync app/build,
+  bundle on the VM) failed on Gradle's path sensitivity:
+  the synced outputs were accepted for the resource tasks
+  but compilePlayReleaseKotlin re-executed. Full account in
+  the AAB paragraph above.
+- The first laptop suite attempt read the STALE runtime
+  jar (the line's known trap): four V233Test failures, all
+  attributable to it (the pre-v233 MergedProfileCache /
+  searchSuppression in `bundleDebugClassesToRuntimeJar`'s
+  jar). Refreshed `:app:bundleDebugClassesToRuntimeJar`,
+  re-ran — targeted 48/0.
+- The first full-suite run read 1125/14: the named 12 plus
+  the two missed re-oracles above (V229Test.versionIs232,
+  V230Test.feedbackGateWiring). Both fixed as disclosed
+  re-oracles; the sealing run then read 1125/12.
+- My own acceptance-test fixture was corrected once: the
+  first republication variant modelled a re-stamping
+  publisher, which the shipped v216 content gate makes
+  impossible; the variant now executes the gate itself
+  (see Proof). No product code changed for any of these.
+
+### Barney's acceptance script (v233)
+
+1. **The two-device concept check (the headline):** on one
+   phone, Settings › Intent Engine › Learned interests ›
+   Forget a topic. On the other phone, confirm the topic is
+   vetoed there too (search/predictive treat it as banned).
+   Then Allow again on the SECOND phone — and confirm the
+   FIRST phone lifts the ban (its Learned interests and its
+   search agree), without touching the first phone's own
+   Forget state again. The newer word wins, both ways.
+2. Same-device sanity: Forget a topic, watch it leave the
+   suggestions; Allow again, watch it return. No restart
+   needed at any point (the cache invalidation is the
+   mechanism — a stale verdict after either act is the
+   failure shape).
+3. Privacy wording: Settings › Intent Engine header reads
+   "No account, no analytics, no server — your learning
+   stays yours, synced encrypted between your own devices
+   only."; the About privacy line reads as in S3 above.
+4. Regression sweep: search top-row first taps, the shelf
+   scroll, the capsule, PlaceCard settings — untouched by
+   this build; anything off there is a new report, not a
+   known cost.
+Honest limit: the two-device check (item 1) is the device
+proof; everything above it in this section is code- and
+test-verified only. A pre-0.16.0 sibling (an un-updated
+Browser) does not honour an ALLOW_AGAIN until it adopts —
+the prep's R4 asymmetry, inherent, resolving per device as
+each app adopts.
+
+---
 
 ## v232 — PLACECARD CAPSULE SECTION: the WALLET_MOMENT type gets its first producer
 

@@ -8,6 +8,7 @@ import com.walhsys.bookcore.intent.ContributionEvidence
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.DecayedWeight
 import com.walhsys.bookcore.intent.MergedConceptProfile
+import com.walhsys.bookcore.sync.mergedConceptProfile
 import kotlin.math.min
 
 /**
@@ -353,22 +354,50 @@ fun restoreLedgerFromSnapshot(
  *
  *  [parseCount]/[mergeCount] count the expensive
  *  operations so tests (and only tests) can prove
- *  the once-per-content behaviour by execution. */
+ *  the once-per-content behaviour by execution.
+ *
+ *  v233 (0.16.0 adoption, Site 1): the profile is
+ *  now constructed by the core's ONE constructor,
+ *  [mergedConceptProfile] — weights from the
+ *  snapshots, explicit state ONLY from the unified
+ *  fold (FeedbackCore CONCEPT acts + the legacy
+ *  tier converted from the snapshots' own fields).
+ *  The direct ConceptMerge.merge read that stood
+ *  here is DELETED, not kept as a migration read:
+ *  the migration lives inside the unified fold, and
+ *  a parallel old-law read would be a second gate
+ *  again (the v231 divergence). The fingerprint
+ *  therefore extends by the persisted
+ *  feedback-updates text: without it, a newly
+ *  landed ALLOW_AGAIN would not invalidate the
+ *  cached profile and the user's newer word would
+ *  silently lose — the exact defect this build
+ *  exists to close. The unified fold (ECDSA
+ *  verifies inside it) recomputes only when the
+ *  fingerprint changes, never per keystroke. */
 class MergedProfileCache(
         private val parse: (String) ->
             ContributionSnapshot? =
             ::parseContributionSnapshot) {
     private var fingerprint: String? = null
     private var cached: MergedConceptProfile? = null
+    private var parseFingerprint: String? = null
+    private var parsedSnapshots:
+        List<ContributionSnapshot> = emptyList()
     var parseCount = 0
         private set
     var mergeCount = 0
         private set
 
+    /** The parsed snapshot list (own + remotes) —
+     *  parsed once per snapshot-content state and
+     *  shared with every consumer that needs the
+     *  raw snapshots (the search gate's unified
+     *  fold), so nobody re-parses behind the cache. */
     @Synchronized
-    fun merged(own: ContributionSnapshot,
-               remoteTexts: List<String>,
-               nowMs: Long): MergedConceptProfile {
+    fun snapshots(own: ContributionSnapshot,
+                  remoteTexts: List<String>):
+            List<ContributionSnapshot> {
         val fp = StringBuilder()
             .append(snapshotContentKey(own))
         for (t in remoteTexts.sorted()) {
@@ -376,14 +405,34 @@ class MergedProfileCache(
             fp.append(t)
         }
         val key = fp.toString()
-        cached?.let { if (fingerprint == key) return it }
+        if (parseFingerprint == key)
+            return parsedSnapshots
         val all = mutableListOf(own)
         for (t in remoteTexts) {
             parseCount++
             parse(t)?.let { all += it }
         }
-        val merged = ConceptMerge.merge(
-            ContributionBrain.PERSONAL, all, nowMs)
+        parseFingerprint = key
+        parsedSnapshots = all
+        return all
+    }
+
+    @Synchronized
+    fun merged(own: ContributionSnapshot,
+               remoteTexts: List<String>,
+               feedbackText: String,
+               nowMs: Long): MergedConceptProfile {
+        val all = snapshots(own, remoteTexts)
+        val key = StringBuilder()
+            .append(parseFingerprint)
+            .append('\u0001')
+            .append(feedbackText)
+            .toString()
+        cached?.let { if (fingerprint == key) return it }
+        val merged = mergedConceptProfile(
+            ContributionBrain.PERSONAL, all,
+            feedbackUpdatesFromString(feedbackText),
+            nowMs)
         fingerprint = key
         cached = merged
         mergeCount++

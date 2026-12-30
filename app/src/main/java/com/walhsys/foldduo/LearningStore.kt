@@ -9,6 +9,9 @@ import com.walhsys.bookcore.intent.ContributionLedger
 import com.walhsys.bookcore.intent.ContributionSnapshot
 import com.walhsys.bookcore.intent.IntentSensitivity
 import com.walhsys.bookcore.intent.MergedConceptProfile
+import com.walhsys.bookcore.sync.FeedbackAction
+import com.walhsys.bookcore.sync.FeedbackSubjectKind
+import com.walhsys.bookcore.sync.conceptFeedbackSubject
 import com.walhsys.bookcore.sync.conceptSyncFields
 import com.walhsys.bookcore.sync.knownConceptIds
 import com.walhsys.bookcore.sync.snapshotFromConceptFields
@@ -200,7 +203,20 @@ object LearningStore {
 
     /** Explicit user state from the Intent Engine
      *  settings: dontSuggest a concept (hard ban) or
-     *  lift it again. */
+     *  lift it again.
+     *
+     *  v233 (0.16.0 adoption): the act is ALSO
+     *  authored onto the FeedbackCore road — the
+     *  one merge law's sole authoring path for
+     *  concept explicit state. Order is the v231
+     *  failure discipline: the local ledger write
+     *  lands FIRST (the user's word stands on this
+     *  device no matter what sync does, and the
+     *  local snapshot keeps carrying the state as
+     *  legacy-tier evidence), then the fleet act is
+     *  authored through the v231 seam with the
+     *  core's hashed subject — never a raw concept
+     *  id. authorFeedback swallows its own faults. */
     fun setDontSuggest(context: Context, conceptId: String,
                        banned: Boolean) {
         synchronized(lock) {
@@ -208,6 +224,11 @@ object LearningStore {
                 ContributionBrain.PERSONAL, conceptId, banned)
             persistLocked(context)
         }
+        authorFeedback(context,
+            FeedbackSubjectKind.CONCEPT,
+            conceptFeedbackSubject(conceptId),
+            if (banned) FeedbackAction.DONT_SUGGEST
+            else FeedbackAction.ALLOW_AGAIN)
     }
 
     /** Consume a sibling/fleet snapshot (already
@@ -361,8 +382,27 @@ object LearningStore {
         val own = ledgerLocked(context).snapshot(
             ContributionBrain.PERSONAL, nowMs)
         profileCache.merged(own,
-            remoteSnapshotTextsLocked(context), nowMs)
+            remoteSnapshotTextsLocked(context),
+            BookSyncStore(context).feedbackUpdates,
+            nowMs)
     }
+
+    /** v233 (0.16.0 adoption): the parsed snapshot
+     *  list the merged profile merges (own + every
+     *  remote origin's newest) — the cache's own
+     *  parse, exposed so the search gate's unified
+     *  fold reads the SAME snapshots instead of
+     *  re-parsing behind the cache. */
+    fun profileSnapshots(context: Context,
+                          nowMs: Long =
+                              System.currentTimeMillis()):
+            List<ContributionSnapshot> =
+        synchronized(lock) {
+            val own = ledgerLocked(context).snapshot(
+                ContributionBrain.PERSONAL, nowMs)
+            profileCache.snapshots(own,
+                remoteSnapshotTextsLocked(context))
+        }
 
     /** Merged concept weights as a plain map (positive
      *  effective weights only) — the shape Discover's

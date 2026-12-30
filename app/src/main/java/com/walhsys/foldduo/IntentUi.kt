@@ -106,7 +106,7 @@ fun IntentEngineSettings(prefs: Prefs) {
     Text(tr("Boo(k) learns what you are likely to do next from app launches, time of day, app order and which screen you are using. Habits are learned separately for each screen, so cover-screen behaviour does not overwrite inner-screen behaviour."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp)
-    Text(tr("Everything stays on this phone. No account, no analytics upload."),
+    Text(tr("No account, no analytics, no server — your learning stays yours, synced encrypted between your own devices only."),
         color = theme.onSheet.copy(alpha = .72f),
         fontSize = 13.sp, lineHeight = 19.sp,
         modifier = Modifier.padding(top = 8.dp))

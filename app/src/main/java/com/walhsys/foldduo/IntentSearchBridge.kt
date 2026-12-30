@@ -241,7 +241,13 @@ fun launcherIntentScorer(context: Context):
         conceptDisplayName(it) }
     val delegate = ProfileIntentScorer(profile, labels)
     val syncStore = BookSyncStore(context)
-    val feedback = fleetFeedbackStateCached(syncStore)
+    // v233: the gate's state is the combined state —
+    // the plain fold's non-concept acts plus the
+    // UNIFIED concept fold over the merged
+    // profile's own snapshot list (see
+    // FeedbackLauncher.searchFeedbackState).
+    val feedback = searchFeedbackState(syncStore,
+        LearningStore.profileSnapshots(context))
     val localDontSuggest = syncStore.suppressedHosts
     val localNotNow = syncStore.notNowHosts
     return IntentScorer { result, nowMs ->

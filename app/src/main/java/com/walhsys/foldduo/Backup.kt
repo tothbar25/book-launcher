@@ -402,10 +402,13 @@ val BACKUP_DEVICE_KEYS = setOf(
     // updates), the trigger, the usage map, the
     // registered set, the capability signal and the
     // master switch — per-device operational state,
-    // never exported.
+    // never exported. v236 adds the last reconcile
+    // outcome (the same class: device-local
+    // operational state, never exported).
     "syncPlaceCardUpdates", "syncPlaceCardTrigger",
     "syncPlaceCardUsage", "syncPlaceCardSignal",
     "syncPlaceCardRegistered", "syncPlaceCardEnabled",
+    "syncPlaceCardReconcileOutcome",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

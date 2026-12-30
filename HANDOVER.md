@@ -16,8 +16,8 @@ full suite + assembleRelease ON THE LAPTOP (clone toolchain
 verified intact; tree + core tar-synced from the VM, file
 lists identical 236/236 app/src files; git pull only, never
 reset --hard; the Play upload keystore never left the VM),
-and bundlePlayRelease attempted ON THE VM under the landed
-other_tcp flip — the AAB is pending, environment-blocked;
+and the AAB landed post-seal via route 3 (laptop bundle,
+VM jarsigner signing — the upload key never left the VM);
 see the AAB paragraph below.
 **Suite at sealing: 1125 run / 12 failures = the named
 baseline verbatim, ZERO new** (the line's JUnitCore harness
@@ -36,9 +36,10 @@ V179Test.versionIs185).
 `502750c6ff6f967d8e381a4be292ec87848463d9d7a5d3cac01edad8c80de88c`
 — signer verified on the VM after pull-back = the pinned
 sideload cert `b0421d87…25abc`; vc239 / 0.233.0 (aapt2).
-**AAB — PENDING, environment-blocked (named disposition, the
-v232 shape):** the Play bundle did not land in this seal.
-Four VM attempts on 30 Dec: two OOM-killed inside
+**AAB — LANDED via route 3 (30 Dec, post-seal amend; this
+paragraph supersedes the pending disposition recorded at
+seal time):** the Play bundle did not land in the seal
+itself. Four VM attempts on 30 Dec: two OOM-killed inside
 compilePlayReleaseKotlin under fleet-wide memory pressure
 (the cell's 6GB shared limit; the fleet's post-restart
 rebuild wave held load at 12–28 for hours), one killed by a
@@ -46,18 +47,41 @@ VM service restart mid-compile, and the fourth — launched
 with the laptop's compiled playRelease outputs synced into
 the tree (the laptop compiled the variant in 1m 31s) —
 found the task not up-to-date across the path change and
-re-entered the compile; it was still running at this
-section's writing and its outcome, if it lands, supersedes
-this paragraph via an amend commit. The upload keystore
-never leaves the VM, so no laptop route exists for the
-bundle itself. Retry shape: `:app:bundlePlayRelease` ONLY
-(offline-mirror init script, PlayRelease lintVital
-exclusions, isolated GRADLE_USER_HOME), in a quiet window;
-on landing, the fingerprint is printed from the file (must
-read the upload key 7E:04:7E:DA…0B:46 — anything else is a
-HOLD), the AAB joins this release as
-`book-launcher-v233-play.aab`, and Release takes it under
-the standing no-verdict publishing order.
+re-entered the compile. A fifth VM retry (fired 12:09)
+survived compilePlayReleaseKotlin and died OOM-killed
+inside minifyPlayReleaseWithR8 — the sixth VM bundle
+failure across v232/v233; the binding constraint is VM
+RAM, not CPU. HQ then directed **route 3**, which moves
+neither the key nor the fleet: (1) `:app:bundlePlayRelease`
+(PlayRelease lintVital exclusions) ran ON THE LAPTOP
+(BT1995M) against this exact tree — the clone's app tree
+was md5-verified identical to the VM tree at `a21fc31`
+(240/240 files) with its synced core at **0.17.1**, the
+version this seal shipped — producing the bundle UNSIGNED
+(the laptop holds no `release.properties`, by design; no
+dummy key was needed and no signature-strip step arose);
+(2) the unsigned bundle (7,378,827 B, SHA-256
+`5480c012fbe9bb3e17fd5837b67c54fd2fcb6d4c1b2da02f4a9bdb052dda0e7f`)
+came back to the VM; (3) the VM signed it with the real
+upload key via `jarsigner` (an AAB is JAR-signed — the
+same mechanism Gradle uses under the hood), the passwords
+read from `release.properties` into environment variables
+inside the signing script only, never printed; the
+keystore never left the VM. **Signed AAB:
+`book-launcher-v233-play.aab`, 7,398,244 B, SHA-256
+`1e6649cc11b4e409bbd3f23d3910fa5d7847ebcb2bb441edfa268c87cd3474ad`;
+signer fingerprint printed from the signed file
+(`keytool -printcert -jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match; `jarsigner -verify`: jar
+verified (self-signed/no-timestamp warnings are the upload
+key's normal shape); bundle manifest reads
+com.walhsys.foldduo / 0.233.0; base/dex +
+BUNDLE-METADATA present.** The AAB has joined GitHub
+release v233 alongside the APK. Release takes it under
+Barney's explicit authorisation (30 Dec 12:13, "V233
+accepted push") and the standing no-verdict publishing
+order.
 **Frozen vectors, from this side:** `md5sum -c` against
 Engine's 0.17.1 baseline (`scratch-0171-baseline-md5.txt`):
 25/26 OK — the sole deviation is `extraction-vectors.txt`,

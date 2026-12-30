@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 240
+const val CURRENT_VERSION_CODE = 241
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.235.0", 241,
+        "The registry tells the truth — and the ghost keeps its face",
+        "• Under the hood this build carries the shared Boo(k) core 0.18.1: the family registry now records that Intent Wallet hosts its half of family sync (it has since the Wallet's own recent update), so this app can now also open that conversation from its side. Day to day nothing changes — the Wallet leg already ran; the registry simply tells the truth about it now. • The Boo(k) ghost: a full inventory of every ghost drawn anywhere in this app found the smile lives only in the app icon — where it was approved, and where it stays, untouched. No in-app mark carries a mouth, and none ever drew the icon's ghost. A new permanent check pins exactly that: the smile signatures may occur only inside the two icon files, and both icon files are unchanged in this build. • Nothing else moved: no behaviour change, no new permissions.",
+        "A nyilvántartás igazat mond — és a szellem megtartja az arcát",
+        "• A motorháztető alatt ez a build a közös Boo(k) mag 0.18.1-es változatát hordozza: a családi nyilvántartás mostantól rögzíti, hogy az Intent Wallet hordozza a családi szinkron rá eső felét (a Wallet saját legutóbbi frissítése óta így van), így ez az app mostantól a saját oldaláról is meg tudja nyitni ezt a beszélgetést. A mindennapokban semmi sem változik — a Wallet-ág eddig is futott; a nyilvántartás most egyszerűen igazat mond róla. • A Boo(k) szellem: az appban bárhol rajzolt összes szellem teljes leltára azt találta, hogy a mosoly csak az app ikonján él — ahol jóvá lett hagyva, és ahol változatlanul marad. Egyetlen appbeli jel sem hordoz szájat, és egyik sem rajzolta soha az ikon szellemét. Egy új, állandó ellenőrzés pontosan ezt rögzíti: a mosoly aláírásai csak a két ikonfájlban fordulhatnak elő, és mindkét ikonfájl változatlan ebben a buildben. • Semmi más nem változott: nincs működésbeli változás, nincs új engedély."),
     ChangelogEntry("0.234.0", 240,
         "Izzy's two fixes — Material You dark contrast + the Library seam",
         "• Material You in dark mode: the Library's category cards were painted in the same container colour as the icon plates and the dock, so cards, plates and dock blurred into one slab (on Izzy's phone the separation measured 4 and 3 against a floor of 16). The cards now take a step from the palette's surface-container family instead, so card, plate and dock separate clearly on any wallpaper seed — plates and dock keep their colours, and Material You light is unchanged. • The App Library that slides over other apps now sits flush on the dock: the dark strip between the Library and the taskbar is closed — the window lands exactly on the dock's top edge, the retract handle sits at its original 2dp seat above it, and a navigation pad that was being counted twice no longer floats the Library up. • Place cards: the background-location step now says in plain template words that Boo(k) collects location data to enable place cards to appear even when the app is closed or not in use — and still: checked on this phone only, never stored, never synced. Same behaviour, clearer words. • Under the hood this build carries the shared Boo(k) core 0.18.0. • No new permissions.",

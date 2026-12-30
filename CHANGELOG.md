@@ -5,6 +5,44 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.235.0 (241)
+
+**The pin build.** S-GHOST — the ghost-mouth
+queue record
+(`ecosystem/audits/launcher-ghost-mouth-removal-queued-2026-12-30.md`)
+was inventoried by path-data grep before any
+edit, and the inventory is the finding: the
+only ghost-bearing artefacts in the shipped
+tree are the two launcher ICON files — the
+named, ruled divergence (the icon stands, not
+changed, silently or otherwise; the
+monochrome layer is Barney's approved Variant
+C). Every in-app surface carries no ghost at
+all (no capsule ghost mark, no "ghost"
+DuoGlyph kind, empty states ship the island
+glyph). There is no in-app mouth to remove;
+v235 instead PINS the inventoried state in
+V235Test (the mouth-arc signatures may occur
+only in the two icon files; both icon files
+still carry their smile, unaltered). No
+behavioural change; JVM-pinned — the rig leg
+is not-applicable to a no-change section and
+is named outstanding in HANDOVER.md.
+**S-CORE — BookCore 0.18.1** (Registry
+Amendment) re-vendored under the standing
+rule: AutoCore's Wallet row flips to
+syncService = true (the Wallet hosts the full
+sync server half since its v0.1.23; the flag
+now tells the truth and advertises the
+Launcher-initiated direction; the Keyboard
+row stays false). All 27 frozen vector files
+md5-identical to Engine's 0.18.1 baseline;
+the amendment's one behaviour-visible change
+(the Wallet flag) forces one disclosed
+re-oracle (V157Test's registry pin, split by
+row) plus the standing core/version pin
+re-oracles. Full record in HANDOVER.md.
+
 ## 0.234.0 (240)
 
 **Izzy's two traced fixes** (trace:

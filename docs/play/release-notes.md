@@ -1,67 +1,45 @@
-# Release notes v234 (0.234.0)
+# Release notes v235 (0.235.0)
 
 ## en-GB / en-US
-• Material You in dark mode:
-the App Library's category
-cards were painted in the
-same container colour as the
-icon plates and the dock, so
-cards, plates and dock
-blurred into one slab. The
-cards now take a step from
-your palette's
-surface-container family, so
-card, plate and dock
-separate clearly on any
-wallpaper seed. Material You
-light is unchanged.
-• The App Library that
-slides over other apps now
-sits flush on the dock: the
-dark strip between the
-Library and the taskbar is
-closed.
-• Place cards: the
-background-location step now
-says in plain words that
-Boo(k) collects location
-data to enable place cards
-to appear even when the app
-is closed or not in use —
-still checked on this phone
-only, never stored, never
-synced. Same behaviour,
-clearer words.
+• Under the hood: the shared
+Boo(k) core moves to 0.18.1.
+The family registry now
+records that Intent Wallet
+hosts its half of family
+sync, so Boo(k) can open
+that conversation from this
+side too. Sync behaves as
+before day to day.
+• The Boo(k) ghost keeps its
+face: a full inventory
+found the smile lives only
+in the app icon, where it
+was approved — the icon is
+unchanged, and no in-app
+mark carries a mouth. A new
+permanent check pins that.
 • No new permissions.
 
 ## hu-HU
-• Material You sötét módban:
-a Könyvtár kategóriakártyái
-ugyanazt a tárolószínt
-kapták, mint az ikonlapok és
-a dokk, így egy tömbbé
-olvadtak. A kártyák most a
-palettád felület-tároló
-családjából kapnak egy
-lépcsőt, így a kártya, a lap
-és a dokk tisztán elkülönül.
-A világos Material You
-változatlan.
-• A más appok fölé csúszó
-Könyvtár mostantól pontosan
-a dokkra illeszkedik: a
-Könyvtár és a tálca közötti
-sötét sáv bezárult.
-• Helykártyák: a háttérbeli
-helyzet lépése mostantól
-kimondja, hogy a Boo(k)
-helyadatokat gyűjt, hogy a
-helykártyák az app bezárva
-vagy használaton kívül is
-megjelenhessenek — továbbra
-is csak ezen a telefonon
-ellenőrizve, soha nem
-tárolva, soha nem
-szinkronizálva. Ugyanaz a
-működés, tisztább szavak.
+• A motorháztető alatt: a
+közös Boo(k) mag a 0.18.1-es
+változatra lép. A családi
+nyilvántartás mostantól
+rögzíti, hogy az Intent
+Wallet hordozza a családi
+szinkron rá eső felét, így a
+Boo(k) erről az oldalról is
+meg tudja nyitni ezt a
+beszélgetést. A szinkron a
+mindennapokban ugyanúgy
+működik, mint eddig.
+• A Boo(k) szellem megtartja
+az arcát: egy teljes leltár
+azt találta, hogy a mosoly
+csak az app ikonján él, ahol
+jóvá lett hagyva — az ikon
+változatlan, és egyetlen
+appbeli jel sem hordoz
+szájat. Egy új, állandó
+ellenőrzés ezt rögzíti.
 • Nincs új engedély.

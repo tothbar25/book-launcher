@@ -283,14 +283,22 @@ class V234Test {
 
     // ---------- S-CORE + build pins ----------
 
-    @Test fun coreVersionIs0180() {
-        assertEquals("0.18.0", BookCore.VERSION)
+    // v235 disclosed re-oracle: core 0.18.1
+    // (Registry Amendment) — the pin follows
+    // the tree in value and name, the same
+    // precedent as the 0.18.0 re-oracle this
+    // test was born with.
+    @Test fun coreVersionIs0181() {
+        assertEquals("0.18.1", BookCore.VERSION)
     }
 
-    @Test fun versionIs234() {
-        assertEquals(240, CURRENT_VERSION_CODE)
-        assertEquals("0.234.0",
+    // v235: renamed from versionIs234 — same
+    // current-build pin, same precedent,
+    // disclosed in the v235 HANDOVER.
+    @Test fun versionIs235() {
+        assertEquals(241, CURRENT_VERSION_CODE)
+        assertEquals("0.235.0",
             changelogEntries.first().version)
-        assertEquals(240, changelogEntries.first().code)
+        assertEquals(241, changelogEntries.first().code)
     }
 }

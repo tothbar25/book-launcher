@@ -245,7 +245,7 @@ class V226Test {
      *  prior bump, disclosed in the v227
      *  HANDOVER. */
     @Test fun coreVersionIs0110() {
-        assertEquals("0.18.0",
+        assertEquals("0.18.1",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

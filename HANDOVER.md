@@ -1,3 +1,204 @@
+# Boo(k) Launcher handover - v235 (0.235.0 / 241)
+
+## v235 — THE PIN BUILD: BookCore 0.18.1 (REGISTRY AMENDMENT) + THE GHOST INVENTORY PINNED
+
+**⏳ SEAL IN PROGRESS** — seal record lands
+below when route 3 completes. Baseline v234 tip
+`976ff55`. This build was reshaped by its own
+inventory stop: the ghost-mouth section's
+premise did not survive its inventory (S-GHOST
+below), and the core had advanced past the
+commission's assumption (S-CORE below). Both
+are recorded on the record, not worked around.
+
+### S-CORE — BookCore 0.18.1 re-vendor (fold-if-safe)
+
+Engine's 0.18.1 is the Registry Amendment
+(30 Dec): AutoCore's Wallet row flips
+`syncService` false → true. At 0.17.0 false
+was honest (no services, zero providers); as
+of Intent Wallet v0.1.23 (sealed 30 Dec) the
+Wallet hosts the full sync server half the
+flag advertises — provider serve handlers
+(ping / sync-hello / sync-prove / sync-pull /
+wipe-epoch) at its PlaceProvider authority
+behind the core's pin-gate, plus the exported
+SyncAppService and SyncAppReceiver. Engine
+verified the claim against the sealed Wallet
+APK (SHA-256 `4c602e85…dec032`) and the
+v0.1.23 HANDOVER's manifest-delta section
+before flipping anything. The Keyboard row
+stays false. The flag now advertises the
+Launcher-initiated direction; the
+Wallet→Launcher leg already ran
+Wallet-initiated, so nothing depended on the
+flip to work.
+
+**Safety test, from this side (fold-if-safe):**
+`md5sum -c` against Engine's 0.18.1 baseline
+(`scratch-0181-baseline-md5.txt`, run from
+`kotlin/vectors`): **27/27 OK** — every
+pre-existing frozen vector file is
+md5-identical to the 0.18.0 baseline (the
+0.18.1 baseline additionally lists the
+settingssync file v234 already recorded,
+md5 unchanged, and the frozen-vault README);
+the one deliberate re-freeze is the
+securitycore roster pins rendering the
+Wallet flag, which is the amendment itself.
+The flip is present in the tree exactly as
+Engine's record describes (`AutoCore.kt`,
+Wallet row `syncService = true` with the
+amendment comment; Keyboard row false).
+**Behaviour-visible side effect, disclosed:**
+the registry flag is consumed by this app's
+own sync walk (`SyncLauncher`: rows with
+`syncService = false` are skipped), so the
+Launcher will now also initiate toward the
+Wallet — the amendment's named purpose. No
+Launcher code changes: the consumer already
+handles the direction generically, and the
+Wallet hosts the server half. That change
+forces exactly **one disclosed re-oracle**
+(V157Test, below). The eight standing
+core-version pins re-oracled 0.18.0 → 0.18.1
+(V196/V215/V224/V225/V226/V227/V228 value
+only; V234Test's pin in value and name,
+`coreVersionIs0180` → `coreVersionIs0181`),
+and V235Test carries the build's own
+executed pins (`coreVersionIs0181`,
+`walletRowSyncServiceTrueKeyboardStaysFalse`).
+
+### S-GHOST — the inventory, pinned (no behavioural change; JVM-pinned)
+
+Governing record:
+`ecosystem/audits/launcher-ghost-mouth-removal-queued-2026-12-30.md`
+(Barney, 30 Dec 09:45: the canonical Set K
+ghost has NO mouth; any IN-APP ghost surface
+carrying the smile queues its removal; the
+LAUNCHER ICON is the one named, ruled
+divergence — NOT changed, silently or
+otherwise). The commission's §1 inventory was
+executed in full, by path-data grep over
+`app/src/main`, not filenames:
+
+**Every ghost-bearing artefact in the shipped
+tree: exactly two files, both carrying a
+mouth — and both are the launcher ICON
+artwork, the named ruled divergence:**
+
+| # | Surface | Mouth in shipped path data? | Status |
+|---|---|---|---|
+| 1 | `res/drawable/ic_launcher_foreground.xml` (adaptive-icon foreground) | **YES** — smile path `M49.5,53.5c1.4,1.7 3,2.5 4.5,2.5s3.1,-0.8 4.5,-2.5`, stroke `#1E2440` 2.3, plus cheeks/highlights/sparkle (Set I body) | **OUT OF SCOPE** — the ruled divergence |
+| 2 | `res/drawable/ic_launcher_monochrome.xml` (the adaptive icon's Material You monochrome layer) | **YES** — the smile as an evenOdd knockout band subpath (starts `M48.50,54.33…`), Barney-approved "Variant C" (26 Dec) | **Part of the same icon artwork** — the divergence covers the Launcher app icon artwork; `V215Test.monochromeIconIsVariantC` pins this file as shipped |
+
+**Every in-app ghost surface named by the
+commission/audit — NONE draws a ghost at all,
+so none carries a mouth:**
+
+| In-app surface | What actually ships there | Evidence |
+|---|---|---|
+| Capsule ghost | No ghost mark — the capsule carries no ghost | `Island.kt`/`CapsuleSurface.kt`/`CapsuleShell.kt`: no ghost drawing; every `Canvas` in the tree accounted for |
+| DuoGlyph ghost | **Does not exist** — no `"ghost"` kind in the `DuoGlyph` when-set | `Icons.kt` kinds run gear…pageMinus; named twice before (v232 S4, v229 checklist) |
+| Empty states (incl. Place cards "No places yet") | `island` DuoGlyph | v232 HANDOVER S4 naming stands in shipped code |
+| Settings headers / §9.2 welcome card | Gear glyph, not a ghost | v229 HANDOVER named-stop, stands |
+| Sync / About marks | `about` DuoGlyph (i-in-circle); no ghost | `Icons.kt` `"about"` branch |
+| Working ghost / any other in-app mark | None found | Exhaustive greps: no `mouth`/`smile`/`ghost` path data outside the two icon files (re-verified by this build's V235Test, below) |
+
+Corroboration: the family ghost standard
+(`ecosystem/design-system/ghost-standard-2026-12-29.md`)
+independently records the Launcher in-app
+mark as "spec only — no shipped mark found in
+the Launcher source", and the v233 rig sweep
+likewise found no in-app ghost.
+
+**What this means, plainly: there is no
+in-app mouth to remove.** The only mouths in
+the tree are inside the icon artwork Barney
+ruled untouchable; removing the monochrome
+smile anyway would breach the audit's
+explicit "NOT changed, silently or otherwise"
+and his 26 Dec Variant C approval — so
+neither icon file is touched (source md5s
+identical to the v234 tip, below). The queue
+record's premise — that in-app surfaces
+carried the smile — is **corrected on the
+record here**: it was Design's reading
+carried into a queue entry, and the shipped
+tree never contained the surfaces it named.
+
+**What ships instead (the pin):** V235Test
+asserts at source level, over all of
+`app/src/main`:
+- the mouth-arc signatures (foreground smile
+  path start `M49.5,53.5`, monochrome band
+  start `48.50,54.33`, the ghost-body
+  signature `M54,29c-11.6,0`, and the token
+  `smile`) occur **only** in the two named
+  icon files — and each signature still
+  occurs somewhere (the pin cannot silently
+  pass on an empty inventory);
+- no `"ghost"` DuoGlyph kind exists
+  (with the shipped `island`/`gear`/`about`
+  kinds asserted present, so the test
+  provably reads the set);
+- both icon files still contain their smile
+  (the divergence pinned as **unaltered**,
+  not silently edited).
+**Render evidence:** JVM/AWT renders of the
+tree's only ghost surfaces (the two icon
+vectors), before (baseline `976ff55`) vs
+after (this tree), drawn by a pure-JDK
+renderer filed with its output at
+`ecosystem/design-system/refresher-renders/v235/`
+(`V235IconRenders.java`, 4 boards +
+`boards-v235-values.txt`): source md5s
+identical before/after (foreground
+`08ab303a…`, monochrome `19f85da4…`), and
+**pixel-diff 0** on both surfaces — the
+"everything else identical" claim is
+executed, not asserted.
+
+**Honesty class (Barney's 20:25 rule):**
+this section is **no behavioural change;
+JVM-pinned**. The rig leg is
+**not-applicable/outstanding**: there is no
+changed path for the rig to exercise, and
+this handover does **not** claim rig
+verification for it. S-CORE's flag flip is
+exercised by the suite's executed registry
+pins; its on-device leg (a Launcher-initiated
+sync walk to a Wallet hosting v0.1.23) is a
+two-app device path whose full verdict
+remains **device verdict outstanding** —
+nothing in this build upgrades it.
+
+### Disclosed re-oracles (test-side only)
+
+- **V157Test.registryAllThreeSyncServiceAndProvider**
+  — core 0.18.1's Wallet flip breaks the
+  `drop(3).none { it.syncService }` pin by
+  design; re-oracled split by row (Keyboard
+  false, Wallet true) with the amendment
+  named in the comment. The test's historical
+  name stands (it was already stale after
+  0.17.0's registry completion).
+- **Core pins** — the eight 0.18.0 → 0.18.1
+  pins (S-CORE above).
+- **Version pins** — V223Test.versionIs234 →
+  versionIs235, V229Test.versionIs234 →
+  versionIs235 (incl. its build.gradle.kts /
+  CURRENT_VERSION_CODE source pins),
+  V234Test.versionIs234 → versionIs235 (the
+  standing current-build pin precedent).
+
+### Seal record
+
+_(filled at seal: suite count vs the named
+12-failure baseline, APK/AAB hashes, signer
+fingerprint printed from the signed AAB,
+GitHub release.)_
+
 # Boo(k) Launcher handover - v234 (0.234.0 / 240)
 
 ## v234 — IZZY'S TWO TRACED FIXES (MY-DARK CONTRAST + OVERLAY LIBRARY SEAM) + PLACECARD DISCLOSURE (FOLDED) + BookCore 0.18.0

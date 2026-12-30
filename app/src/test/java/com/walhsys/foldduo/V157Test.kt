@@ -31,11 +31,20 @@ class V157Test {
         // rows, syncService = false honestly (they
         // host no sync service/provider). The
         // original three remain full peers.
+        // v235 disclosed re-oracle: core 0.18.1
+        // (Registry Amendment) flips the WALLET
+        // row to syncService = true — the Wallet
+        // hosts the full sync server half since
+        // its own v0.1.23, so the flag now tells
+        // the truth and the Launcher-initiated
+        // direction is advertised. The Keyboard
+        // row stays false. The drop(3).none pin
+        // therefore splits by row, below.
         assertEquals(5, ECOSYSTEM_APPS.size)
         assertTrue(ECOSYSTEM_APPS.take(3)
             .all { it.syncService })
-        assertTrue(ECOSYSTEM_APPS.drop(3)
-            .none { it.syncService })
+        assertTrue(!ECOSYSTEM_APPS[3].syncService)
+        assertTrue(ECOSYSTEM_APPS[4].syncService)
         assertEquals(
             listOf("com.walhsys.foldduo.provider",
                 "com.walhsys.bookbrowser.provider",

@@ -240,7 +240,28 @@ class V236Test {
             "Arrival alerts aren't on yet"))
     }
 
-    /** Item 10: the standing version pin. */
+    /** Item 10 (source pin): S3 — the trigger
+     *  PendingIntent is MUTABLE, and no
+     *  PendingIntent.FLAG_IMMUTABLE survives in
+     *  the geofence file. The rig named the
+     *  fault verbatim (S2, 30 Dec):
+     *  IllegalArgumentException "pending intent
+     *  must be mutable" on every add — the
+     *  platform fills in the proximity-entering
+     *  extra, so an immutable intent is refused
+     *  by construction. If a future edit
+     *  "hardens" the flag back, registration
+     *  dies silently again; this pin is the
+     *  tripwire. */
+    @Test fun triggerIntentIsMutable() {
+        val geo = src("PlaceCardGeofence.kt")
+        assertTrue(geo.contains(
+            "PendingIntent.FLAG_MUTABLE"))
+        assertFalse(geo.contains(
+            "PendingIntent.FLAG_IMMUTABLE"))
+    }
+
+    /** Item 11: the standing version pin. */
     @Test fun versionIs236() {
         assertEquals(242, CURRENT_VERSION_CODE)
         assertEquals("0.236.0",

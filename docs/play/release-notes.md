@@ -7,12 +7,21 @@ Showing, Location On — while
 no arrival alert was actually
 registered, so the card
 never appeared at the till.
-That silence is over: every
-registration attempt now
-leaves a written result in
-the app's diagnostics, with
-any failure named instead of
-swallowed.
+The fault is found and
+fixed: Android has to be
+able to write on the alert's
+slip when you arrive, and
+Boo(k) had handed it over
+sealed — every registration
+was refused, silently. The
+slip is unsealed now, and
+alerts register. And that
+silence is over for good:
+every registration attempt
+now leaves a written result
+in the app's diagnostics,
+with any failure named
+instead of swallowed.
 • Each saved place is
 recorded the moment its own
 alert lands, so one failing
@@ -37,13 +46,23 @@ Be állapotban — miközben
 valójában egyetlen érkezési
 jelzés sem volt regisztrálva,
 így a kártya soha nem jelent
-meg a pénztárnál. Ennek a
-csendnek vége: mostantól
-minden regisztrációs
-próbálkozás írásos nyomot
-hagy az app diagnosztikájában,
-és minden hiba név szerint
-szerepel, nem elnyelve.
+meg a pénztárnál. A hiba
+megvan és javítva: az
+Androidnak írnia kell tudnia
+a jelzés cédulájára, amikor
+megérkezel, a Boo(k) pedig
+lezárva adta át — minden
+regisztrációt visszautasított
+a rendszer, némán. A cédula
+mostantól nyitott, és a
+jelzések regisztrálnak. És
+ennek a csendnek végleg
+vége: mostantól minden
+regisztrációs próbálkozás
+írásos nyomot hagy az app
+diagnosztikájában, és minden
+hiba név szerint szerepel,
+nem elnyelve.
 • Minden mentett hely abban
 a pillanatban rögzül, amikor
 a saját jelzése életbe lép,

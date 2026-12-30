@@ -26,7 +26,7 @@ import com.walhsys.bookcore.sync.PlaceCardBinding
  *    failure in it — degrades to the framework
  *    backend, never to absence of the feature.
  *
- * NAMED STOP (this build): the GMS registration
+ * NAMED STOP (v232): the GMS registration
  * adapter itself is NOT shipped. Wiring it without
  * a hard Play-services dependency means driving
  * the Geofencing client reflectively (Geofence
@@ -41,6 +41,13 @@ import com.walhsys.bookcore.sync.PlaceCardBinding
  * in this build, and the honesty copy names it.
  * The GMS leg slots into [registrationBackend]
  * when it can be built and verified cleanly.
+ * v236's record on this stop: the framework path
+ * was never blocked by the platform — it was
+ * blocked by this file's own immutable trigger
+ * PendingIntent (S3 below) — so the adapter
+ * remains unshipped for the honest reason that
+ * it is not needed, not because the framework
+ * backend failed.
  *
  * Radius guidance (adopted): 100 m floor, ~150 m
  * default; per-place radii clamp at 100 m at the
@@ -357,10 +364,30 @@ object PlaceCardGeofence {
             PlaceCardTriggerReceiver::class.java)
             .setAction(ACTION_TRIGGER)
             .putExtra(EXTRA_PLACE_ID, reg.placeId)
+        // v236 S3 — the convicted fault: this
+        // PendingIntent MUST be mutable. A
+        // proximity alert's whole mechanism is
+        // the platform FILLING IN the
+        // proximity-entering extra when the alert
+        // fires, and the geofence path refuses an
+        // immutable intent for it:
+        // IllegalArgumentException "pending intent
+        // must be mutable" — named verbatim by
+        // the S1 instrument on the rig (30 Dec,
+        // S2) after three acceptance runs in
+        // which v232's FLAG_IMMUTABLE choice made
+        // every registration throw into a
+        // logging-free catch. The intent names
+        // its receiver by explicit component, the
+        // receiver is not exported, and the token
+        // is handed only to LocationManager — the
+        // platform is the only sender, and the
+        // platform is exactly who must write to
+        // it.
         return PendingIntent.getBroadcast(ctx,
             reg.recordId.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or
-                PendingIntent.FLAG_IMMUTABLE)
+                PendingIntent.FLAG_MUTABLE)
     }
 
     /** Reconcile the registered set against the
@@ -413,6 +440,10 @@ object PlaceCardGeofence {
                 for (id in toRemove) {
                     // A removal needs only the intent
                     // identity: rebuild it from the id.
+                    // (PendingIntent identity is
+                    // flag-independent — the lookup
+                    // takes FLAG_NO_CREATE alone;
+                    // v236.)
                     try {
                         val pi = PendingIntent
                             .getBroadcast(ctx,
@@ -422,9 +453,7 @@ object PlaceCardGeofence {
                                         class.java)
                                     .setAction(
                                         ACTION_TRIGGER),
-                                PendingIntent.FLAG_NO_CREATE or
-                                    PendingIntent
-                                        .FLAG_IMMUTABLE)
+                                PendingIntent.FLAG_NO_CREATE)
                         if (pi != null)
                             lm.removeProximityAlert(pi)
                         // v236: per-remove IMMEDIATE
@@ -548,8 +577,7 @@ object PlaceCardGeofence {
                             PlaceCardTriggerReceiver::
                                 class.java)
                             .setAction(ACTION_TRIGGER),
-                        PendingIntent.FLAG_NO_CREATE or
-                            PendingIntent.FLAG_IMMUTABLE)
+                        PendingIntent.FLAG_NO_CREATE)
                     if (pi != null)
                         lm.removeProximityAlert(pi)
                 }

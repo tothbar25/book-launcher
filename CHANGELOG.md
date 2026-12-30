@@ -32,9 +32,27 @@ legs logged on change; the trigger receiver
 logs arrivals and faults; and the Place cards
 page gains a plain-words "not live" state when
 places are saved but registration is not live.
-S2/S3 (the exception's name and the
-registration fix it dictates) are recorded in
-HANDOVER v236.
+S2 (rig, same build cycle): the instrument
+named the exception verbatim on its first
+reconcile — `java.lang.IllegalArgumentException:
+pending intent must be mutable`, on every add.
+Not the trace's leading candidate (a
+service-side SecurityException): the geofence
+path refuses an IMMUTABLE PendingIntent
+because the platform must fill in the
+proximity-entering extra when the alert
+fires, and v232's trigger intent was created
+FLAG_IMMUTABLE. S3 (the fix the name
+dictates): the trigger PendingIntent is
+FLAG_MUTABLE (explicit component, non-exported
+receiver, the platform the only sender), and
+the removal lookups take FLAG_NO_CREATE
+alone. The GMS adapter was NOT shipped — the
+framework path was never blocked by the
+platform, so the adapter isn't needed; the
+header's named stop is corrected on the
+record in the file. Full record: HANDOVER
+v236.
 
 ## 0.235.0 (241)
 

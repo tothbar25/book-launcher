@@ -225,7 +225,11 @@ class V105LibraryTest {
         // the 80dp reserve it produced was the
         // audit's dead-gap defect. Pinned exactly
         // in V207Test.
-        assertEquals(46, libraryRetractBottomInsetDp(
+        // v234 RE-ORACLE (deliberate, S2): the
+        // seat dropped to 2dp with the flush
+        // window, so the reserve is 38 — pinned
+        // exactly in V234Test.
+        assertEquals(38, libraryRetractBottomInsetDp(
             "bottom"))
         assertEquals(34, libraryRetractBottomInsetDp(
             "left"))

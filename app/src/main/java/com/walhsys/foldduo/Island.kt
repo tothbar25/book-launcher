@@ -969,8 +969,12 @@ fun capsuleCalibrationSizeReady(expanded: Boolean,
  *  width minus rail. Bottom: full width, height
  *  minus the dock band (band already includes the
  *  nav pad). Content keeps its own
- *  navigationBarsPadding, so only the sheet
- *  background extends. Pure, tested. */
+ *  navigationBarsPadding on side docks only —
+ *  v234 (S2): for the bottom dock the band
+ *  already carries the bottom pad, so the
+ *  content box no longer pads by the nav inset
+ *  a second time; only the sheet background
+ *  extends. Pure, tested. */
 fun libraryOverlayWindowSizePx(dockPos: String,
                                maxWPx: Int,
                                maxHPx: Int,

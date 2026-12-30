@@ -1374,11 +1374,13 @@ class TaskbarOverlayService : Service(), LifecycleOwner,
             shownRailOnly = railOnly
         val bandDp = taskbarBottomBandDp(
             bottomFramePadDp(prefs))
-        // Library window excludes the band only;
-        // its opaque backdrop covers the 8dp frame
-        // gap strip (v112: excluding the gap showed
-        // a black app strip). Content/handle keep
-        // the 8dp visual frame gap inside it.
+        // Library window excludes the band less
+        // the 6dp dock slack (v234 S2): its bottom
+        // edge lands flush on the dock surface's
+        // top edge. Content/handle keep the 8dp
+        // visual frame gap inside the window's
+        // own reserve (v112's backdrop reasoning
+        // is answered in libraryBottomExclusionDp).
         val exclusionDp = libraryBottomExclusionDp(bandDp)
         if (LibraryOverlayState.bottomBandDp != exclusionDp)
             LibraryOverlayState.bottomBandDp = exclusionDp

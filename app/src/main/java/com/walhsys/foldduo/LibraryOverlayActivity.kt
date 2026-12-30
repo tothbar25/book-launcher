@@ -92,12 +92,13 @@ object LibraryOverlayState {
         LIBRARY_BOTTOM_BAND_DP)
 }
 
-/** v105/v106: fallback bottom band before the
- *  taskbar publishes the exact one (110dp dock
- *  band + bottom frame pad — see
- *  taskbarBottomBandDp; the fixed 118dp value
- *  squashed the bottom taskbar). */
-const val LIBRARY_BOTTOM_BAND_DP = 126
+/** v105/v106: fallback bottom exclusion before
+ *  the taskbar publishes the exact one (110dp
+ *  dock band + bottom frame pad, less the v234
+ *  dock slack — see libraryBottomExclusionDp;
+ *  the fixed 118dp value squashed the bottom
+ *  taskbar). */
+const val LIBRARY_BOTTOM_BAND_DP = 120
 
 /** v110 (Barney outer bottom-dock screenshot:
  *  search pill frame touching the Library sheet
@@ -110,6 +111,20 @@ const val LIBRARY_BOTTOM_BAND_DP = 126
  *  unchanged (rail window geometry untouched).
  *  Pure, tested. */
 const val LIBRARY_FRAME_GAP_DP = 8
+/** v234 (S2, Izzy trace 2026-12-29 Finding 1):
+ *  the band-vs-dock-top slack. The taskbar's
+ *  published band tops out at BOTTOM_BAND_TOP_DP
+ *  (110) above the frame pad, but the dock
+ *  SURFACE inside it is BOTTOM_DOCK_HEIGHT_DP
+ *  (92) tall at BOTTOM_DOCK_BOTTOM_DP (12) up —
+ *  its top edge sits at 104 above the pad, 6dp
+ *  BELOW the band top. Those 6dp of band above
+ *  the dock surface painted dark and read as a
+ *  hole between the Library and the dock.
+ *  110 − (12 + 92) = 6, pinned against the
+ *  HomeData constants in V234Test. */
+const val LIBRARY_DOCK_SLACK_DP = 6
+
 /** v112 (Barney screenshot: black strip + app
  *  text "Boo(k) Launcher v109.apk" between the
  *  Library sheet and the dock band): v110/v111
@@ -125,17 +140,37 @@ const val LIBRARY_FRAME_GAP_DP = 8
  *  bottom pad). Visual 8dp frame gap between
  *  sheet content frame and search pill frame is
  *  preserved; dock/pill geometry untouched.
- *  Pure, tested. */
+ *  Pure, tested.
+ *  v234 SUPERSESSION (S2, the same trace): the
+ *  window now excludes band − LIBRARY_DOCK_
+ *  SLACK_DP, so its bottom edge lands EXACTLY
+ *  on the dock surface's top edge — flush. The
+ *  v112 strip cannot reappear: there is no
+ *  longer any band segment between the window
+ *  and the dock surface for the app underneath
+ *  to show through — the dock surface itself
+ *  fills everything below the window's edge.
+ *  The 8dp frame gap survives where it was
+ *  always visual: inside the content reserve
+ *  (libraryRetractBottomInsetDp). */
 fun libraryBottomExclusionDp(bandDp: Int): Int =
-    bandDp
+    bandDp - LIBRARY_DOCK_SLACK_DP
 
-/** Handle pill bottom pad: v111 seat (2dp above
- *  the old window bottom) preserved inside the
- *  v112 window that extends LIBRARY_FRAME_GAP_DP
- *  lower to cover the gap strip. Pure. */
+/** Handle pill bottom pad: the v111 seat (2dp),
+ *  now measured from the window's bottom edge
+ *  directly — v234 (S2): the window's bottom
+ *  edge sits on the dock surface's top edge
+ *  (see libraryBottomExclusionDp), so the seat
+ *  is once again 2dp above the dock surface,
+ *  not 2 + the v112 window-extension inset.
+ *  (v112–v233 shipped 2 + LIBRARY_FRAME_GAP_DP
+ *  = 10, preserving the v111 absolute position
+ *  inside the taller v112 window; with the
+ *  window re-seated flush that inset term is
+ *  spent.) Pure. */
 fun libraryRetractHandleBottomPadDp(
         sideDock: Boolean): Int =
-    if (sideDock) 0 else 2 + LIBRARY_FRAME_GAP_DP
+    if (sideDock) 0 else 2
 
 /** v227 (S-CONTRAST, M-FIELD — Design's light
  *  contrast study 2026-12-28 §2): the overlay
@@ -267,8 +302,15 @@ fun libraryRetractBottomInsetDp(
     // itself is unchanged; only the content
     // reserve shrinks to the pill's seat.
     // Side docks unchanged (34).
+    // v234 SUPERSESSION (S2): the pill's seat is
+    // now 2dp (the window sits flush on the dock
+    // surface — see libraryRetractHandleBottom
+    // PadDp), so the reserve follows the same
+    // v207 arithmetic on the new seat: pill top
+    // = 2 + 28 = 30dp, plus the 8dp frame gap
+    // = 38dp.
     if (dockPosition == "bottom")
-        38 + LIBRARY_FRAME_GAP_DP else 34
+        30 + LIBRARY_FRAME_GAP_DP else 34
 
 /** Extra (start, end) logical content insets
  *  clearing the side retract handle. Dock side
@@ -650,9 +692,23 @@ class LibraryOverlayActivity : ComponentActivity() {
                       // v102: same inset box home uses —
                       // Library frame, pill, X and handle
                       // all resolve inside it.
+                      // v234 (S2): the navigation-bars
+                      // pad is applied ONLY for side
+                      // docks, whose window runs the
+                      // full display height. For the
+                      // bottom dock the window already
+                      // ends at the dock surface and the
+                      // published band already carries
+                      // the bottom frame pad — padding
+                      // by the nav inset again counted
+                      // it twice and floated the grid
+                      // and handle up by the delivered
+                      // inset (the trace's third term).
                       BoxWithConstraints(Modifier.fillMaxSize()
                         .statusBarsPadding()
-                        .navigationBarsPadding()) {
+                        .then(if (sideDock)
+                            Modifier.navigationBarsPadding()
+                            else Modifier)) {
                         // Home Library top pad: outer side
                         // dock aligns the frame with the
                         // full-dock top, else the frame
@@ -845,6 +901,12 @@ class LibraryOverlayActivity : ComponentActivity() {
                                 // v105: bottom dock pill
                                 // floats 10dp above the
                                 // dock band.
+                                // v234 (S2): 2dp above the
+                                // dock SURFACE — the
+                                // window now ends flush
+                                // on it (see
+                                // libraryRetractHandle
+                                // BottomPadDp).
                                 .padding(
                                     start = if (dockPos == "right")
                                         libraryRetractChipEdgePadDp()

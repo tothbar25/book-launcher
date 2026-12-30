@@ -32,8 +32,13 @@ class V110Test {
   // opaque backdrop covers the 8dp gap strip
   // (excluding it showed a black app strip);
   // content/handle insets keep the visual gap.
-  assertEquals(110, libraryBottomExclusionDp(taskbarBottomBandDp(0f)))
-  assertEquals(134, libraryBottomExclusionDp(taskbarBottomBandDp(24f)))
+  // v234 RE-ORACLE (deliberate, S2 — Izzy trace
+  // Finding 1): the window now excludes band − 6
+  // (the dock slack), landing flush on the dock
+  // surface's top edge; the v112 strip has no
+  // band segment left to show through.
+  assertEquals(104, libraryBottomExclusionDp(taskbarBottomBandDp(0f)))
+  assertEquals(128, libraryBottomExclusionDp(taskbarBottomBandDp(24f)))
   assertEquals(8, LIBRARY_FRAME_GAP_DP)
  }
 }

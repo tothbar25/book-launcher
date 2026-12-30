@@ -3222,7 +3222,25 @@ internal fun duoThemeBase(id: String, dynamic: ColorScheme? = null): DuoTheme = 
             isLight = light,
             homeText = dynamic.onSurface, homeDim = dynamic.onSurface.copy(alpha = .68f),
             tileText = dynamic.onSurface,
-            tileBg = dynamic.primaryContainer.copy(alpha = .82f),
+            // v234 (S1, Izzy trace 2026-12-29 Finding 2):
+            // in the DARK register the card leaves the
+            // primaryContainer family — four layers of
+            // one role (card .82 / plate .72 / bitmap
+            // 1.0 / dock .88) cannot reach the dark
+            // adjacency floor (card↔plate MCD 4,
+            // dock↔card 3, floor 16, on every seed).
+            // The card now steps from
+            // surfaceContainerHigh (the family chipBg /
+            // islandBg already use in this branch) at
+            // the same .82 alpha, so card↔plate and
+            // dock↔card become role steps. The plate
+            // (iconBg, PC @ .72) and the dock (PC @
+            // .88, the M3 dock idiom) stay; the LIGHT
+            // register is byte-identical to before.
+            tileBg = if (light)
+                dynamic.primaryContainer.copy(alpha = .82f)
+                else dynamic.surfaceContainerHigh
+                    .copy(alpha = .82f),
             tileCellBg = dynamic.surface.copy(alpha = .92f),
             iconBg = dynamic.primaryContainer.copy(alpha = .72f),
             scrimTop = dynamic.background.copy(alpha = .42f),

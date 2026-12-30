@@ -90,18 +90,26 @@ class V112Test {
   // Window excludes band only (backdrop paints
   // the gap); visual frame gap stays 8dp via
   // insets inside the taller window.
-  assertEquals(134, libraryBottomExclusionDp(134))
+  // v234 RE-ORACLE (deliberate, S2 — Izzy trace
+  // Finding 1): exclusion is now band − 6 (the
+  // dock slack), the reserve follows the pill's
+  // new 2dp seat (30 + 8 = 38), and the handle
+  // seat is the v111 2dp again — the window sits
+  // flush on the dock surface, so no strip
+  // remains for the backdrop to cover.
+  assertEquals(128, libraryBottomExclusionDp(134))
   assertEquals(8, LIBRARY_FRAME_GAP_DP)
   // Content inset 72+8 keeps tiles at v111 spot.
   // v207 S7 RE-POINT (deliberate, Finding C):
   // the reserve is now the handle pill's real
   // seat, 38+8 = 46 — see V207Test. The v112
   // window/backdrop assertions below stand.
-  assertEquals(46, libraryRetractBottomInsetDp("bottom"))
+  // v234: seat 30+8 = 38 (see V234Test).
+  assertEquals(38, libraryRetractBottomInsetDp("bottom"))
   assertEquals(34, libraryRetractBottomInsetDp("left"))
   assertEquals(34, libraryRetractBottomInsetDp("right"))
-  // Handle seat preserved: 2+8 bottom, side 0.
-  assertEquals(10, libraryRetractHandleBottomPadDp(false))
+  // Handle seat: v234 — 2 bottom, side 0.
+  assertEquals(2, libraryRetractHandleBottomPadDp(false))
   assertEquals(0, libraryRetractHandleBottomPadDp(true))
  }
  @Test fun railScrimMatchesSheet() {

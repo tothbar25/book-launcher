@@ -616,11 +616,16 @@ class V207Test {
         // Finding C: the bottom reserve is the
         // pill's seat (bottom pad 10 + height
         // 28 = top at 38) plus the frame gap.
-        assertEquals(10,
+        // v234 RE-ORACLE (deliberate, S2 — Izzy
+        // trace Finding 1): the seat is 2dp now
+        // (window flush on the dock surface), so
+        // the same arithmetic gives top at 30
+        // and a 38 reserve.
+        assertEquals(2,
             libraryRetractHandleBottomPadDp(false))
-        assertEquals(38 + LIBRARY_FRAME_GAP_DP,
+        assertEquals(30 + LIBRARY_FRAME_GAP_DP,
             libraryRetractBottomInsetDp("bottom"))
-        assertEquals(46,
+        assertEquals(38,
             libraryRetractBottomInsetDp("bottom"))
         // Side docks unchanged.
         assertEquals(34,

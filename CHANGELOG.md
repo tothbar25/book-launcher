@@ -5,6 +5,44 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.234.0 (240)
+
+**Izzy's two traced fixes** (trace:
+`ecosystem/audits/launcher-izzy-my-contrast-gap-trace-2026-12-29.md`).
+S1 — Material You DARK contrast: the card role
+(`tileBg`) leaves the primaryContainer family in
+the dark register only — it now steps from
+`surfaceContainerHigh` at the same .82 alpha, so
+card↔plate and dock↔card become role steps
+instead of alpha steps of one colour (device
+measured 4 and 3 against the §13.4 dark floor of
+16). Plate and dock keep primaryContainer; MY
+light and every fixed scheme are byte-identical.
+The missing MY-dark adjacency assertions are
+added in V234Test and proven per seed on
+render boards. S2 — the taskbar-overlay
+Library's bottom seam closes flush: the window
+exclusion is now band − 6 (the dock slack: band
+top 110 vs dock surface top 104), the retract
+handle returns to its v111 2dp seat, the content
+reserve follows (38dp), and the content box no
+longer applies `navigationBarsPadding()` for
+the bottom dock (the band already carries the
+pad — it was counted twice; side docks keep
+it). Device proof is owed on Izzy's phone.
+S3 (folded) — PlaceCard step-2 disclosure
+strengthened to Google's template sentence
+shape (collects location data to enable place
+cards even when the app is closed or not in
+use), keeping the on-device-only facts; copy
+only. **S-CORE — BookCore 0.18.0** re-vendored
+under the standing rule (SettingsSync brick;
+all 25 pre-existing frozen vector files
+md5-identical to Engine's 0.18.0 baseline, the
+new settingssync file additive; seven core pins
+re-oracled; no SettingsSync consumption in this
+build). Full record in HANDOVER.md.
+
 ## 0.233.0 (239)
 
 **One merge law adopted — the v231 STOP lifts.** Concept

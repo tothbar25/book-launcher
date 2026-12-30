@@ -1,77 +1,67 @@
-# Release notes v233 (0.233.0)
+# Release notes v234 (0.234.0)
 
 ## en-GB / en-US
-• The one honest exception
-from two updates ago is
-closed. Forgetting a topic
-under Settings › Intent
-Engine › Learned interests —
-or allowing it again — is
-now written down as the same
-kind of signed note as every
-other "Don't suggest this",
-and travels with your fleet
-the same way.
-• There is now ONE rule for
-what your word means,
-everywhere: a topic you
-banned on any device stays
-banned on all of them until
-a NEWER word from you lifts
-it. An older copy of your
-learned data can never
-resurrect a ban you already
-lifted.
-• Web search and your merged
-interests now read that same
-single rule, so a topic veto
-behaves identically
-everywhere it applies.
-• Nothing else moved: your
-learned weights, the
-snapshots your devices
-exchange and the wire itself
-are unchanged — only the
-rule that reads them is now
-one rule.
+• Material You in dark mode:
+the App Library's category
+cards were painted in the
+same container colour as the
+icon plates and the dock, so
+cards, plates and dock
+blurred into one slab. The
+cards now take a step from
+your palette's
+surface-container family, so
+card, plate and dock
+separate clearly on any
+wallpaper seed. Material You
+light is unchanged.
+• The App Library that
+slides over other apps now
+sits flush on the dock: the
+dark strip between the
+Library and the taskbar is
+closed.
+• Place cards: the
+background-location step now
+says in plain words that
+Boo(k) collects location
+data to enable place cards
+to appear even when the app
+is closed or not in use —
+still checked on this phone
+only, never stored, never
+synced. Same behaviour,
+clearer words.
 • No new permissions.
 
 ## hu-HU
-• A két frissítéssel
-ezelőtti egyetlen őszinte
-kivétel lezárult. Egy téma
-elfelejtése a Beállítások ›
-Intent Engine › Tanult
-érdeklődési körök alatt —
-vagy az újbóli engedélyezése
-— mostantól ugyanolyan
-aláírt jegyzetként íródik
-le, mint minden más „Ne
-javasold ezt”, és ugyanúgy
-utazik a flottáddal.
-• Mostantól EGY szabály
-mondja meg mindenhol, mit
-jelent a szavad: egy
-bármelyik eszközödön
-letiltott téma minden
-eszközödön tiltva marad,
-amíg egy ÚJABB szavad fel
-nem oldja. A tanult adataid
-egy régebbi másolata soha
-nem támaszthat fel egy már
-feloldott tiltást.
-• A webes keresés és az
-egyesített érdeklődési
-köreid mostantól ugyanazt
-az egyetlen szabályt
-olvassák, így egy témavétó
-mindenhol ugyanúgy viselkedik,
-ahol számít.
-• Semmi más nem változott: a
-tanult súlyaid, az eszközeid
-között utazó pillanatképek
-és maga a vezeték
-változatlan — csak az őket
-olvasó szabály lett
-egyetlenegy.
+• Material You sötét módban:
+a Könyvtár kategóriakártyái
+ugyanazt a tárolószínt
+kapták, mint az ikonlapok és
+a dokk, így egy tömbbé
+olvadtak. A kártyák most a
+palettád felület-tároló
+családjából kapnak egy
+lépcsőt, így a kártya, a lap
+és a dokk tisztán elkülönül.
+A világos Material You
+változatlan.
+• A más appok fölé csúszó
+Könyvtár mostantól pontosan
+a dokkra illeszkedik: a
+Könyvtár és a tálca közötti
+sötét sáv bezárult.
+• Helykártyák: a háttérbeli
+helyzet lépése mostantól
+kimondja, hogy a Boo(k)
+helyadatokat gyűjt, hogy a
+helykártyák az app bezárva
+vagy használaton kívül is
+megjelenhessenek — továbbra
+is csak ezen a telefonon
+ellenőrizve, soha nem
+tárolva, soha nem
+szinkronizálva. Ugyanaz a
+működés, tisztább szavak.
 • Nincs új engedély.

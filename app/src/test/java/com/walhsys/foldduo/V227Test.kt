@@ -649,7 +649,7 @@ class V227Test {
      *  by this build's own test as well as the
      *  five renamed pins. */
     @Test fun coreVersionIs0110() {
-        assertEquals("0.17.1",
+        assertEquals("0.18.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

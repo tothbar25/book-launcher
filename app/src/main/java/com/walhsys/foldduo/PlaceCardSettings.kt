@@ -139,7 +139,7 @@ fun PlaceCardsSettings() {
                 Text(tr("Allow location")) }
         }
         if (locStep == 1 && fine && !background) {
-            Text(tr("One more step: let Boo(k) use your location in the background, so a card can appear even while the app is closed. Android asks for this in Settings — choose \"Allow all the time\" for Boo(k)."),
+            Text(tr("One more step: Boo(k) collects location data to enable place cards to appear even when the app is closed or not in use. Your location is checked on this phone only — it is never stored, never synced and never leaves this phone. Android asks for this in Settings — choose \"Allow all the time\" for Boo(k)."),
                 color = theme.onSheet.copy(alpha = .72f),
                 fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(vertical = 6.dp))

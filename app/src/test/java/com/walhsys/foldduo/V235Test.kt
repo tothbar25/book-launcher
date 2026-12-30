@@ -123,13 +123,14 @@ class V235Test {
     /** The mouth-arc signatures, from the
      *  inventory: the foreground smile path
      *  start, the monochrome smile band start,
-     *  the ghost-body signature both icon
-     *  files share, and the token "smile". */
+     *  and the ghost-body signature both icon
+     *  files share. These are path DATA — the
+     *  tree-wide guard, over all of
+     *  app/src/main. */
     private val signatures = listOf(
         "M49.5,53.5",
         "48.50,54.33",
-        "M54,29c-11.6,0",
-        "smile")
+        "M54,29c-11.6,0")
 
     private val iconFiles = setOf(
         "res/drawable/ic_launcher_foreground.xml",
@@ -149,14 +150,34 @@ class V235Test {
                 "an empty inventory", hits.isNotEmpty())
         }
         // The union: any file carrying ANY
-        // signature is one of the two icon
-        // files, and both icon files carry at
-        // least one signature (the divergence
+        // path-data signature is one of the two
+        // icon files, and both icon files carry
+        // at least one signature (the divergence
         // is present, not deleted).
         val union = all.filter { f ->
             signatures.any { textOf(f).contains(it) } }
             .map { rel(root, it) }.toSet()
         assertEquals(iconFiles, union)
+        // The token "smile" is an ARTWORK
+        // marker — the foreground's
+        // <!-- smile --> section comment and
+        // the monochrome's knockout note — so
+        // it is pinned over res/ (the artwork
+        // tree), where both carriers live.
+        // Prose mentions in code or changelog
+        // are not artwork and are not this
+        // guard's subject; path data above is
+        // the tree-wide guard. (First seal run:
+        // the unscoped token caught this
+        // build's own changelog prose —
+        // 1144/13 — and the pin was scoped to
+        // its honest subject rather than the
+        // prose being bent to suit the test.)
+        val resRoot = File(root, "res")
+        val tokenHits = filesUnder(resRoot)
+            .filter { textOf(it).contains("smile") }
+            .map { rel(root, it) }.toSet()
+        assertEquals(iconFiles, tokenHits)
     }
 
     @Test fun iconFilesStillCarryTheirSmile() {

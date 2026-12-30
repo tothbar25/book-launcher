@@ -133,11 +133,20 @@ asserts at source level, over all of
 - the mouth-arc signatures (foreground smile
   path start `M49.5,53.5`, monochrome band
   start `48.50,54.33`, the ghost-body
-  signature `M54,29c-11.6,0`, and the token
-  `smile`) occur **only** in the two named
-  icon files — and each signature still
+  signature `M54,29c-11.6,0`) occur **only**
+  in the two named icon files, tree-wide over
+  `app/src/main` — and each signature still
   occurs somewhere (the pin cannot silently
-  pass on an empty inventory);
+  pass on an empty inventory); the token
+  `smile` is pinned over `res/` only: it is
+  an artwork marker (the foreground's
+  `<!-- smile -->` comment, the monochrome's
+  knockout note), and the first seal run
+  (1144/13) showed the unscoped token
+  catching this build's own changelog prose
+  — the pin was scoped to its honest subject
+  rather than the user-facing prose being
+  bent to suit the test;
 - no `"ghost"` DuoGlyph kind exists
   (with the shipped `island`/`gear`/`about`
   kinds asserted present, so the test

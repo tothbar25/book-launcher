@@ -341,6 +341,48 @@ already) and it checks against the frozen 0.17.0 baseline
 (`scratch-0170-baseline-md5.txt`), route 3 applies to v232
 unchanged. Until then the v232 AAB stays owed; Barney's push
 authorisation (29 Dec 17:39) stands recorded against it.
+**AAB — LANDED via route 3 (30 Dec, post-seal amend; this
+paragraph supersedes the "stays owed" disposition above):**
+Engine re-derived the BookCore **0.17.0** source tree
+(`~/workspace/ecosystem/shared-core-rederived-0170/`,
+copy-derived; the live 0.18.0 tree untouched; archived jar at
+`shared-core/dist-archive/bookcore-0.17.0.jar`) and it
+verifies against the frozen 0.17.0 baseline — the named path
+back, taken. Execution, the v233 route unchanged: (1) the
+laptop clone (BT1995M) was brought to `ffc0cde` by git
+checkout of the commit (the tar-synced content paths restored
+to HEAD first, the untracked later-version files removed;
+never `reset --hard`; the toolchain/signing real directories
+untouched) — versionCode 238 / versionName 0.232.0 confirmed
+in the clone; (2) the clone's core was replaced with the
+re-derived 0.17.0 tree (`kotlin/` deleted and re-synced;
+laptop-side `BookCore.VERSION` reads 0.17.0; the synced tree
+md5-verified byte-identical to the VM's re-derived tree,
+202/202 files); (3) `:app:bundlePlayRelease` (PlayRelease
+lintVital exclusions) ran on the laptop — BUILD SUCCESSFUL
+in 4m 26s — producing the bundle UNSIGNED (`keytool`: "Not a
+signed jar file"; the laptop holds no `release.properties`,
+by design); (4) the unsigned bundle (7,371,899 B, SHA-256
+`4b95d088e1adc0874e2cfa9567d12a05d9a38311bb61bb9097f582d6763b93d9`)
+came back to the VM; (5) the VM signed it with the real
+upload key via `jarsigner`, the passwords read from
+`release.properties` into environment variables inside the
+signing script only, never printed; the keystore never left
+the VM. **Signed AAB: `book-launcher-v232-play.aab`,
+7,391,320 B, SHA-256
+`a3d71a1b325ce18910e13ca2229b6fb9093170b014701930df3670dfc64f980d`;
+signer fingerprint printed from the signed file
+(`keytool -printcert -jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match; `jarsigner -verify`: jar
+verified (self-signed warning is the upload key's normal
+shape); zip integrity OK; bundle manifest reads
+com.walhsys.foldduo / 0.232.0; base/dex + BUNDLE-METADATA
+present.** The AAB has joined GitHub release v232 alongside
+the APK. Release takes it under Barney's authorisation
+(29 Dec 17:39, "Launcher push please"). The laptop clone was
+restored afterwards (v202 tip; core re-synced from the VM's
+live 0.18.0 tree), leaving BT1995M fleet-current and clear.
 **Seal-time fixes and re-oracles, all disclosed (none hidden):**
 (1) IntentUi.kt — the PlaceCard long-press menu's three
 trailing-lambda `MenuRow` calls could not compile (`act` is not

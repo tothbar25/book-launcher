@@ -1662,6 +1662,7 @@ private val I18N_CHUNK_25: Map<String, List<String>> by lazy { mapOf(
 "No places yet — places are saved on cards in Intent Wallet." to listOf("Még nincsenek helyek — a helyeket az Intent Walletben, a kártyákon lehet elmenteni.","","","","","","","","","","","","","","","","","",""),
 "Place alerts on this phone use Android's built-in location alerts, so a card can arrive a few minutes late." to listOf("A helyértesítések ezen a telefonon az Android beépített helyriasztásait használják, így egy kártya néhány perccel később is megérkezhet.","","","","","","","","","","","","","","","","","",""),
 "Place alerts on this phone use Google Play services location." to listOf("A helyértesítések ezen a telefonon a Google Play-szolgáltatások helymeghatározását használják.","","","","","","","","","","","","","","","","","",""),
+"Arrival alerts aren't on yet, so a card may not appear when you arrive. Your places are saved — Boo(k) keeps trying each time the app opens." to listOf("Az érkezési jelzések még nincsenek bekapcsolva, így előfordulhat, hogy egy kártya nem jelenik meg, amikor megérkezel. A helyeid el vannak mentve — a Boo(k) minden alkalommal újrapróbálja, amikor az app megnyílik.","","","","","","","","","","","","","","","","","",""),
 "Wallet card" to listOf("Wallet-kártya","","","","","","","","","","","","","","","","","",""),
 "Loyalty card — tap to open" to listOf("Hűségkártya — koppints a megnyitáshoz","","","","","","","","","","","","","","","","","",""),
 ) }

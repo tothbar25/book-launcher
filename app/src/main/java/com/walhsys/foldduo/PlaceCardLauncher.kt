@@ -361,10 +361,12 @@ fun placeCardSignalFields(
  *  location is granted (without it triggers cannot
  *  fire while the user is elsewhere — a foreground-
  *  only registration is not "registration live"),
- *  and the registration machinery is live (the last
- *  reconciliation registered the folded set on the
- *  active backend without failure; an empty fold is
- *  live when the machinery stands ready). Pure;
+ *  and the registration machinery is live (the
+ *  persisted registered set covers the folded set
+ *  on the active backend; an empty fold is live
+ *  when the machinery stands ready — v236 derives
+ *  this leg from the persisted sets at publish
+ *  time, never from a volatile flag). Pure;
  *  executed by V232Test. */
 fun placeCardCapable(enabled: Boolean,
                      fineGranted: Boolean,
@@ -401,12 +403,43 @@ fun publishPlaceCardCapability(ctx: Context) {
         val store = BookSyncStore(ctx)
         val fine = placeCardFineGranted(ctx)
         val background = placeCardBackgroundGranted(ctx)
+        // v236: the registration leg derives from
+        // the PERSISTED sets at publish time —
+        // the desired set the fold + switch +
+        // FINE imply, against the registered set
+        // the store actually holds. v233 read a
+        // volatile flag instead: it started false
+        // at every process start, one failed add
+        // poisoned it, and this publish heartbeat
+        // kept re-publishing the false as FRESH,
+        // so the Wallet's 24h freshness check
+        // could never age the wrong answer out.
+        val desiredIds = if (store.placeCardEnabled &&
+            fine)
+            geofenceRegistrations(
+                launcherPlaceCardState(store))
+                .map { it.recordId }.toSet()
+        else emptySet()
+        val regLive = placeCardRegistrationLive(
+            desiredIds, placeCardRegisteredIds(
+                store.placeCardRegistered))
         val capable = placeCardCapable(
             store.placeCardEnabled, fine, background,
-            PlaceCardGeofence.lastRegistrationOk)
+            regLive)
         store.placeCardSignal = placeCardSignalToString(
             PlaceCardCapability(LAUNCHER_PACKAGE,
                 capable, System.currentTimeMillis()))
+        // v236 instrument: the four legs, logged
+        // whenever the tuple changes — a future
+        // capable=0 states which leg is down.
+        val legs = placeCardCapabilityDiagLine(
+            store.placeCardEnabled, fine, background,
+            regLive, capable)
+        if (legs !=
+            PlaceCardGeofence.lastCapabilityLegs) {
+            PlaceCardGeofence.lastCapabilityLegs = legs
+            DiagLog.log(ctx, legs)
+        }
     } catch (e: Throwable) {
         // The signal is an election input, never a
         // surface's lifeline: a fault here must not

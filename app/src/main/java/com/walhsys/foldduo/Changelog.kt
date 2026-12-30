@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 241
+const val CURRENT_VERSION_CODE = 242
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.236.0", 242,
+        "Place cards: no more silent failures",
+        "• Place cards could look fully switched on — your places Showing, Location On — while no arrival alert was actually registered, so the card never appeared at the till. That silence is over: every registration attempt now leaves a written result in the app's diagnostics, and any failure is named there instead of swallowed. • Each saved place is recorded the moment its own alert lands, so one place failing can no longer hide the ones that worked — and what Boo(k) tells the Wallet about this phone is worked out from what is actually saved on the phone, every time, never from a leftover note in memory. • The Place cards page can now say so itself: if your places are saved but arrival alerts aren't on yet, it tells you, instead of leaving everything green. • No new permissions.",
+        "Helykártyák: nincs több néma hiba",
+        "• A helykártyák teljesen bekapcsoltnak tűnhettek — a helyeid Láthatóként, a Hely Be állapotban — miközben valójában egyetlen érkezési jelzés sem volt regisztrálva, így a kártya soha nem jelent meg a pénztárnál. Ennek a csendnek vége: mostantól minden regisztrációs próbálkozás írásos nyomot hagy az app diagnosztikájában, és minden hiba név szerint szerepel ott, nem elnyelve. • Minden mentett hely abban a pillanatban rögzül, amikor a saját jelzése életbe lép, így egy hely hibája többé nem rejtheti el a működőket — és amit a Boo(k) a Walletnek erről a telefonról mond, azt minden alkalommal abból számítja ki, ami ténylegesen el van mentve a telefonon, soha nem egy memóriában maradt jegyzetből. • A Helykártyák oldal mostantól maga is kimondja: ha a helyeid el vannak mentve, de az érkezési jelzések még nincsenek bekapcsolva, megmondja — ahelyett hogy mindent zölden hagyna. • Nincs új engedély."),
     ChangelogEntry("0.235.0", 241,
         "The registry tells the truth — and the ghost keeps its face",
         "• Under the hood this build carries the shared Boo(k) core 0.18.1: the family registry now records that Intent Wallet hosts its half of family sync (it has since the Wallet's own recent update), so this app can now also open that conversation from its side. Day to day nothing changes — the Wallet leg already ran; the registry simply tells the truth about it now. • The Boo(k) ghost: a full inventory of every ghost drawn anywhere in this app found the smile lives only in the app icon — where it was approved, and where it stays, untouched. No in-app mark carries a mouth, and none ever drew the icon's ghost. A new permanent check pins exactly that: the smile signatures may occur only inside the two icon files, and both icon files are unchanged in this build. • Nothing else moved: no behaviour change, no new permissions.",

@@ -47,6 +47,26 @@ import com.walhsys.bookcore.sync.PlaceCardBinding
  * registration boundary (the record itself is
  * never rewritten). No polling, ever: lacking
  * capability means absence, not a fallback loop.
+ *
+ * v236 (the registration trace,
+ * audits/launcher-placecard-geofence-
+ * registration-trace-2026-12-30.md): the v233
+ * build's registration died silently — the
+ * per-add catch swallowed every failure with no
+ * log anywhere in this file, the registered set
+ * persisted all-or-nothing on one ok flag, and
+ * the capability read a volatile in-memory flag
+ * the publish heartbeat kept re-publishing as
+ * fresh. v236's S1 ends the silence: every
+ * reconcile logs its plan, every add/remove its
+ * outcome (failures NAMED — exception class +
+ * message), each success persists immediately,
+ * the cycle's outcome is persisted in the
+ * store, and the capability's registration leg
+ * derives from the persisted sets at publish
+ * time. The registration call itself is fixed
+ * by S3 of the same build, on the evidence the
+ * S1 instrument names (see HANDOVER v236).
  */
 
 enum class PlaceCardBackend { FRAMEWORK, GMS }
@@ -146,6 +166,128 @@ fun placeCardRegistrationPlan(
         Pair<Set<String>, Set<String>> =
     (desired - registered) to (registered - desired)
 
+/** Parse the persisted registered set (pure):
+ *  the store's newline-joined record ids. */
+fun placeCardRegisteredIds(persisted: String):
+        Set<String> =
+    persisted.lines().map { it.trim() }
+        .filter { it.isNotBlank() }.toSet()
+
+/** Whether registration is LIVE (pure): the
+ *  persisted registered set covers the whole
+ *  desired set. An empty desired set is live —
+ *  the machinery stands ready over an empty
+ *  fold. v236 derives the capability signal's
+ *  registration leg from THIS (persisted sets),
+ *  never from a volatile flag: v233's
+ *  lastRegistrationOk started false at every
+ *  process start and one failed add poisoned
+ *  both the persist and the flag in the same
+ *  stroke. Executed by V236Test. */
+fun placeCardRegistrationLive(
+        desired: Set<String>,
+        registered: Set<String>): Boolean =
+    registered.containsAll(desired)
+
+/** The persisted last-reconcile outcome
+ *  (pure): "atMs|ok|registered|desired|error",
+ *  error empty when the cycle was clean. The
+ *  error text is flattened (no '|' or newline)
+ *  so the record stays one line, five fields.
+ *  Executed by V236Test. */
+fun placeCardReconcileOutcome(
+        atMs: Long, ok: Boolean,
+        registered: Int, desired: Int,
+        error: String?): String =
+    listOf(atMs.toString(), if (ok) "1" else "0",
+        registered.toString(), desired.toString(),
+        (error ?: "").replace('|', ' ')
+            .replace('\n', ' '))
+        .joinToString("|")
+
+/** One parsed reconcile outcome. */
+data class PlaceCardReconcileOutcome(
+    val atMs: Long, val ok: Boolean,
+    val registered: Int, val desired: Int,
+    val error: String)
+
+/** Parse a persisted reconcile outcome (pure);
+ *  null when the text is not one. */
+fun placeCardReconcileOutcomeFromString(
+        text: String): PlaceCardReconcileOutcome? {
+    if (text.isBlank()) return null
+    val parts = text.split("|")
+    if (parts.size != 5) return null
+    val at = parts[0].toLongOrNull() ?: return null
+    val registered = parts[2].toIntOrNull()
+        ?: return null
+    val desired = parts[3].toIntOrNull()
+        ?: return null
+    return PlaceCardReconcileOutcome(at,
+        parts[1] == "1", registered, desired,
+        parts[4])
+}
+
+/** The reconcile entry diagnostics line (pure):
+ *  the plan a cycle is about to execute. One of
+ *  the v236 instrument lines — the v233 fault
+ *  shipped with ZERO logging in this file, so a
+ *  dead registration presented green on every
+ *  surface; these lines exist so one rig
+ *  reconcile convicts any recurrence by name. */
+fun placeCardReconcileDiagLine(
+        desired: Int, adds: Int, removes: Int,
+        backend: PlaceCardBackend,
+        lmPresent: Boolean): String =
+    "placecard-reconcile desired=$desired" +
+        " adds=$adds removes=$removes" +
+        " backend=$backend lm=$lmPresent"
+
+/** The per-add diagnostics line (pure): on
+ *  failure it carries the exception's class and
+ *  message VERBATIM — the line whose absence in
+ *  v233 left a swallowed catch unnameable
+ *  across three acceptance runs. */
+fun placeCardAddDiagLine(recordId: String,
+                         ok: Boolean,
+                         error: Throwable?): String =
+    if (ok) "placecard-add ok id=$recordId"
+    else "placecard-add FAILED id=$recordId" +
+        " ex=${error?.javaClass?.name}" +
+        ": ${error?.message}"
+
+/** The per-remove diagnostics line (pure). */
+fun placeCardRemoveDiagLine(recordId: String,
+                            error: Throwable?): String =
+    if (error == null)
+        "placecard-remove ok id=$recordId"
+    else "placecard-remove FAILED id=$recordId" +
+        " ex=${error.javaClass.name}" +
+        ": ${error.message}"
+
+/** The reconcile closing diagnostics line
+ *  (pure): the persisted set's size against the
+ *  desired size, and the first error if any. */
+fun placeCardReconcileDoneDiagLine(
+        ok: Boolean, persisted: Int, desired: Int,
+        error: String?): String =
+    "placecard-reconcile-done ok=$ok" +
+        " persisted=$persisted desired=$desired" +
+        (if (error.isNullOrBlank()) ""
+         else " error=$error")
+
+/** The capability publish diagnostics line
+ *  (pure): the four legs' individual values, so
+ *  a capable=0 states WHICH leg is down instead
+ *  of reading as a live negative answer. */
+fun placeCardCapabilityDiagLine(
+        enabled: Boolean, fine: Boolean,
+        background: Boolean, regLive: Boolean,
+        capable: Boolean): String =
+    "placecard-capability enabled=$enabled" +
+        " fine=$fine background=$background" +
+        " regLive=$regLive capable=$capable"
+
 object PlaceCardGeofence {
 
     const val ACTION_TRIGGER =
@@ -163,8 +305,25 @@ object PlaceCardGeofence {
     /** Whether the last reconciliation completed
      *  with the full folded set registered (or the
      *  machinery standing ready over an empty fold).
-     *  The capability signal reads this. */
+     *  v236: a MIRROR of the persisted-set
+     *  derivation (placeCardRegistrationLive over
+     *  the store's sets), kept for readers that
+     *  already consult it — the capability signal
+     *  itself derives from the persisted sets at
+     *  publish time, so this flag can no longer
+     *  poison it (the v233 fault: the flag started
+     *  false at every process start and the
+     *  publish heartbeat kept re-publishing that
+     *  false as fresh). */
     @Volatile var lastRegistrationOk: Boolean = false
+
+    /** The last capability leg tuple the publish
+     *  path logged (v236 instrument dedupe): the
+     *  four legs are DiagLog'd at publish whenever
+     *  the tuple CHANGES, so the heartbeat's
+     *  steady state doesn't flood the capped log
+     *  while every transition is on the record. */
+    @Volatile var lastCapabilityLegs: String = ""
 
     /** Play services presence + availability,
      *  detected at registration time: the
@@ -213,6 +372,7 @@ object PlaceCardGeofence {
      *  the capability signal at the end of every
      *  cycle. */
     fun reconcile(ctx: Context) {
+        var firstError: Throwable? = null
         try {
             val store = BookSyncStore(ctx)
             val lm = ctx.getSystemService(
@@ -225,9 +385,9 @@ object PlaceCardGeofence {
             else emptyList()
             val desiredIds = desired
                 .map { it.recordId }.toSet()
-            val registeredIds = store.placeCardRegistered
-                .lines().filter { it.isNotBlank() }
-                .toSet()
+            var registeredIds =
+                placeCardRegisteredIds(
+                    store.placeCardRegistered)
             val (toAdd, toRemove) =
                 placeCardRegistrationPlan(desiredIds,
                     registeredIds)
@@ -240,6 +400,12 @@ object PlaceCardGeofence {
             activeBackend = registrationBackend(
                 elected, gmsAdapterReady = false,
                 gmsRegistrationFailed = false)
+            // v236 instrument: the plan, on the
+            // record before it executes.
+            DiagLog.log(ctx, placeCardReconcileDiagLine(
+                desiredIds.size, toAdd.size,
+                toRemove.size, activeBackend,
+                lm != null))
             var ok = lm != null
             if (lm != null) {
                 val byId = desired.associateBy {
@@ -247,16 +413,38 @@ object PlaceCardGeofence {
                 for (id in toRemove) {
                     // A removal needs only the intent
                     // identity: rebuild it from the id.
-                    val pi = PendingIntent.getBroadcast(
-                        ctx, id.hashCode(),
-                        Intent(ctx,
-                            PlaceCardTriggerReceiver::
-                                class.java)
-                            .setAction(ACTION_TRIGGER),
-                        PendingIntent.FLAG_NO_CREATE or
-                            PendingIntent.FLAG_IMMUTABLE)
-                    if (pi != null)
-                        lm.removeProximityAlert(pi)
+                    try {
+                        val pi = PendingIntent
+                            .getBroadcast(ctx,
+                                id.hashCode(),
+                                Intent(ctx,
+                                    PlaceCardTriggerReceiver::
+                                        class.java)
+                                    .setAction(
+                                        ACTION_TRIGGER),
+                                PendingIntent.FLAG_NO_CREATE or
+                                    PendingIntent
+                                        .FLAG_IMMUTABLE)
+                        if (pi != null)
+                            lm.removeProximityAlert(pi)
+                        // v236: per-remove IMMEDIATE
+                        // persistence — the persisted
+                        // set moves with each success,
+                        // never all-or-nothing at the
+                        // end of the cycle.
+                        registeredIds -= id
+                        store.placeCardRegistered =
+                            registeredIds.joinToString("\n")
+                        DiagLog.log(ctx,
+                            placeCardRemoveDiagLine(id,
+                                null))
+                    } catch (e: Throwable) {
+                        ok = false
+                        if (firstError == null)
+                            firstError = e
+                        DiagLog.log(ctx,
+                            placeCardRemoveDiagLine(id, e))
+                    }
                 }
                 for (id in toAdd) {
                     val reg = byId[id] ?: continue
@@ -265,23 +453,79 @@ object PlaceCardGeofence {
                             reg.latitude, reg.longitude,
                             reg.radiusM.toFloat(),
                             -1L, triggerIntent(ctx, reg))
-                    } catch (e: Throwable) { ok = false }
+                        // v236: per-add IMMEDIATE
+                        // persistence — one binding's
+                        // failure can no longer leave
+                        // its successful siblings
+                        // unrecorded (the v233
+                        // all-or-nothing gate).
+                        registeredIds += id
+                        store.placeCardRegistered =
+                            registeredIds.joinToString("\n")
+                        DiagLog.log(ctx,
+                            placeCardAddDiagLine(id,
+                                true, null))
+                    } catch (e: Throwable) {
+                        // v236: the failure is NAMED
+                        // (class + message) in the
+                        // diagnostics — never again a
+                        // bare ok=false.
+                        ok = false
+                        if (firstError == null)
+                            firstError = e
+                        DiagLog.log(ctx,
+                            placeCardAddDiagLine(id,
+                                false, e))
+                    }
                 }
             }
-            if (ok) store.placeCardRegistered =
-                desiredIds.joinToString("\n")
-            // Machinery-liveness: the reconciliation
-            // completed with the folded set registered
-            // (an empty fold reconciles trivially —
-            // prep §2.5: capability is about the
-            // surface standing ready). The switch and
-            // permission legs of the capability
-            // definition read their own facts, so a
-            // completed reconciliation is the whole
-            // of this leg.
-            lastRegistrationOk = ok && lm != null
+            val errorText = when {
+                firstError != null ->
+                    "${firstError!!.javaClass.name}: " +
+                        "${firstError!!.message}"
+                lm == null ->
+                    "LocationManager unavailable"
+                else -> null
+            }
+            // v236: the outcome is PERSISTED (time,
+            // result, set sizes, first error), and
+            // the live mirror is derived from the
+            // persisted sets — the volatile-flag
+            // poisoning dies here.
+            store.placeCardReconcileOutcome =
+                placeCardReconcileOutcome(
+                    System.currentTimeMillis(), ok,
+                    registeredIds.size, desiredIds.size,
+                    errorText)
+            DiagLog.log(ctx,
+                placeCardReconcileDoneDiagLine(ok,
+                    registeredIds.size, desiredIds.size,
+                    errorText))
+            lastRegistrationOk =
+                placeCardRegistrationLive(desiredIds,
+                    registeredIds) && lm != null
         } catch (e: Throwable) {
             lastRegistrationOk = false
+            // v236: even the outer failure is named
+            // and persisted — the third swallow of
+            // the v233 stack is gone.
+            DiagLog.log(ctx,
+                "placecard-reconcile FAILED" +
+                    " ex=${e.javaClass.name}" +
+                    ": ${e.message}")
+            try {
+                val store = BookSyncStore(ctx)
+                store.placeCardReconcileOutcome =
+                    placeCardReconcileOutcome(
+                        System.currentTimeMillis(),
+                        false,
+                        placeCardRegisteredIds(
+                            store.placeCardRegistered)
+                            .size,
+                        -1,
+                        "${e.javaClass.name}: " +
+                            "${e.message}")
+            } catch (e2: Throwable) { }
         }
         publishPlaceCardCapability(ctx)
     }
@@ -296,8 +540,8 @@ object PlaceCardGeofence {
                 Context.LOCATION_SERVICE)
                 as? LocationManager
             if (lm != null) {
-                for (id in store.placeCardRegistered
-                    .lines().filter { it.isNotBlank() }) {
+                for (id in placeCardRegisteredIds(
+                    store.placeCardRegistered)) {
                     val pi = PendingIntent.getBroadcast(
                         ctx, id.hashCode(),
                         Intent(ctx,
@@ -312,7 +556,21 @@ object PlaceCardGeofence {
             }
             store.placeCardRegistered = ""
             lastRegistrationOk = false
-        } catch (e: Throwable) { }
+            // v236: the off path leaves an outcome
+            // on the record too — a cleared set is
+            // a fact, not an absence of one.
+            store.placeCardReconcileOutcome =
+                placeCardReconcileOutcome(
+                    System.currentTimeMillis(), true,
+                    0, 0, null)
+            DiagLog.log(ctx,
+                "placecard-unregister-all")
+        } catch (e: Throwable) {
+            DiagLog.log(ctx,
+                "placecard-unregister-all FAILED" +
+                    " ex=${e.javaClass.name}" +
+                    ": ${e.message}")
+        }
         publishPlaceCardCapability(ctx)
     }
 }
@@ -340,11 +598,24 @@ class PlaceCardTriggerReceiver : BroadcastReceiver() {
                         LocationManager
                             .KEY_PROXIMITY_ENTERING,
                         true)
+                    // v236 instrument: an arrival is
+                    // the feature's whole point — its
+                    // firing (or a fault inside it)
+                    // is on the record, never silent
+                    // (the v233 receiver swallowed).
+                    DiagLog.log(ctx,
+                        "placecard-trigger place=" +
+                            "$placeId entering=$entering")
                     if (entering) onPlaceCardEntered(
                         ctx, placeId)
                     else onPlaceCardExited(ctx, placeId)
                 }
             }
-        } catch (e: Throwable) { }
+        } catch (e: Throwable) {
+            DiagLog.log(ctx,
+                "placecard-receiver FAILED" +
+                    " ex=${e.javaClass.name}" +
+                    ": ${e.message}")
+        }
     }
 }

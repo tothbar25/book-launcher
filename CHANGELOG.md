@@ -5,6 +5,37 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.236.0 (242)
+
+**Place cards: no more silent failures.** The
+registration trace
+(`ecosystem/audits/launcher-placecard-geofence-registration-trace-2026-12-30.md`)
+convicted the v233 fault: `PlaceCardGeofence.
+reconcile`'s per-add catch swallowed every
+failure with zero logging in the file, the
+registered set persisted all-or-nothing on one
+ok flag, and the capability's registration leg
+read a volatile in-memory flag the publish
+heartbeat kept re-publishing as fresh — a dead
+registration presented fully green ("Showing"
++ Location "On") on the rig and, by the same
+code, on Barney's phone. S1 (this build,
+ships regardless): reconcile logs its plan,
+every add/remove outcome (failures NAMED —
+exception class + message) via DiagLog; each
+success persists immediately; the cycle's
+outcome is persisted in the store
+(`placeCardReconcileOutcome`); the capability
+derives its registration leg from the
+persisted sets at publish time, with the four
+legs logged on change; the trigger receiver
+logs arrivals and faults; and the Place cards
+page gains a plain-words "not live" state when
+places are saved but registration is not live.
+S2/S3 (the exception's name and the
+registration fix it dictates) are recorded in
+HANDOVER v236.
+
 ## 0.235.0 (241)
 
 **The pin build.** S-GHOST — the ghost-mouth

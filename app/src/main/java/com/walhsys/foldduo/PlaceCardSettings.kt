@@ -162,6 +162,34 @@ fun PlaceCardsSettings() {
             color = theme.onSheet.copy(alpha = .72f),
             fontSize = 13.sp, lineHeight = 18.sp,
             modifier = Modifier.padding(vertical = 6.dp))
+        // v236: a surface that can say "not live".
+        // Until this build, a completely dead
+        // registration presented as a fully green
+        // page — the list said "Showing" and the
+        // Location row said "On" while no alert
+        // was registered at all (the v233 trace).
+        // When places are saved and registration
+        // is not live (the persisted registered
+        // set does not cover the saved places),
+        // the page says so in plain words.
+        val regLive = remember(tick) {
+            val desiredIds = if (fine)
+                geofenceRegistrations(
+                    launcherPlaceCardState(store))
+                    .map { it.recordId }.toSet()
+            else emptySet()
+            placeCardRegistrationLive(desiredIds,
+                placeCardRegisteredIds(
+                    store.placeCardRegistered))
+        }
+        val hasPlaces = remember(tick) {
+            launcherPlaceCardState(store).isNotEmpty() }
+        if (hasPlaces && !regLive) {
+            Text(tr("Arrival alerts aren't on yet, so a card may not appear when you arrive. Your places are saved — Boo(k) keeps trying each time the app opens."),
+                color = theme.onSheet.copy(alpha = .72f),
+                fontSize = 13.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(vertical = 6.dp))
+        }
     }
     Spacer(Modifier.height(14.dp))
     Text(tr("Saved places"), color = theme.onSheet,

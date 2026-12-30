@@ -260,10 +260,10 @@ class V235Test {
 
     // ---------- build pin ----------
 
-    @Test fun versionIs235() {
-        assertEquals(241, CURRENT_VERSION_CODE)
-        assertEquals("0.235.0",
+    @Test fun versionIs236() {
+        assertEquals(242, CURRENT_VERSION_CODE)
+        assertEquals("0.236.0",
             changelogEntries.first().version)
-        assertEquals(241, changelogEntries.first().code)
+        assertEquals(242, changelogEntries.first().code)
     }
 }

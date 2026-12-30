@@ -1,45 +1,63 @@
-# Release notes v235 (0.235.0)
+# Release notes v236 (0.236.0)
 
 ## en-GB / en-US
-• Under the hood: the shared
-Boo(k) core moves to 0.18.1.
-The family registry now
-records that Intent Wallet
-hosts its half of family
-sync, so Boo(k) can open
-that conversation from this
-side too. Sync behaves as
-before day to day.
-• The Boo(k) ghost keeps its
-face: a full inventory
-found the smile lives only
-in the app icon, where it
-was approved — the icon is
-unchanged, and no in-app
-mark carries a mouth. A new
-permanent check pins that.
+• Place cards could look
+fully switched on — places
+Showing, Location On — while
+no arrival alert was actually
+registered, so the card
+never appeared at the till.
+That silence is over: every
+registration attempt now
+leaves a written result in
+the app's diagnostics, with
+any failure named instead of
+swallowed.
+• Each saved place is
+recorded the moment its own
+alert lands, so one failing
+place can no longer hide
+the ones that worked — and
+what Boo(k) tells the Wallet
+about this phone is worked
+out from what is actually
+saved on the phone, every
+time.
+• The Place cards page now
+says so itself when your
+places are saved but arrival
+alerts aren't on yet.
 • No new permissions.
 
 ## hu-HU
-• A motorháztető alatt: a
-közös Boo(k) mag a 0.18.1-es
-változatra lép. A családi
-nyilvántartás mostantól
-rögzíti, hogy az Intent
-Wallet hordozza a családi
-szinkron rá eső felét, így a
-Boo(k) erről az oldalról is
-meg tudja nyitni ezt a
-beszélgetést. A szinkron a
-mindennapokban ugyanúgy
-működik, mint eddig.
-• A Boo(k) szellem megtartja
-az arcát: egy teljes leltár
-azt találta, hogy a mosoly
-csak az app ikonján él, ahol
-jóvá lett hagyva — az ikon
-változatlan, és egyetlen
-appbeli jel sem hordoz
-szájat. Egy új, állandó
-ellenőrzés ezt rögzíti.
+• A helykártyák teljesen
+bekapcsoltnak tűnhettek — a
+helyek Láthatóként, a Hely
+Be állapotban — miközben
+valójában egyetlen érkezési
+jelzés sem volt regisztrálva,
+így a kártya soha nem jelent
+meg a pénztárnál. Ennek a
+csendnek vége: mostantól
+minden regisztrációs
+próbálkozás írásos nyomot
+hagy az app diagnosztikájában,
+és minden hiba név szerint
+szerepel, nem elnyelve.
+• Minden mentett hely abban
+a pillanatban rögzül, amikor
+a saját jelzése életbe lép,
+így egy hely hibája többé
+nem rejtheti el a működőket —
+és amit a Boo(k) a Walletnek
+erről a telefonról mond, azt
+minden alkalommal abból
+számítja ki, ami ténylegesen
+el van mentve a telefonon.
+• A Helykártyák oldal
+mostantól maga is kimondja,
+ha a helyeid el vannak
+mentve, de az érkezési
+jelzések még nincsenek
+bekapcsolva.
 • Nincs új engedély.

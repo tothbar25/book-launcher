@@ -356,6 +356,21 @@ class BookSyncStore(context: Context) {
         set(v) = sp.edit()
             .putString("syncPlaceCardRegistered", v)
             .apply()
+    // v236: the last geofence reconcile's outcome,
+    // persisted by PlaceCardGeofence in the pure
+    // placeCardReconcileOutcome format
+    // ("atMs|ok|registered|desired|error"). The
+    // v233 fault hid behind a volatile in-memory
+    // flag; the outcome now survives the process,
+    // so registration health is a fact on disk,
+    // not a mood. Device-local operational state,
+    // never exported.
+    var placeCardReconcileOutcome: String
+        get() = sp.getString(
+            "syncPlaceCardReconcileOutcome", "") ?: ""
+        set(v) = sp.edit()
+            .putString("syncPlaceCardReconcileOutcome", v)
+            .apply()
     // v232: the Place cards master switch (§9.6) —
     // the user's own setting, default on. Off
     // unregisters everything and publishes

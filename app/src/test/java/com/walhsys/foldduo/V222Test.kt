@@ -553,8 +553,17 @@ class V222Test {
                 "shared.intent.profile,shared.profile",
             wipeNamespacesFor(l1.categories).sorted()
                 .joinToString(","))
+        // v234 RE-ORACLE (deliberate, S-CORE):
+        // core 0.18.0 (SettingsSync) appends the
+        // dedicated "app-settings" namespace to
+        // WipeCat.SETTINGS — the settings epoch
+        // now covers it too. The brick's handover
+        // believed this pinned by no suite; this
+        // matrix is the pin, and it moves exactly
+        // by that one namespace.
         assertEquals(
-            "browser.discover,browser.extensions," +
+            "app-settings,browser.discover," +
+                "browser.extensions," +
                 "browser.settings",
             wipeNamespacesFor(settings.categories)
                 .sorted().joinToString(","))

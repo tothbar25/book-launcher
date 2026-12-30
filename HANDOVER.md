@@ -1,3 +1,219 @@
+# Boo(k) Launcher handover - v236 (0.236.0 / 242)
+
+## v236 — THE REGISTRATION FIX: THE EXCEPTION HAD A NAME, AND IT WASN'T THE ONE WE EXPECTED
+
+**✅ SEALED — laptop + VM route 3, 30 Dec
+late evening** (Barney's laptop window
+extended at 22:42 until his closing notice;
+all laptop phases closed inside it, daemons
+stopped). Code checkpoints: `a2681e1` (S1
+instrument + honest state), `589ff68` (Backup
+classification follow-on), `33f6026` (disclosed
+count re-oracle), `1f466cc` (S3 the fix).
+Suite + assemble + unsigned bundle ON THE
+LAPTOP (app/src + app/build.gradle.kts
+tar-synced byte-exact from the VM —
+md5-verified; core untouched at 0.18.1);
+AAB signed on the VM via route 3 (below).
+Baseline v235 tip `7e4e8c5`. Governing trace:
+`~/workspace/ecosystem/audits/launcher-placecard-geofence-registration-trace-2026-12-30.md`.
+The trace's leading candidate for the per-add
+failure (service-side SecurityException from
+`addProximityAlert` on API 36) was REFUTED by
+this build's own instrumented rig run — S2
+names the real exception verbatim; S3 fixes
+that cause, and the trace's named stop (the
+GMS Geofencing adapter) was NOT shipped,
+because the framework path was never
+platform-blocked. Recorded on the record,
+not worked around.
+
+### S1 — INSTRUMENT + HONEST STATE (ships regardless)
+
+`PlaceCardGeofence.reconcile` carried ZERO
+logging while every failure vanished into a
+bare catch — the observability defect is now
+closed. DiagLog (tag `BookDiag`) at reconcile
+entry (desired/adds/removes plan + backend),
+per-add outcome (success, or FAILED with the
+exception's class AND message), and a closing
+line (ok / persisted / desired / error). The
+all-or-nothing persistence gate is gone: each
+successful add persists IMMEDIATELY, so one
+bad add can no longer zero out the good ones.
+The reconcile outcome is itself persisted
+(`BookSyncStore.placeCardReconcileOutcome`,
+`atMs|ok|registered|desired|error`; classified
+DEVICE in `Backup.kt` beside its v232 siblings
+— per-device operational state, never
+exported; the V136ExportTest key-count pins
+moved 81→82 DEVICE / 230→231 KNOWN as a
+disclosed re-oracle, `33f6026`). The volatile
+`lastRegistrationOk` poisoning dies: the
+capability's registration leg is DERIVED at
+publish time from the persisted registered
+set vs the desired set (`placeCardRegistrationLive`),
+and the four capability legs are DiagLog'd on
+change. The receiver logs its trigger/fault
+lines; `unregisterAll` logs its outcome. The
+Place cards settings page can now say so in
+plain words when registration is not live
+(EN + HU) — a dead registration can never
+render green again. V236Test (11) executes
+the pure neighbours (persisted-set parsing,
+registration-live derivation, outcome
+round-trip, diag-line builders) and pins the
+source shapes (per-add persistence, publisher
+derivation, the settings page's not-live
+state, the S3 flag shape, version 236).
+
+### S2 — NAME THE EXCEPTION (rig, this build's cycle)
+
+The S1-instrumented build went on the
+placecard AVD (BT1995M) over the v233 data
+state the Wallet acceptance run left (both
+signed bindings folded, registered set
+empty, signal `capable=0`). First reconcile
+of the fresh process, verbatim from logcat
+(tag `BookDiag`, 30 Dec 22:28):
+
+- `placecard-reconcile desired=2 adds=2 removes=0 backend=FRAMEWORK lm=true`
+- `placecard-add FAILED id=wmyagb3m20:a012ee02-4c26-4bf1-8e46-dcd01f18c886 ex=java.lang.IllegalArgumentException: pending intent must be mutable` (the second binding failed identically)
+- `placecard-reconcile-done ok=false persisted=0 desired=2 error=java.lang.IllegalArgumentException: pending intent must be mutable`
+
+Corroborated through a second channel: the
+persisted outcome pref read
+`1798669735219|0|0|2|java.lang.IllegalArgumentException: pending intent must be mutable`.
+
+**The name is `java.lang.IllegalArgumentException:
+pending intent must be mutable`.** v232's
+`triggerIntent` built the geofence trigger
+PendingIntent `FLAG_UPDATE_CURRENT or
+FLAG_IMMUTABLE`; the platform must WRITE
+the proximity-entering extra onto that
+intent when an alert fires, so the
+framework refuses an immutable one — every
+add since v232 threw into the logging-free
+catch, the persisted set stayed empty, and
+the heartbeat kept re-publishing the
+volatile flag's false as a fresh `capable=0`.
+Not a permission failure, not the API 36
+service behaviour the trace suspected: a
+one-flag client bug, invisible for four
+builds because nothing logged it.
+
+### S3 — THE FIX, per the named exception
+
+`triggerIntent` now takes
+`FLAG_UPDATE_CURRENT or FLAG_MUTABLE` (the
+intent keeps its explicit component and its
+receiver stays non-exported — the platform
+is the only sender, and mutability is
+scoped to the platform's fill-in). Both
+removal lookups (reconcile + unregisterAll)
+take `FLAG_NO_CREATE` alone — PendingIntent
+identity is flag-independent, and a lookup
+must never mint. The header's NAMED STOP is
+corrected on the record: the GMS
+Geofencing adapter was NOT shipped — the
+framework backend was never blocked, so
+the adapter is unneeded; forcing it would
+have been the guesswork shape this build
+exists to end. Changelog EN+HU and the
+Play release notes carry the fix in plain
+words ("Android has to be able to write on
+the alert's slip when you arrive, and
+Boo(k) had handed it over sealed").
+
+### THE RIG GATE — REGISTRATION PROVEN; ARRIVAL NAMED, NOT PASSED
+
+On the sealed build, placecard AVD, 30 Dec
+22:48 (guest clock) and re-confirmed after
+a cold reboot: reconcile lands —
+`placecard-reconcile-done ok=true persisted=2 desired=2`,
+the persisted outcome reads `|1|2|2|`, the
+registered set holds both binding ids, and
+the capability line logs all four legs true
+with the published signal at
+`com.walhsys.foldduo|1|…` — **capable=1.
+The registration leg is RIG-PROVEN.**
+
+The arrival leg (geo fix inside the radius
+→ ENTER fires → dwell → the card surfaces)
+is **NOT proven, and the gate is not
+passed on it.** The discriminator this
+build carried (the Wallet sweep's B11/B12
+never ran; this run was the only one)
+convicts the rig image, not the app:
+`dumpsys location` on this guest shows
+**`Geofence Manager: service: unregistered`**
+and holds NO geofence registrations for
+this app — on this API 36 image the
+proximity requests route to a geofence
+service that nothing has registered (on a
+real phone, Play services registers it), so
+there is no evaluator to fire ENTER here.
+The client call is accepted (no throw —
+the app-side contract the fix governs is
+met), but the system side cannot be
+exercised on this image. The guest's GPS
+plumbing compounded it (console `geo fix`
+alone never landed; a valid NMEA sentence
+primed gps+fused to the Tesco Poole fix,
+which then stuck against later fixes) —
+recorded as rig behaviour, not app
+behaviour. **Remaining fault, named: the
+rig image's unregistered Geofence Manager
+service. The at-the-shop arrival on
+Barney's phone is DEVICE-VERDICT
+OUTSTANDING** — it is the first real test
+of ENTER, and nothing in this section
+claims it early. The steps 4–5 declaration
+supplement film stays unfilmable until an
+arrival fires end-to-end somewhere real.
+
+**Suite at sealing: 1155 run / 12 failures =
+the named baseline verbatim, ZERO new**
+(JUnitCore harness from the laptop clone
+root over the Gradle-compiled debug
+classes; 1155 = v235's 1144 + V236Test's
+11, all passing; the 12 failure headers
+diffed against the v235 list — identical).
+**APK:** `book-launcher-v236.apk`
+(7,210,237 B) SHA-256
+`12a97ce4c37565c4b65c14ead0393f6800c3788c877bf3c8448fb3e3ece1c3ce`
+— signer verified on the VM after pull-back
+= the pinned sideload cert `b0421d87…25abc`;
+vc242 / 0.236.0 (aapt2).
+**AAB — LANDED via route 3:**
+`:app:bundlePlayRelease` ran ON THE LAPTOP
+against this tree, UNSIGNED (the laptop
+holds no release.properties, by design); the
+unsigned bundle (7,387,317 B, SHA-256
+`0bf57dce045423f7e90d89283d2d2869b7d05fc282288d6765a9b084d5b3fc9e`)
+came back to the VM; the VM signed it with
+the real upload key via `jarsigner`
+(passwords read from `release.properties`
+into environment variables inside the
+signing script only, never printed; the
+keystore never left the VM). **Signed AAB:
+`book-launcher-v236-play.aab`, 7,406,714 B,
+SHA-256
+`6cdf22feec122940baceb1491f4c1298917974744aeef47a0e1be1e4f82cac7c`;
+signer fingerprint printed from the signed
+file (`keytool -printcert -jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match;
+`jarsigner -verify`: jar verified;
+BundleConfig + BUNDLE-METADATA + base/dex
+present.** GitHub release v236 carries
+APK + AAB.
+**Frozen vectors, from this side:**
+`md5sum -c` against Engine's 0.18.1 baseline
+(`scratch-0181-baseline-md5.txt`): **27/27
+OK** — core stays 0.18.1; this build
+touches no vector.
+
 # Boo(k) Launcher handover - v235 (0.235.0 / 241)
 
 ## v235 — THE PIN BUILD: BookCore 0.18.1 (REGISTRY AMENDMENT) + THE GHOST INVENTORY PINNED

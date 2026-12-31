@@ -273,6 +273,20 @@ class BookSyncStore(context: Context) {
         get() = sp.getString("syncAppRejectLog", "") ?: ""
         set(v) = sp.edit()
             .putString("syncAppRejectLog", v).apply()
+    // v237 (S-PERF-3, perf audit 3-A): the
+    // discovery cert cache — "pkg|versionCode|
+    // cert,cert" lines written ONLY by
+    // certCacheWithVerified after a successful
+    // pin verification, read only through
+    // certCacheLookup (an exact version match
+    // or nothing). A cache of public
+    // certificates: operational state,
+    // DEVICE-classified, never exported.
+    var certCache: String
+        get() = sp.getString("syncCertCache", "")
+            ?: ""
+        set(v) = sp.edit()
+            .putString("syncCertCache", v).apply()
     // v228 (S-NOTICE): the fleet-security evidence
     // store — verified updates from consumed packages,
     // serialised by the core's own serialiseSyncUpdate,
@@ -1078,6 +1092,116 @@ fun installedCertsSha256(ctx: Context,
     all.distinct()
 } catch (e: Exception) { emptyList() }
 
+/** The installed versionCode of a package,
+ *  or -1 when PackageManager cannot answer
+ *  (absent package included). One plain
+ *  getPackageInfo — the cheap read the cert
+ *  cache keys on. */
+fun installedVersionCode(ctx: Context,
+                         packageName: String):
+        Long = try {
+    ctx.packageManager.getPackageInfo(
+        packageName, 0).longVersionCode
+} catch (e: Exception) { -1L }
+
+// ---- v237 (S-PERF-3): the discovery cert
+// cache. Perf audit 3-A: discoverVerified-
+// Siblings re-fetched and re-hashed EVERY
+// sibling's signing certificates on EVERY
+// kick, and kicks arrive at every fleet
+// process start — yet a cert hash can only
+// change when the sibling UPDATES, which is
+// exactly when its versionCode changes. The
+// cache is keyed by (package, versionCode)
+// and is written ONLY from a successful pin
+// verification (certCacheWithVerified with
+// verified = true); a lookup serves a cert
+// ONLY for the exact (package, version) it
+// was verified under — a changed version
+// misses and re-verifies from the install
+// itself. Discovery's verdicts are computed
+// from the served certs by the same core
+// pin check as before; only the redundant
+// PackageManager fetch + SHA-256 hashing
+// goes. The live handshake's own cert check
+// (the PROVE path) does NOT use this cache:
+// a connecting peer is verified from its
+// presented certs, every time.
+// Format: "pkg|versionCode|cert,cert" lines.
+
+/** Parse the persisted cert cache. Hostile
+ *  or malformed lines are dropped, never
+ *  served. Pure. */
+fun parseCertCache(text: String):
+        Map<String, Pair<Long, List<String>>> {
+    val out = mutableMapOf<String,
+        Pair<Long, List<String>>>()
+    for (line in text.lines()) {
+        val parts = line.split("|")
+        if (parts.size != 3) continue
+        val version = parts[1].toLongOrNull()
+            ?: continue
+        val certs = parts[2].split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (parts[0].isBlank() ||
+            certs.isEmpty()) continue
+        out[parts[0]] = version to certs
+    }
+    return out
+}
+
+/** Serialise the cert cache (sorted by
+ *  package, so the persisted form is
+ *  stable). Pure. */
+fun serialiseCertCache(
+        cache: Map<String,
+            Pair<Long, List<String>>>): String =
+    cache.entries.sortedBy { it.key }
+        .joinToString("\n") {
+            "${it.key}|${it.value.first}|" +
+                it.value.second.joinToString(",") }
+
+/** The ONLY read path: certs for a package
+ *  are served solely when the cache holds
+ *  an entry for that package at EXACTLY
+ *  this versionCode — the (package,
+ *  version) pair that was itself verified.
+ *  Any other state (absent, older, newer)
+ *  is a miss and the caller re-verifies
+ *  from the install. Pure. */
+fun certCacheLookup(
+        cache: Map<String,
+            Pair<Long, List<String>>>,
+        packageName: String,
+        versionCode: Long): List<String>? {
+    val entry = cache[packageName] ?: return null
+    return if (entry.first == versionCode)
+        entry.second else null
+}
+
+/** The ONLY write path: an entry is
+ *  recorded solely when [verified] — the
+ *  pin check over THESE certs at THIS
+ *  version succeeded. A failed verification
+ *  REMOVES any entry for the package, so a
+ *  rejected install can never leave a
+ *  servable cert behind. Pure. */
+fun certCacheWithVerified(
+        cache: Map<String,
+            Pair<Long, List<String>>>,
+        packageName: String,
+        versionCode: Long,
+        certs: List<String>,
+        verified: Boolean):
+        Map<String, Pair<Long, List<String>>> {
+    val out = cache.toMutableMap()
+    if (verified && certs.isNotEmpty())
+        out[packageName] = versionCode to certs
+    else out.remove(packageName)
+    return out
+}
+
 fun logSyncAppReject(store: BookSyncStore, what: String) {
     // v156: dedupe — repeated identical rejections
     // refresh one line, never spam the log.
@@ -1113,15 +1237,53 @@ fun recordJoinOutcome(store: BookSyncStore,
 
 fun discoverVerifiedSiblings(ctx: Context,
                              store: BookSyncStore? = null):
-        List<EcosystemApp> =
+        List<EcosystemApp> {
+    // v237 (S-PERF-3): the cert cache rides
+    // the store when one is passed (the
+    // store-less settings call keeps the
+    // uncached path, exactly as before).
+    var cache = if (store != null)
+        parseCertCache(store.certCache)
+    else emptyMap()
+    var cacheDirty = false
+    val result =
     ecosystemSiblings(LAUNCHER_PACKAGE)
         .mapNotNull { app ->
-            val certs = installedCertsSha256(ctx,
-                app.packageName)
+            val version = if (store != null)
+                installedVersionCode(ctx,
+                    app.packageName) else -1L
+            val cached = if (version >= 0)
+                certCacheLookup(cache,
+                    app.packageName, version)
+            else null
+            val certs = cached
+                ?: installedCertsSha256(ctx,
+                    app.packageName)
             if (certs.isEmpty())
                 return@mapNotNull null
             val verified = verifyEcosystemAppAny(
                 app.packageName, certs)
+            if (store != null && version >= 0 &&
+                    (cached == null ||
+                        verified == null)) {
+                // Freshly fetched certs enter
+                // the cache ONLY through a
+                // successful verification of
+                // this (package, version); a
+                // FAILED verification — over
+                // fetched OR cached certs —
+                // evicts the package's entry,
+                // so a rejected install never
+                // leaves a servable cert behind.
+                val next = certCacheWithVerified(
+                    cache, app.packageName,
+                    version, certs,
+                    verified != null)
+                if (next != cache) {
+                    cache = next
+                    cacheDirty = true
+                }
+            }
             if (verified == null && store != null) {
                 logSyncRejectCode(store,
                     app.packageName,
@@ -1133,6 +1295,10 @@ fun discoverVerifiedSiblings(ctx: Context,
             }
             verified
         }
+    if (store != null && cacheDirty)
+        store.certCache = serialiseCertCache(cache)
+    return result
+}
 
 fun autoAppPeers(store: BookSyncStore):
         List<PairedDevice> =

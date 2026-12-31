@@ -409,6 +409,13 @@ val BACKUP_DEVICE_KEYS = setOf(
     "syncPlaceCardUsage", "syncPlaceCardSignal",
     "syncPlaceCardRegistered", "syncPlaceCardEnabled",
     "syncPlaceCardReconcileOutcome",
+    // v237 (S-PERF-3): the sync discovery cert
+    // cache — verified sibling signing-cert
+    // hashes keyed by versionCode. Per-device
+    // operational state (a cache of public
+    // certificates, re-derivable at any time),
+    // never exported.
+    "syncCertCache",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

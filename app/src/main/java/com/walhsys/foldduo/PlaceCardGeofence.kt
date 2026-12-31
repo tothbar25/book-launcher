@@ -106,6 +106,50 @@ fun electPlaceCardBackend(gmsPresentAndAvailable:
     if (gmsPresentAndAvailable) PlaceCardBackend.GMS
     else PlaceCardBackend.FRAMEWORK
 
+/** v237 (S-PERF-4, perf audit 1-A): whether
+ *  a reconcile cycle needs the GMS election
+ *  probe at all. The probe (two Class.forName
+ *  loads + a reflective availability invoke)
+ *  exists to label ADDS; a cycle whose plan
+ *  adds nothing cannot be affected by its
+ *  answer — the removals and the persisted
+ *  sets are backend-independent, and the
+ *  shipped registering backend is the
+ *  framework in every election state (the
+ *  GMS adapter is not shipped). Pre-v237
+ *  every reconcile paid the probe on the
+ *  main thread in onCreate, empty plans
+ *  included. The v232 rule stands for
+ *  non-empty plans: the probe is consulted
+ *  at registration time, never cached.
+ *  Pure. */
+fun placeCardElectionProbeNeeded(
+        addsPlanned: Int): Boolean = addsPlanned > 0
+
+/** v237 (S-PERF-4, perf audit 1-A/4-B): a
+ *  reconcile cycle's SIGNATURE — the full
+ *  input state a cycle derives from (the
+ *  master switch, the fine-permission
+ *  predicate, the desired id set, the
+ *  persisted registered set). Two cycles
+ *  with the same signature derive the same
+ *  plan; the birth dedupe keys on it, so a
+ *  settings flip, a permission change or a
+ *  fold change — each of which moves the
+ *  signature — can never be deduped away.
+ *  Pure. */
+fun placeCardReconcileSignature(
+        enabled: Boolean,
+        fineGranted: Boolean,
+        desiredIds: Set<String>,
+        registeredIds: Set<String>): String =
+    (if (enabled) "on" else "off") + "|" +
+        (if (fineGranted) "fine" else "nofine") +
+        "|" + desiredIds.sorted()
+            .joinToString(",") +
+        "|" + registeredIds.sorted()
+            .joinToString(",")
+
 /** The backend that actually registers: an elected
  *  GMS backend registers only when its adapter is
  *  ready AND its registration has not failed; in
@@ -332,6 +376,34 @@ object PlaceCardGeofence {
      *  while every transition is on the record. */
     @Volatile var lastCapabilityLegs: String = ""
 
+    /** v237 (S-PERF-4): the birth dedupe —
+     *  the signature + completion time of the
+     *  last SUCCESSFUL cycle in THIS process.
+     *  The audit's captured cold birth ran
+     *  reconcile twice ~27 ms apart in one
+     *  process (an activity recreation's
+     *  second onCreate) — the second cycle
+     *  re-derived the identical plan, re-paid
+     *  the election probe and re-published,
+     *  all ahead of the first frame. A repeat
+     *  call whose signature (master switch,
+     *  permission predicate, desired set,
+     *  registered set) is identical inside
+     *  the window skips straight to the
+     *  capability publish — the heartbeat's
+     *  process-start point — and does no
+     *  platform work. Any real change moves
+     *  the signature and runs in full, and a
+     *  FAILED cycle never arms the dedupe:
+     *  a failure is retried by the next
+     *  trigger, not remembered as health.
+     *  In-memory only, by design: a fresh
+     *  process's first cycle always runs. */
+    @Volatile private var lastCycleSignature:
+        String? = null
+    @Volatile private var lastCycleAtMs: Long = 0L
+    private const val DEDUPE_WINDOW_MS = 30_000L
+
     /** Play services presence + availability,
      *  detected at registration time: the
      *  Geofencing client class resolves and the
@@ -418,8 +490,43 @@ object PlaceCardGeofence {
             val (toAdd, toRemove) =
                 placeCardRegistrationPlan(desiredIds,
                     registeredIds)
+            // v237 (S-PERF-4): the birth
+            // dedupe — a repeat call whose
+            // signature (every input the plan
+            // derives from) is identical to
+            // the last successful cycle's,
+            // inside the window, skips to the
+            // capability publish and does no
+            // platform work. The audit's
+            // captured birth ran this cycle
+            // twice ~27 ms apart in one
+            // process for exactly this repeat.
+            val signature =
+                placeCardReconcileSignature(
+                    store.placeCardEnabled,
+                    placeCardFineGranted(ctx),
+                    desiredIds, registeredIds)
+            if (signature == lastCycleSignature &&
+                    System.currentTimeMillis() -
+                        lastCycleAtMs <
+                        DEDUPE_WINDOW_MS) {
+                publishPlaceCardCapability(ctx)
+                return
+            }
+            // v237 (S-PERF-4): the election
+            // probe is paid ONLY when the
+            // plan adds — an empty plan's
+            // backend label cannot affect
+            // anything, and the probe is two
+            // reflective class loads on the
+            // caller's thread (see the pure
+            // helper). Non-empty plans keep
+            // the v232 rule: consulted at
+            // registration time, never cached.
             val elected = electPlaceCardBackend(
-                gmsPresentAndAvailable(ctx))
+                placeCardElectionProbeNeeded(
+                    toAdd.size) &&
+                    gmsPresentAndAvailable(ctx))
             // The GMS adapter is not shipped in
             // this build (file header): the
             // registration backend is the framework
@@ -533,8 +640,23 @@ object PlaceCardGeofence {
             lastRegistrationOk =
                 placeCardRegistrationLive(desiredIds,
                     registeredIds) && lm != null
+            // v237 (S-PERF-4): arm the birth
+            // dedupe ONLY on a completed ok
+            // cycle — a failure is retried by
+            // the next trigger, never
+            // remembered as health.
+            if (ok) {
+                lastCycleSignature = signature
+                lastCycleAtMs =
+                    System.currentTimeMillis()
+            }
         } catch (e: Throwable) {
             lastRegistrationOk = false
+            // v237: an outer failure disarms
+            // the dedupe too — the next call
+            // re-derives in full rather than
+            // trusting a pre-failure signature.
+            lastCycleSignature = null
             // v236: even the outer failure is named
             // and persisted — the third swallow of
             // the v233 stack is gone.

@@ -6875,9 +6875,17 @@ fun AnalogueClockFace(size: androidx.compose.ui.unit.Dp, color: Color) {
 @Composable
 fun ClockWidget(prefs: Prefs? = null, scale: Float = 1f, onLongPress: () -> Unit = {}) {
     val clockContext = LocalContext.current
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date()
-        delay(60_000L - (System.currentTimeMillis() % 60_000L) + 50L) } }
+    // v237 (S-PERF-5): the shared process
+    // minute ticker (MinuteClock) — this
+    // widget no longer runs a private
+    // minute loop per instance, and the
+    // collection is STARTED-gated, so a
+    // stopped activity recomposes nothing.
+    // The displayed instant re-derives on
+    // every tick, at the same minute
+    // boundary + 50 ms phase as before.
+    val minuteTick = rememberMinuteTick()
+    val now = remember(minuteTick) { Date() }
     val time = SimpleDateFormat(
         if (android.text.format.DateFormat.is24HourFormat(clockContext))
             "HH:mm" else "h:mm", Locale.getDefault()).format(now)

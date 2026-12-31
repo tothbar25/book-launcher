@@ -599,10 +599,13 @@ fun ClockExtras(prefs: Prefs, scale: Float = 1f) {
     var alarmTick by remember { mutableStateOf(0) }
     // v61 battery: minute-aligned (was arbitrary-phase
     // 60s loop per ClockExtras instance).
-    LaunchedEffect(Unit) { while (true) {
-        val now = System.currentTimeMillis()
-        kotlinx.coroutines.delay(60_000L - now % 60_000L + 50L)
-        alarmTick++ } }
+    // v237 (S-PERF-5): the minute beat now
+    // rides the shared process ticker
+    // (MinuteClock) instead of a private loop
+    // per ClockExtras instance — one ticker
+    // for the process, STARTED-gated.
+    val minuteTick = rememberMinuteTick()
+    LaunchedEffect(minuteTick) { alarmTick++ }
     // v103: event-driven refresh — next-alarm-changed
     // broadcast + home resume, no polling. Setting an
     // alarm in Samsung Clock updates the glance at

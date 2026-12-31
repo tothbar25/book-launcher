@@ -127,6 +127,17 @@ object CrashGuard {
                     .joinToString(","))
                 .commit()
         } catch (e: Throwable) { }
+        // v237 (S-PERF-1): DiagLog is queued
+        // behind a background writer now (the
+        // perf fix) — a crash must not take the
+        // undrained lines with it. Force the
+        // queue onto disk here, bounded, before
+        // the handler hands back to the system
+        // and the process dies: the lines that
+        // led to this crash are the evidence
+        // the record exists to sit beside.
+        try { DiagLog.flushBounded(context) }
+        catch (e: Throwable) { }
     }
 
     /** v216: recorded crash times (epoch ms, oldest

@@ -22,40 +22,260 @@ import java.util.Locale
  *  exists to answer ONE question per entry
  *  on Barney's device, not as a general
  *  logging framework. */
+/** v237 (S-PERF-1, perf audit 4-A — the
+ *  audit's largest single conviction): the
+ *  writer core, pure java.io so the JVM suite
+ *  executes it end to end. Pre-v237 EVERY
+ *  DiagLog.log call paid, on the caller's
+ *  thread (the main thread included): open +
+ *  append + a readLines() of the WHOLE file +
+ *  a conditional full rewrite — a single cold
+ *  birth emitted ~15 lines inside 180 ms, each
+ *  one a read-the-whole-file flash operation
+ *  interleaved with start-up work, and
+ *  instrumented overlay paths logged
+ *  mid-gesture the same way.
+ *
+ *  The core inverts who pays: log() only
+ *  enqueues (a lock, an add, a signal); ONE
+ *  background writer drains the queue in
+ *  FIFO order — a single queue, so the
+ *  file's order is the enqueue order,
+ *  globally, which is stronger than the
+ *  per-tag ordering the instruments rely on.
+ *  The trim (keep the newest MAX_LINES) runs
+ *  on the writer, at most once per drain
+ *  batch that crosses the cap, and re-reads
+ *  the file before rewriting so lines another
+ *  process appended since this core started
+ *  are merged, never clobbered — the
+ *  pre-v237 path re-read+rewrote on EVERY
+ *  line from EVERY process, so this is
+ *  strictly safer than what it replaces.
+ *  Contents, cap and format are unchanged:
+ *  after any drain the file holds exactly
+ *  the newest MAX_LINES lines, as before.
+ *
+ *  [flush] drains synchronously on the
+ *  caller's thread (recent() uses it, so a
+ *  line logged a breath before a Share is
+ *  in the file the share reads — the old
+ *  synchronous path's guarantee).
+ *  [flushBounded] is the crash path's door:
+ *  it takes the drain lock only if it frees
+ *  within the timeout, so a dying process
+ *  can force its queued lines onto disk
+ *  without ever hanging on a stuck writer. */
+class DiagLogCore(private val target: File) {
+    companion object {
+        const val MAX_LINES = 200
+    }
+
+    private val lock =
+        java.util.concurrent.locks.ReentrantLock()
+    private val notEmpty = lock.newCondition()
+    private val queue = ArrayDeque<String>()
+    /** Lines believed in the file; -1 until
+     *  the first drain counts them. Guarded
+     *  by [lock]. */
+    private var knownCount = -1
+
+    /** Enqueue one fully-formatted line.
+     *  Never does I/O, never throws. */
+    fun enqueue(line: String) {
+        try {
+            lock.lock()
+            try {
+                queue.addLast(line)
+                notEmpty.signal()
+            } finally { lock.unlock() }
+        } catch (e: Throwable) { }
+    }
+
+    /** Lines waiting to be written. */
+    fun pending(): Int {
+        lock.lock()
+        try { return queue.size }
+        finally { lock.unlock() }
+    }
+
+    /** Append every queued line to the file
+     *  (FIFO), then trim to the newest
+     *  MAX_LINES if the cap is crossed.
+     *  Caller holds [lock]. Returns the
+     *  number of lines appended. */
+    private fun drainLocked(): Int {
+        if (queue.isEmpty()) return 0
+        if (knownCount < 0) {
+            knownCount = try {
+                if (target.exists())
+                    target.readLines().size else 0
+            } catch (e: Throwable) { 0 }
+        }
+        val batch = queue.toList()
+        queue.clear()
+        target.parentFile?.mkdirs()
+        target.appendText(batch.joinToString(
+            "\n", postfix = "\n"))
+        knownCount += batch.size
+        if (knownCount > MAX_LINES) {
+            // Re-read before rewriting: another
+            // process may have appended since
+            // this core's count was taken; the
+            // newest MAX_LINES of the FILE as it
+            // stands is the trim, so nothing a
+            // sibling process wrote is lost here.
+            val lines = target.readLines()
+            if (lines.size > MAX_LINES) {
+                target.writeText(lines.takeLast(
+                    MAX_LINES).joinToString(
+                    "\n", postfix = "\n"))
+                knownCount = MAX_LINES
+            } else knownCount = lines.size
+        }
+        return batch.size
+    }
+
+    /** One writer-thread step: block until a
+     *  line is queued, then drain. I/O
+     *  failures are swallowed (diagnostics
+     *  must not kill their own writer); the
+     *  batch is already dequeued, matching
+     *  the old path's best-effort append. */
+    fun writerStep() {
+        lock.lock()
+        try {
+            while (queue.isEmpty())
+                notEmpty.await()
+            try { drainLocked() }
+            catch (e: Throwable) { }
+        } catch (e: InterruptedException) {
+            // Daemon writer: an interrupt just
+            // re-enters the loop at the caller.
+        } finally { lock.unlock() }
+    }
+
+    /** Drain synchronously on the caller's
+     *  thread. Returns lines appended. */
+    fun flush(): Int {
+        lock.lock()
+        try { return drainLocked() }
+        finally { lock.unlock() }
+    }
+
+    /** The crash path's drain: like [flush],
+     *  but never waits longer than
+     *  [timeoutMs] for the drain lock — a
+     *  process on its way out must not hang
+     *  behind a stuck writer. True when the
+     *  queue is empty afterwards (drained
+     *  here, or already drained by the
+     *  writer). */
+    fun flushBounded(timeoutMs: Long): Boolean {
+        val got = try {
+            lock.tryLock(timeoutMs,
+                java.util.concurrent.TimeUnit
+                    .MILLISECONDS)
+        } catch (e: InterruptedException) { false }
+        if (!got) return false
+        try {
+            try { drainLocked() }
+            catch (e: Throwable) { }
+            return queue.isEmpty()
+        } finally { lock.unlock() }
+    }
+}
+
 object DiagLog {
     private const val DIR = "diag"
     private const val NAME = "diag-log.txt"
-    private const val MAX_LINES = 200
+
+    @Volatile private var core: DiagLogCore? = null
 
     private fun file(context: Context): File =
         File(File(context.filesDir, DIR)
             .apply { mkdirs() }, NAME)
 
+    /** The process's one writer core,
+     *  created (with its daemon writer
+     *  thread) on first use. The file is
+     *  resolved from the application context,
+     *  so every caller in the process drains
+     *  into the same queue. */
+    private fun core(context: Context): DiagLogCore {
+        core?.let { return it }
+        synchronized(this) {
+            core?.let { return it }
+            val created = DiagLogCore(
+                file(context.applicationContext))
+            val writer = Thread {
+                while (true) {
+                    try { created.writerStep() }
+                    catch (e: Throwable) { }
+                }
+            }
+            writer.name = "book-diag-writer"
+            writer.isDaemon = true
+            writer.start()
+            core = created
+            return created
+        }
+    }
+
     /** Append one line (timestamped). Never
      *  throws — diagnostics must not be able
-     *  to break the surface they observe. */
+     *  to break the surface they observe.
+     *  v237 (S-PERF-1): the line is ENQUEUED,
+     *  not written — the background writer
+     *  (see DiagLogCore) owns the file I/O
+     *  now, so no caller thread, the main
+     *  thread included, ever pays flash I/O
+     *  for a diagnostics line. The logcat
+     *  mirror stays synchronous, as before. */
     fun log(context: Context, line: String) {
         try {
             val stamp = SimpleDateFormat(
                 "yyyy-MM-dd HH:mm:ss.SSS",
                 Locale.UK).format(Date())
-            val f = file(context)
-            f.appendText("[$stamp] $line\n")
-            // Bound the file: keep the newest
-            // MAX_LINES lines.
-            val lines = f.readLines()
-            if (lines.size > MAX_LINES)
-                f.writeText(lines.takeLast(MAX_LINES)
-                    .joinToString("\n", postfix = "\n"))
+            core(context).enqueue("[$stamp] $line")
         } catch (e: Throwable) { }
         try {
             android.util.Log.i("BookDiag", line)
         } catch (e: Throwable) { }
     }
 
+    /** Drain the queue onto disk NOW, on the
+     *  caller's thread. Used by [recent] so a
+     *  share reads what was just logged. */
+    fun flush(context: Context) {
+        try { core(context).flush() }
+        catch (e: Throwable) { }
+    }
+
+    /** v237 (S-PERF-1): the crash path's
+     *  flush — CrashGuard calls this before
+     *  the process dies, so every diagnostics
+     *  line queued up to the crash is on disk
+     *  beside the crash record (the geofence
+     *  conviction of v236 rode on exactly
+     *  these lines surviving). Bounded: if
+     *  the writer cannot be reached within
+     *  [timeoutMs] the call returns instead
+     *  of hanging a dying process. */
+    fun flushBounded(context: Context,
+                     timeoutMs: Long = 1500L):
+            Boolean = try {
+        core(context).flushBounded(timeoutMs)
+    } catch (e: Throwable) { false }
+
     /** The log's current contents ("" when
-     *  nothing has been recorded). */
+     *  nothing has been recorded). Flushes
+     *  first: the pre-v237 path wrote
+     *  synchronously, so a reader always saw
+     *  every line logged before it — that
+     *  guarantee is kept. */
     fun recent(context: Context): String = try {
+        flush(context)
         file(context).takeIf { it.exists() }
             ?.readText() ?: ""
     } catch (e: Throwable) { "" }

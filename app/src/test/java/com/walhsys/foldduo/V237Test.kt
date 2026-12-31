@@ -65,7 +65,7 @@ class V237Test {
         lines.forEach { core.enqueue(it) }
         core.flush()
         assertEquals(lines, f.readLines())
-        assertEquals(0, core.pendingCount())
+        assertEquals(0, core.pending())
     }
 
     /** (2) THE INSTRUMENT PIN (commission):
@@ -79,28 +79,29 @@ class V237Test {
     @Test fun diagLogEmitsReconcileLinesInOrder() {
         val f = tempDiagFile()
         val core = DiagLogCore(f)
-        core.enqueue("placecard " +
-            placeCardReconcileDiagLine(
-                enabled = true,
-                backgroundGranted = true,
-                desiredCount = 1,
-                registeredCount = 0))
-        core.enqueue("placecard " +
-            placeCardAddDiagLine(
-                "place-tesco-poole", true))
-        core.enqueue("placecard " +
-            placeCardReconcileDoneDiagLine(
-                ok = true, added = 1,
-                removed = 0, kept = 0))
+        // The exact lines reconcile() logs, in
+        // its order: entry, per-place add,
+        // done (the builders are the v236
+        // instruments, unchanged).
+        core.enqueue(placeCardReconcileDiagLine(
+            desired = 1, adds = 1, removes = 0,
+            backend = PlaceCardBackend.FRAMEWORK,
+            lmPresent = true))
+        core.enqueue(placeCardAddDiagLine(
+            "place-tesco-poole", true, null))
+        core.enqueue(placeCardReconcileDoneDiagLine(
+            ok = true, persisted = 1,
+            desired = 1, error = null))
         core.flush()
         val got = f.readLines()
         assertEquals(3, got.size)
         assertTrue(got[0].startsWith(
-            "placecard reconcile"))
+            "placecard-reconcile desired=1"))
         assertTrue(got[1].contains(
-            "add place-tesco-poole"))
-        assertTrue(got[2].contains(
-            "reconcile-done"))
+            "placecard-add ok " +
+                "id=place-tesco-poole"))
+        assertTrue(got[2].startsWith(
+            "placecard-reconcile-done ok=true"))
     }
 
     /** (3) The cap holds exactly as the old
@@ -158,13 +159,13 @@ class V237Test {
     @Test fun diagLogWriterDrainsQueue() {
         val f = tempDiagFile()
         val core = DiagLogCore(f)
-        val stop = java.util.concurrent
-            .atomic.AtomicBoolean(false)
+        // writerStep() blocks until a line is
+        // queued, then drains — the daemon
+        // writer thread's whole loop.
         val writer = Thread {
-            while (!stop.get()) {
-                if (!core.writerStep()) {
-                    Thread.sleep(5)
-                }
+            while (true) {
+                try { core.writerStep() }
+                catch (e: Throwable) { break }
             }
         }
         writer.isDaemon = true
@@ -182,8 +183,6 @@ class V237Test {
             }
             Thread.sleep(20)
         }
-        stop.set(true)
-        writer.join(2_000)
         assertEquals(listOf("via-writer-1",
             "via-writer-2"), got)
     }
@@ -199,7 +198,7 @@ class V237Test {
         core.enqueue("crash-1")
         core.enqueue("crash-2")
         assertTrue(core.flushBounded(2_000))
-        assertEquals(0, core.pendingCount())
+        assertEquals(0, core.pending())
         assertEquals(listOf("crash-1", "crash-2"),
             f.readLines())
     }
@@ -247,8 +246,8 @@ class V237Test {
     @Test fun vaultWatchInputsAreTheWakeTuple() {
         val base = vaultWatchInputs(
             screenInteractive = true,
-            capsuleTargetShown = false,
-            vaultForeground = false)
+            capsuleShown = false,
+            suppressionActive = false)
         assertEquals(base, vaultWatchInputs(
             true, false, false))
         assertTrue(base != vaultWatchInputs(
@@ -261,16 +260,19 @@ class V237Test {
         // the settled v202 one: screen on,
         // nothing shown, no suppression is
         // the Idle state the suspension
-        // serves.
+        // serves; screen off waits; a shown
+        // capsule or an active suppression
+        // queries.
         assertEquals(VaultWatchTick.Idle,
-            vaultWatchTick(
-                screenInteractive = base
-                    .screenInteractive,
-                screenOffBroadcastSeen = false,
-                capsuleShown = base
-                    .capsuleTargetShown,
-                suppressionActive = base
-                    .vaultForeground))
+            vaultWatchTick(base.screenInteractive,
+                base.capsuleShown,
+                base.suppressionActive))
+        assertEquals(VaultWatchTick.WaitScreenOff,
+            vaultWatchTick(false, false, false))
+        assertEquals(VaultWatchTick.Query,
+            vaultWatchTick(true, true, false))
+        assertEquals(VaultWatchTick.Query,
+            vaultWatchTick(true, false, true))
     }
 
     /** (9) SOURCE PIN: the loop's Idle
@@ -288,7 +290,9 @@ class V237Test {
         assertTrue(loop.contains(
             "VaultWatchTick.Idle ->"))
         assertTrue(loop.contains(
-            "snapshotFlow { vaultWatchInputs("))
+            "snapshotFlow {"))
+        assertTrue(loop.contains(
+            "vaultWatchInputs("))
         assertTrue(loop.contains(
             ".first { it != entry }"))
         assertEquals(1,

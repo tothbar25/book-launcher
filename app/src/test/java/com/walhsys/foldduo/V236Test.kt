@@ -262,11 +262,11 @@ class V236Test {
     }
 
     /** Item 11: the standing version pin. */
-    @Test fun versionIs236() {
-        assertEquals(242, CURRENT_VERSION_CODE)
-        assertEquals("0.236.0",
+    @Test fun versionIs237() {
+        assertEquals(243, CURRENT_VERSION_CODE)
+        assertEquals("0.237.0",
             changelogEntries.first().version)
-        assertEquals(242,
+        assertEquals(243,
             changelogEntries.first().code)
     }
 }

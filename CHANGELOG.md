@@ -5,6 +5,103 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.237.0 (243)
+
+The performance & battery build, from the fleet audit of 31 December
+(`audits/launcher-perf-battery-audit-2026-12-31.md`). Five convicted
+costs removed; no behaviour change anywhere — the capsule, the clocks,
+the sync trust and the place-card instruments all work exactly as
+before, they just stop paying for work nobody sees. The audit's
+headline stands: on the 30 December battery screen the Launcher was
+already the most proportionate Boo(k) app (2.7% for 34 minutes of
+screen time); this build removes the costs the code still carried.
+
+- **S-PERF-1 — the diagnostics log no longer does file I/O on the
+  caller's thread.** All 48 `DiagLog.log` call sites used to open the
+  log file, append one line and read the WHOLE file back (rewriting it
+  on trim) synchronously — including ~15 lines inside the 180 ms
+  cold-birth window, several on the main thread. `DiagLog` now enqueues
+  onto a single background writer (`DiagLogCore`: one FIFO queue, one
+  daemon thread, amortised trim that re-reads before rewriting so a
+  second process's appends merge instead of being clobbered). Order is
+  preserved globally — stronger than the old per-tag order — and the
+  200-line cap is unchanged. No line the old path kept can be lost:
+  `recent()` flushes before reading (the settings card keeps its
+  synchronous guarantee), and the crash path is explicit —
+  `CrashGuard.record` ends with a bounded synchronous flush
+  (`flushBounded`, 1.5 s) so a dying process still lands its lines.
+  V237Test executes the writer against real files: order, the cap,
+  concurrent producers, the writer-thread drain, the bounded flush,
+  the foreign-append merge, and the v236 geofence reconcile lines
+  (entry → add → done) landing in order through the new plumbing.
+- **S-PERF-2 — the capsule's Vault watch stops polling while idle.**
+  `vaultWatchLoop` woke every 700 ms whenever the screen was on —
+  ~5,140 wakeups an hour — even with no capsule shown, just to
+  re-decide "nothing to do". The Idle branch now suspends on a
+  snapshot flow of exactly the inputs the decision reads (screen
+  state, a capsule target existing, the Vault in front) and wakes only
+  when one of them changes: zero periodic wakeups while idle. The
+  700 ms cadence survives ONLY in the Query state (the foreground-app
+  question genuinely needs polling), in its pre-v237 shape, and the
+  screen-off branch is untouched (the v202 fix). The capsule's visible
+  behaviour is unchanged; the watch decision itself
+  (`vaultWatchTick`) is not modified.
+- **S-PERF-3 — sync discovery stops re-hashing every sibling's
+  certificate on every kick.** Discovery kicks arrive at every fleet
+  process start, and each one fetched and SHA-256-hashed all six
+  siblings' signing certificates. Discovery now keeps a
+  version-keyed cache: the verified certs are served only for the
+  exact (package, versionCode) they were verified for — the same pass
+  already fetched each sibling's PackageInfo, so the key costs one
+  plain `getPackageInfo` per sibling while versions are unchanged.
+  A changed version always re-verifies; a failed verification evicts
+  the entry; the live PROVE/handshake path never reads the cache (it
+  still fetches the claimed app's certs fresh). One new device-class
+  preference (`syncCertCache`, classified in backup export like the
+  rest of the sync state). Residual, stated plainly: an entry is
+  keyed by versionCode, so a same-versionCode reinstall under a
+  different signer would be served the old certs at DISCOVERY level
+  only — discovery gates probes and the headline; actual trust still
+  requires the live signed ECDH handshake, which re-checks certs
+  fresh. Pinned by V237Test items 10–12.
+- **S-PERF-4 — one reconcile per cold birth, and no election probe on
+  empty plans.** The rig measured the before: two no-op reconciles in
+  one birth (1 ms and 2 ms) plus a third in the sibling process, each
+  also paying the reflective Play-services election probe even when
+  the plan was empty. Two fixes: the probe now runs only when the
+  plan would actually register something
+  (`placeCardElectionProbeNeeded`), keeping the v232 rule (probe at
+  registration time, never cached) for non-empty plans; and a
+  completed cycle's input signature is remembered for 30 s, so an
+  identical trigger inside the window re-publishes the capability and
+  returns without platform work. A failed cycle clears the signature —
+  the next trigger retries in full. The dedupe is in-memory and
+  per-process, stated plainly: a fresh process's first cycle always
+  runs in full. After-numbers: the probe skip and the dedupe are
+  pinned by executed pure tests (V237Test items 13–15); the rig
+  re-measurement of the birth sequence is named outstanding in the
+  HANDOVER (the emulator's geofence evaluator gap from v236 is
+  unchanged; the birth reconcile lines themselves are DiagLog output
+  and the after-state is readable from them on the next rig pass).
+- **S-PERF-5 — one shared minute ticker.** The home clock (per
+  composed instance: home, left panel, wizard and settings previews)
+  and the glance's alarm tick each ran their own minute-aligned loop,
+  and none was lifecycle-gated — they ticked and recomposed while the
+  activity was stopped. Both now ride `MinuteClock`: one ticker loop
+  per process publishing the current minute, collected STARTED-gated
+  via `repeatOnLifecycle`, so a stopped activity recomposes nothing
+  and a resumed one replays the current minute at once. The phase is
+  the settled one both loops used (minute boundary + 50 ms), pinned
+  by V237Test item 16 — the clocks still change on the minute.
+- Out of scope, per the audit: the hinge-angle listener (observed,
+  minor; phone data decides) and the derived-home snapshot `commit()`
+  (accepted cost, deliberate v220 ruling) are untouched. BookCore
+  stays 0.18.1 — frozen vectors re-verified byte-identical at seal.
+  One disclosed test re-oracle beyond the version pins:
+  `V136ExportTest`'s preference-key counts move DEVICE 82→83 /
+  KNOWN 231→232 for the new `syncCertCache` key (the classification
+  test itself stays in the named baseline, its message unchanged).
+
 ## 0.236.0 (242)
 
 **Place cards: no more silent failures.** The

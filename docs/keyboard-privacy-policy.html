@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boo(k) Keyboard — Privacy Policy</title>
+<style>body{font-family:system-ui,sans-serif;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.55;color:#1c1c22}h1{color:#3730a3}</style></head>
+<body><h1>Boo(k) Keyboard — Privacy Policy</h1>
+<p><strong>App:</strong> Boo(k) Keyboard (<code>com.walhsys.bookkeyboard</code>)<br>
+<strong>Developer:</strong> MrBarneyT (Barnabas Toth)<br>
+<strong>Contact:</strong> tothbar25@gmail.com<br>
+<strong>Effective date:</strong> [to be set on publication]</p>
+
+<h2>The short version</h2>
+<p>Boo(k) Keyboard is built so that what you type stays on your device. Typing, prediction, correction and learning all run on the device. There is no account, no advertising, no analytics and no tracking, and we operate no server that receives your typing. The only times the app uses the network at all are the three user-started cases listed under "Network use" below.</p>
+
+<h2>On your device only</h2>
+<ul>
+<li><strong>Typing and learning.</strong> Words you type are processed on the device to offer completions and corrections. The keyboard keeps bounded, decaying aggregates (word scores and counts — not transcripts of what you wrote) and the words and phrases you deliberately save. Phrases are kept only when you explicitly save them. Your learned data is stored in the app's private storage, encrypted at rest, and is never transmitted to us.</li>
+<li><strong>Secure fields.</strong> In password, PIN, one-time-code and payment fields, and in any field an app marks "no personalised learning", the keyboard does not learn, does not offer personalised suggestions, does not capture the clipboard and does not write to the dictionary. The same applies in any app you mark "never learn" in the keyboard's own settings, and whenever you pause learning yourself; the keyboard shows plainly when it is in this private state.</li>
+<li><strong>Clipboard.</strong> Clipboard history is off unless you switch it on. It is stored on the device only; sensitive clips are excluded, unpinned clips expire after one hour and are cleared when the device restarts, and nothing is ever captured from a secure field.</li>
+<li><strong>Crash records.</strong> Kept on the device only, and they leave the device only if you choose to share them yourself from Diagnostics. There is no automatic crash or usage reporting.</li>
+<li><strong>Passwords and codes.</strong> The keyboard stores no passwords or two-factor secrets. If you use Intent Vault, the keyboard can offer a fill chip in a sign-in field; the secret stays in Vault, is released only after Vault's own fingerprint/PIN step-up when you tap the chip, and is never learned, logged, copied to the clipboard or synced by the keyboard.</li>
+</ul>
+
+<h2>Sync</h2>
+<p>Boo(k) apps on the same device recognise each other automatically by their signing certificates. If you pair your own devices, the keyboard can sync — end-to-end encrypted, between your devices only — your explicit dictionary entries, saved phrases and shortcuts, language/layout/theme/toolbar preferences, and Intent concept counts and feedback. It never syncs raw typed text, anything from a secure field, or any secret. We receive none of it.</p>
+
+<h2>Network use — the complete list</h2>
+<ul>
+<li><strong>GIF search (KLIPY).</strong> The GIF module is off by default. If you switch it on and use the GIF panel, the search words you type <em>inside that panel</em> — and the panel's trending-GIF requests — are sent over HTTPS to KLIPY, the GIF provider, so it can return results. Your keystrokes in any other app or field are never transmitted. <a href="https://klipy.com/support/privacy-policy">KLIPY's own privacy policy</a> applies to those requests.</li>
+<li><strong>ML Kit model downloads.</strong> Some on-device ML panels (translation, handwriting ink) need a language model. A model downloads only when you tap Download, from Google's ML Kit service; translation and recognition then run on your device. The text-recognition model ships inside the app.</li>
+<li><strong>Voice input.</strong> If you tap the microphone, voice input is handed to your device's own speech-recognition service. That service may process audio on its own servers under its own privacy policy. The keyboard itself records nothing and stores nothing, and voice is never offered in secure fields.</li>
+<li><strong>Google Play.</strong> The app is delivered and updated by Google Play. Voluntary "Support Boo(k)" tips are not live in this version; if they become available, payment will be handled by Google Play Billing and we will never see your payment details.</li>
+</ul>
+
+<h2>An honest limit</h2>
+<p>Every keyboard can only respect the field types that apps declare. If a dishonest app presents a password field as ordinary text, what you type into it is treated as ordinary text — by this keyboard and by every other. Only install Boo(k) Keyboard from its official Google Play listing: the keyboard's core is open source (MPL-2.0), and impostor copies under lookalike names are not ours.</p>
+
+<h2>Your control</h2>
+<p>Settings → Intent Engine → Privacy → <strong>Wipe my data</strong> offers three levels: forget what the Intent Engine learned; wipe synced data per category; or wipe everything and start again. Deletion on the device is immediate; there is no account and no server copy to delete. Uninstalling the app removes its on-device data (Android backup of the app is disabled).</p>
+
+<h2>Children</h2>
+<p>Boo(k) Keyboard is not directed at children.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the updated version will be published at this address with a new effective date.</p>
+</body></html>

@@ -622,9 +622,11 @@ class V228Test {
      *  0.11.0 -> 0.12.0 when ExtractionCore
      *  landed mid-build; re-oracled here and
      *  in the older pins, disclosed in the
-     *  v229 HANDOVER. */
-    @Test fun coreVersionFoldedTo0120() {
-        assertEquals("0.18.1",
+     *  v229 HANDOVER.
+     *  v238 (S-CORE-0200): renamed + re-oracled
+     *  to the 0.20.0 freeze with the family. */
+    @Test fun coreVersionIs0200() {
+        assertEquals("0.20.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 }

@@ -668,12 +668,15 @@ class V237Test {
 
     // ---------- build pin ----------
 
-    /** (18) The standing build pin. */
-    @Test fun versionIs237() {
-        assertEquals(243, CURRENT_VERSION_CODE)
-        assertEquals("0.237.0",
+    /** (18) The standing build pin.
+     *  v238: renamed from versionIs237 — same
+     *  current-build pin, same precedent,
+     *  disclosed in the v238 HANDOVER. */
+    @Test fun versionIs238() {
+        assertEquals(244, CURRENT_VERSION_CODE)
+        assertEquals("0.238.0",
             changelogEntries.first().version)
-        assertEquals(243,
+        assertEquals(244,
             changelogEntries.first().code)
     }
 }

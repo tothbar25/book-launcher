@@ -648,8 +648,8 @@ class V227Test {
     /** S-CORE: the shipped core version, pinned
      *  by this build's own test as well as the
      *  five renamed pins. */
-    @Test fun coreVersionIs0110() {
-        assertEquals("0.18.1",
+    @Test fun coreVersionIs0200() {
+        assertEquals("0.20.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

@@ -244,8 +244,8 @@ class V226Test {
      *  core rule. Same reconciliation as every
      *  prior bump, disclosed in the v227
      *  HANDOVER. */
-    @Test fun coreVersionIs0110() {
-        assertEquals("0.18.1",
+    @Test fun coreVersionIs0200() {
+        assertEquals("0.20.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 243; versionName = "0.237.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 244; versionName = "0.238.0" }
     // v196 (Step 5.1): the shared core is compiled INTO this
     // app from its single home outside this repo
     // (~/workspace/ecosystem/shared-core/kotlin — modules
@@ -45,7 +45,17 @@ android {
                 // BookCrypto surface, consumed on the same
                 // pattern. (BookCrypto delegates to
                 // RendezvousCore's Ed25519, hence both.)
-                "../../ecosystem/shared-core/kotlin/security-core/src/main/kotlin")
+                "../../ecosystem/shared-core/kotlin/security-core/src/main/kotlin",
+                // v238 (S-CORE-0200): the weather
+                // module (WeatherCore, core 0.20.0) —
+                // the seventh module on the same
+                // source-set pattern. Pure contract
+                // (provider shape, rounding door,
+                // disclosure, fetch plan, parsing,
+                // outlook); the OS side (fetch,
+                // cache, toggle UI) is the app's
+                // WeatherAdapter.kt.
+                "../../ecosystem/shared-core/kotlin/weather/src/main/kotlin")
         }
     }
     // v54: debug signing key persisted in the project. The

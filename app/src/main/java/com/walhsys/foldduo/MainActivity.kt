@@ -660,6 +660,25 @@ class Prefs(context: Context) {
         intentEngineEnabled = v
         sp.edit().putBoolean(IntentStore.ENABLED_KEY, v).apply()
         SuggestionRefresh.tick++ }
+    // v238 (S-WEATHER-ADAPTER): the WeatherCore
+    // source toggle (BookCore 0.20.0). The key is
+    // the core's WEATHER_ENABLED_KEY ("weatherEnabled")
+    // and the default is the core's
+    // WEATHER_SOURCE_DEFAULT_ENABLED — false,
+    // always: weather is the only source where
+    // anything leaves the device, so its opt-in
+    // is the user's own act on this device. The
+    // key is classified DEVICE in Backup.kt (the
+    // PlaceCard master-switch precedent): the
+    // forecast and the place never sync, so the
+    // opt-in does not travel either. V238Test
+    // pins this literal pair against the core
+    // constants.
+    var weatherEnabled by mutableStateOf(
+        sp.getBoolean("weatherEnabled", false)); private set
+    fun updateWeatherEnabled(v: Boolean) {
+        weatherEnabled = v
+        sp.edit().putBoolean("weatherEnabled", v).apply() }
     var intentPausedUntil by mutableStateOf(
         sp.getLong(IntentStore.PAUSED_UNTIL_KEY, 0L)); private set
     fun updateIntentPausedUntil(v: Long) {
@@ -18554,6 +18573,13 @@ fun SettingsScreen(prefs: Prefs, isDefaultHome: Boolean, homeStatusMessage: Stri
             intentPage == "learning")
             SettingsCard("ai", "For now & learning") {
             IntentEngineSettings(prefs)
+            // v238 (S-WEATHER-ADAPTER): the
+            // WeatherCore source — its disclosure,
+            // its own toggle (off by default), the
+            // place routes and the outlook live
+            // here, under the Intent Engine menu
+            // (§4 placement), in WeatherAdapter.kt.
+            WeatherSettingsSection(prefs)
             // v195 (blueprint L3): learning's ONE home —
             // the outside-launcher learning sources live
             // here too, not on a separate leaf.

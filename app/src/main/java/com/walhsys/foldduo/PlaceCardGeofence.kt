@@ -74,6 +74,21 @@ import com.walhsys.bookcore.sync.PlaceCardBinding
  * time. The registration call itself is fixed
  * by S3 of the same build, on the evidence the
  * S1 instrument names (see HANDOVER v236).
+ *
+ * v238 (S-GEO-REMOVE): the v236 fix was never
+ * mirrored to the REMOVE side — the removal
+ * lookup (reconcile branch + unregisterAll)
+ * passed FLAG_NO_CREATE alone, and on Android
+ * 12+ the mutability requirement applies to
+ * the creation call itself, lookups included,
+ * so every remove threw and tombstoned places
+ * kept live platform alerts (convicted on the
+ * rig in the 31 Dec combined session, named by
+ * the v236 instrument in one cycle). Both
+ * removal sites now build through
+ * placeCardRemovalFlags() and
+ * placeCardTriggerRequestCode() — the identity
+ * argument lives on the flags helper.
  */
 
 enum class PlaceCardBackend { FRAMEWORK, GMS }
@@ -223,6 +238,64 @@ fun placeCardRegisteredIds(persisted: String):
         Set<String> =
     persisted.lines().map { it.trim() }
         .filter { it.isNotBlank() }.toSet()
+
+/** v238 (S-GEO-REMOVE): the trigger PendingIntent's
+ *  request code — derived from the record id
+ *  alone, and derived IDENTICALLY on the
+ *  registration side and the removal side: the
+ *  request code is part of the platform identity
+ *  the removal lookup must match, so the two
+ *  sides may never derive it differently. Pure;
+ *  executed by V238Test. */
+fun placeCardTriggerRequestCode(recordId: String):
+        Int = recordId.hashCode()
+
+/** v238 (S-GEO-REMOVE): the registration
+ *  construction's flags — update-in-place plus
+ *  MUTABLE (v236 S3: the platform fills in the
+ *  proximity-entering extra when the alert
+ *  fires, so the intent must be mutable).
+ *  Extracted so the removal side's mutability
+ *  can be pinned EQUAL to this construction's
+ *  (V238Test). Pure. */
+fun placeCardRegistrationFlags(): Int =
+    PendingIntent.FLAG_UPDATE_CURRENT or
+        PendingIntent.FLAG_MUTABLE
+
+/** v238 (S-GEO-REMOVE): the removal lookup's
+ *  flags — NO_CREATE (an absent alert mints
+ *  nothing) plus the SAME mutability the record
+ *  was created with. Why the mutability bit is
+ *  required at all: on Android 12+ the
+ *  mutability-flag requirement applies to the
+ *  PendingIntent CREATION CALL ITSELF, NO_CREATE
+ *  lookups included — v237's removal branch
+ *  passed FLAG_NO_CREATE alone and every remove
+ *  threw IllegalArgumentException ("FLAG_IMMUTABLE
+ *  or FLAG_MUTABLE must be specified"), leaving
+ *  tombstoned places' platform alerts live.
+ *  Why MUTABLE and not IMMUTABLE — the identity
+ *  argument: a PendingIntent's identity is its
+ *  Intent.filterEquals components (component,
+ *  action, data, type, categories) plus the
+ *  request code; EXTRAS ARE NOT IDENTITY, and
+ *  the mutability flag is not part of matching
+ *  either. The registration intent and this
+ *  lookup agree on component, action and
+ *  request code and differ only by the absent
+ *  placeId extra, so the lookup retrieves the
+ *  registration's record. Matching the creation
+ *  mutability keeps that true under BOTH
+ *  identity theories (if mutability ever were
+ *  part of matching, equal mutability still
+ *  matches) — while FLAG_IMMUTABLE risks a null
+ *  lookup under that second theory, and a null
+ *  here reads as "removed": the id would leave
+ *  the persisted set while the platform alert
+ *  stayed live. Pure; executed by V238Test. */
+fun placeCardRemovalFlags(): Int =
+    PendingIntent.FLAG_NO_CREATE or
+        PendingIntent.FLAG_MUTABLE
 
 /** Whether registration is LIVE (pure): the
  *  persisted registered set covers the whole
@@ -456,10 +529,15 @@ object PlaceCardGeofence {
         // platform is the only sender, and the
         // platform is exactly who must write to
         // it.
+        // v238 (S-GEO-REMOVE): the request code
+        // and flags come from the shared pure
+        // helpers, so the removal side's lookup
+        // derives them identically by
+        // construction (see placeCardRemovalFlags
+        // for the identity argument).
         return PendingIntent.getBroadcast(ctx,
-            reg.recordId.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                PendingIntent.FLAG_MUTABLE)
+            placeCardTriggerRequestCode(reg.recordId),
+            intent, placeCardRegistrationFlags())
     }
 
     /** Reconcile the registered set against the
@@ -547,20 +625,34 @@ object PlaceCardGeofence {
                 for (id in toRemove) {
                     // A removal needs only the intent
                     // identity: rebuild it from the id.
-                    // (PendingIntent identity is
-                    // flag-independent — the lookup
-                    // takes FLAG_NO_CREATE alone;
-                    // v236.)
+                    // v238 (S-GEO-REMOVE) CORRECTS the
+                    // v236 note that stood here: it
+                    // claimed the lookup "takes
+                    // FLAG_NO_CREATE alone" because
+                    // identity is flag-independent.
+                    // Identity MATCHING is indeed
+                    // flag- and extras-independent —
+                    // but on Android 12+ the creation
+                    // CALL still demands a mutability
+                    // bit, NO_CREATE lookups included,
+                    // so the v237 remove threw on
+                    // every cycle. The flags now come
+                    // from placeCardRemovalFlags():
+                    // NO_CREATE + the creation
+                    // construction's own mutability
+                    // (the full identity argument is
+                    // on that helper).
                     try {
                         val pi = PendingIntent
                             .getBroadcast(ctx,
-                                id.hashCode(),
+                                placeCardTriggerRequestCode(
+                                    id),
                                 Intent(ctx,
                                     PlaceCardTriggerReceiver::
                                         class.java)
                                     .setAction(
                                         ACTION_TRIGGER),
-                                PendingIntent.FLAG_NO_CREATE)
+                                placeCardRemovalFlags())
                         if (pi != null)
                             lm.removeProximityAlert(pi)
                         // v236: per-remove IMMEDIATE
@@ -693,13 +785,21 @@ object PlaceCardGeofence {
             if (lm != null) {
                 for (id in placeCardRegisteredIds(
                     store.placeCardRegistered)) {
+                    // v238 (S-GEO-REMOVE): the same
+                    // removal construction as the
+                    // reconcile branch — this site
+                    // carried the identical
+                    // FLAG_NO_CREATE-alone fault
+                    // (convicted by the same code,
+                    // not separately exercised).
                     val pi = PendingIntent.getBroadcast(
-                        ctx, id.hashCode(),
+                        ctx, placeCardTriggerRequestCode(
+                            id),
                         Intent(ctx,
                             PlaceCardTriggerReceiver::
                                 class.java)
                             .setAction(ACTION_TRIGGER),
-                        PendingIntent.FLAG_NO_CREATE)
+                        placeCardRemovalFlags())
                     if (pi != null)
                         lm.removeProximityAlert(pi)
                 }

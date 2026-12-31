@@ -21,8 +21,8 @@ class V136ExportTest {
         assertEquals(19, BACKUP_LEARNED_KEYS.size) // +4 v215 learning snapshot + predictive scoreboard
         assertEquals(5, BACKUP_SECRET_KEYS.size) // +1 v159 profile key alias
         assertEquals(13, BACKUP_GEOMETRY_KEYS.size)
-        assertEquals(83, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats, +5 v159 profile/link/revocation, +1 v160 link version, +4 v215 learning origin + adopted provider, +11 v216 crash ring + §15/undo sync state, +1 v223 cross-promo shown-once flag, +6 v228 sync fleet evidence/notice/integrity + rendezvous posted/status + peer endpoints, +2 v230 feedback updates + search cooldowns, +6 v232 place-card store, +1 v236 place-card reconcile outcome, +1 v237 discovery cert cache
-        assertEquals(232, BACKUP_KNOWN_KEYS.size) // +13 v215, +13 v216, +1 v223, +6 v228, +2 v230, +6 v232, +1 v236, +1 v237
+        assertEquals(93, BACKUP_DEVICE_KEYS.size) // +6 v148 weather, +14 v153 sync, +2 v155 sync, +3 v156 wipe/backoff, +2 v157 gesture stats, +5 v159 profile/link/revocation, +1 v160 link version, +4 v215 learning origin + adopted provider, +11 v216 crash ring + §15/undo sync state, +1 v223 cross-promo shown-once flag, +6 v228 sync fleet evidence/notice/integrity + rendezvous posted/status + peer endpoints, +2 v230 feedback updates + search cooldowns, +6 v232 place-card store, +1 v236 place-card reconcile outcome, +1 v237 discovery cert cache, +10 v238 weather adapter (toggle + adapter store)
+        assertEquals(242, BACKUP_KNOWN_KEYS.size) // +13 v215, +13 v216, +1 v223, +6 v228, +2 v230, +6 v232, +1 v236, +1 v237, +10 v238
         // Classes are disjoint (sizes add up).
         assertEquals(BACKUP_KNOWN_KEYS.size,
             BACKUP_EXPORT_KEYS.size +

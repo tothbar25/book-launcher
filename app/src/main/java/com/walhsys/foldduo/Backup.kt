@@ -416,6 +416,25 @@ val BACKUP_DEVICE_KEYS = setOf(
     // certificates, re-derivable at any time),
     // never exported.
     "syncCertCache",
+    // v238 (S-WEATHER-ADAPTER): the WeatherCore
+    // adapter's state — the toggle (foldduo
+    // prefs; a per-device opt-in for the one
+    // source whose data leaves the device, the
+    // syncPlaceCardEnabled precedent) and the
+    // adapter store (weather_core prefs: the
+    // chosen place + its cell, the cached
+    // forecast, the fetch-attempt facts, the
+    // first-use day marker). The forecast is
+    // device-local derived context and the
+    // core gives it no sync record form, so
+    // none of it exports or syncs.
+    "weatherEnabled",
+    "weatherCorePlaceName", "weatherCorePlaceKind",
+    "weatherCorePlaceCell", "weatherCoreCacheJson",
+    "weatherCoreCacheCell", "weatherCoreCacheFetchedAt",
+    "weatherCoreLastAttemptAt",
+    "weatherCoreLastAttemptFailed",
+    "weatherCoreFirstUseDayStart",
     // v160 one-truth link-state build stamp.
     "syncLinkVersion",
     // v157 gesture stats (gesture_stats prefs):

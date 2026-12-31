@@ -229,6 +229,15 @@ fun applyWipeLocally(ctx: Context,
         store.suppressedHosts = emptySet()
         store.notNowHosts = emptyMap()
         BrowsingForNowState.pick = null
+        // v238 (S-WEATHER-ADAPTER): the weather
+        // adapter's cached forecast + attempt
+        // state are derived context — they clear
+        // with the learned category (the §7
+        // item-5 reachability rule: if a builder
+        // cannot wipe it, they may not store it).
+        // The place and the toggle are the user's
+        // own choices and survive.
+        WeatherStore.clearCache(ctx)
     }
     if ("browser.suggestions" in namespaces)
         store.browserRecords = ""
@@ -246,6 +255,11 @@ fun applyWipeLocally(ctx: Context,
         store.browserRecords = ""
         store.foreignRecords = ""
         clearFleetSecurityState(store)
+        // v238: level 3 reaches the weather
+        // adapter's whole store, the place
+        // included — wipe everything means
+        // everything this adapter holds.
+        WeatherStore.clearAll(ctx)
         destroySyncIdentityKeys()
         // Fresh random identity; the wiped one
         // cannot rejoin.
@@ -284,6 +298,13 @@ fun applyWipeEpochScoped(ctx: Context,
             "everything" in epoch.categories) {
         IntentStore.applyLearnedEpoch(ctx, epoch.at)
         BrowsingForNowState.pick = null
+        // v238 (S-WEATHER-ADAPTER): the weather
+        // cache is time-scoped like the other
+        // derived stores — only a cache fetched
+        // at or before the epoch's stamp clears;
+        // a forecast fetched after it survives.
+        WeatherStore.clearCacheIfFetchedBy(ctx,
+            epoch.at)
     }
     if ("browser.suggestions" in namespaces)
         store.browserRecords = serialiseSyncRecords(
@@ -306,6 +327,11 @@ fun applyWipeEpochScoped(ctx: Context,
         store.browserRecords = ""
         store.foreignRecords = ""
         clearFleetSecurityState(store)
+        // v238: the level-3 identity effects here
+        // are inherently unscoped (see the header);
+        // the weather adapter's whole store goes
+        // with them, as in applyWipeLocally.
+        WeatherStore.clearAll(ctx)
         destroySyncIdentityKeys()
         // Fresh random identity; the wiped one
         // cannot rejoin.

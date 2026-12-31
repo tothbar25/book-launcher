@@ -288,8 +288,14 @@ class V234Test {
     // the tree in value and name, the same
     // precedent as the 0.18.0 re-oracle this
     // test was born with.
-    @Test fun coreVersionIs0181() {
-        assertEquals("0.18.1", BookCore.VERSION)
+    // v238 (S-CORE-0200): re-oracled again —
+    // core 0.20.0 (0.19.0 Carriage Performance
+    // + 0.20.0 WeatherCore as one adoption),
+    // pinned against the final freeze record
+    // scratch-0200-final-md5.txt; renamed
+    // coreVersionIs0181 -> coreVersionIs0200.
+    @Test fun coreVersionIs0200() {
+        assertEquals("0.20.0", BookCore.VERSION)
     }
 
     // v235: renamed from versionIs234 — same
@@ -298,10 +304,13 @@ class V234Test {
     // v237: renamed from versionIs236 — same
     // current-build pin, same precedent,
     // disclosed in the v237 HANDOVER.
-    @Test fun versionIs237() {
-        assertEquals(243, CURRENT_VERSION_CODE)
-        assertEquals("0.237.0",
+    // v238: renamed from versionIs237 — same
+    // current-build pin, same precedent,
+    // disclosed in the v238 HANDOVER.
+    @Test fun versionIs238() {
+        assertEquals(244, CURRENT_VERSION_CODE)
+        assertEquals("0.238.0",
             changelogEntries.first().version)
-        assertEquals(243, changelogEntries.first().code)
+        assertEquals(244, changelogEntries.first().code)
     }
 }

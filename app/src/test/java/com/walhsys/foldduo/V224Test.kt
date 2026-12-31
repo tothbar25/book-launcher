@@ -140,8 +140,8 @@ class V224Test {
     // The 0.6.1 behaviours pinned below are
     // unchanged in 0.9.0 and execute below
     // against it.
-    @Test fun coreVersionIs0110() {
-        assertEquals("0.18.1",
+    @Test fun coreVersionIs0200() {
+        assertEquals("0.20.0",
             com.walhsys.bookcore.BookCore.VERSION)
     }
 

@@ -1,3 +1,400 @@
+# Boo(k) Launcher handover - v237 (0.237.0 / 243)
+
+## v237 — PERFORMANCE & BATTERY: THE QUIET COSTS, REMOVED (+ S-SHORTCUTS, FOLDED)
+
+**✅ SEALED — laptop + VM route 3, 31 Dec**
+(Barney's laptop window to his closing
+notice; all laptop phases closed inside it,
+daemons stopped). Code checkpoints:
+`0d4e057` (S-PERF-1), `7286f86` (S-PERF-2),
+`03d4a7d` (S-PERF-3), `8d2b2b2` (S-PERF-4),
+`1e7cfe7` (S-PERF-5), `97aa561` (S-PERF-5
+lifecycle-idiom fix), `42764b1` (V237Test
+signature corrections), `e065750`
+(S-SHORTCUTS fold). Suite + assemble +
+unsigned bundle ON THE LAPTOP (the whole
+tree tar-synced byte-exact from the VM —
+md5-verified on DiagLog.kt /
+SyncLauncher.kt / build.gradle.kts; the
+laptop clone's git HEAD stays at its older
+checkpoint by design — pull was blocked by
+the tar-synced tree, so the sync route was
+used, never a reset); AAB signed on the VM
+via route 3 (below). Baseline v236 tip
+`f4873c1`. Governing audit:
+`~/workspace/ecosystem/audits/launcher-perf-battery-audit-2026-12-31.md`.
+The audit's headline stands: on Barney's
+30 Dec battery screen the Launcher was
+already the most proportionate Boo(k) app
+(2.7% / 34 min = 0.079 %/screen-minute);
+this build removes the five costs the
+audit still convicted. No behaviour
+change in the five perf sections.
+
+**Core state, stated precisely:** BookCore
+stays **0.18.1**. Frozen vectors verified
+`md5sum -c` = **27/27 OK** against the
+0.18.1 FINAL freeze record
+(`scratch-0181/final-md5.txt`). (The older
+`scratch-0181-baseline-md5.txt` reads 26/27
+— it predates the freeze's securitycore
+regeneration at 21:18 on 30 Dec and is
+superseded by the final record; the
+difference is the freeze's own doing, not
+drift.) **Sighting, reported to HQ:** a
+`scratch-0190-baseline-md5.txt` appeared
+in the core tree at 01:10 during this
+build — Engine has begun a 0.19.0 brick
+and captured its pre-change baseline
+(27/27 identical to the current tree;
+VERSION still "0.18.1"; no core source
+changed). The stop condition ("if the
+tree advanced") is NOT triggered — nothing
+has landed; the 0.19.0 fold belongs to a
+later build under the standing rule.
+
+### S-PERF-1 — DiagLog: NO FILE I/O ON THE CALLER'S THREAD
+
+BEFORE (audit 4-A, code-derived): all 48
+`DiagLog.log` call sites did
+open + append + FULL `readLines()` +
+conditional rewrite synchronously on the
+caller's thread, ~15 of them inside the
+180 ms cold-birth window, several on the
+main thread. AFTER: `DiagLog.log` only
+enqueues (plus the unchanged logcat
+mirror). `DiagLogCore` (pure,
+JVM-executed): one FIFO queue, one daemon
+writer thread ("book-diag-writer"),
+amortised trim — the file is re-read
+before a trim rewrite, so another
+process's appends merge into the cap
+instead of being clobbered (the old
+read-modify-write property, kept). Order
+is preserved GLOBALLY (the old path
+guaranteed per-tag order; the single
+queue is strictly stronger). The 200-line
+cap is unchanged. No line the old path
+kept can be lost: `recent()` flushes
+before reading (the settings card's
+synchronous guarantee survives), and the
+crash path is explicit —
+`CrashGuard.record` ends with
+`DiagLog.flushBounded(context)` (1.5 s
+bound) after its prefs commit, so a dying
+process lands its queued lines without
+being able to hang on them. V237Test
+items 1–7 + 17b execute the writer
+against real files: FIFO order, the cap,
+4 concurrent producers × 40 lines with
+per-producer order intact, the
+writer-thread drain, the bounded flush,
+the foreign-append merge — and item 2 is
+the commission's instrument pin: the v236
+geofence reconcile lines (entry → add →
+done, built by the unchanged v236 line
+builders) land in the file in exact order
+through the new plumbing.
+
+### S-PERF-2 — vaultWatchLoop: THE IDLE BRANCH SUSPENDS
+
+BEFORE (audit 2-A): the 700 ms loop woke
+~5,140×/hour while the screen was on with
+nothing shown, re-deciding "nothing to
+do". AFTER: **zero periodic wakeups in
+Idle.** The loop reads its entry inputs
+once per iteration (`vaultWatchInputs` —
+screen state, a capsule target existing,
+the Vault in front: exactly the inputs
+`vaultWatchTick` reads) and the Idle
+branch suspends on a `snapshotFlow` of
+that tuple until it changes. The Query
+branch keeps the 700 ms cadence in its
+pre-v237 shape (delay, re-decide, query
+only if still Query — the foreground-app
+question genuinely needs polling), and
+WaitScreenOff is untouched (the v202
+fix). `vaultWatchTick` itself is
+unmodified; V237Test items 8–9 pin the
+wake tuple, the tick truth table over it,
+and the loop's source shape (exactly one
+`delay(700L)` in the file — inside Query).
+
+### S-PERF-3 — SYNC DISCOVERY: VERSION-KEYED CERT CACHE
+
+BEFORE (audit 3-A): every discovery kick
+(kicks arrive at every fleet process
+start) fetched and SHA-256-hashed all 6
+siblings' signing certs. AFTER: while a
+sibling's version is unchanged, discovery
+pays one plain `getPackageInfo` per
+sibling plus a cache read — the certs
+come from the cache. The cache serves
+ONLY an exact (package, versionCode)
+match against an entry written by a
+successful verification; a version change
+re-verifies; a failed verification EVICTS
+the entry; the live PROVE/handshake path
+never reads the cache (it still fetches
+the claimed app's certs fresh — source-
+pinned). New device-class preference
+`syncCertCache` (BookSyncStore field,
+classified in Backup.kt's device list).
+RESIDUAL RISK, stated plainly: entries
+are keyed by versionCode, so an uninstall
++ same-versionCode reinstall under a
+different signer would be served the old
+certs at DISCOVERY level only — discovery
+gates probes and the headline; actual
+trust still requires the live signed ECDH
+handshake (`recordAutoAppPeer`), which
+re-checks certs fresh. This is the
+audit's accepted shape. V237Test items
+10–12 execute the pures, including the
+security pin: a cert is never served for
+a (package, version) that was not itself
+verified. DISCLOSED RE-ORACLE:
+`V136ExportTest` key-count pins move
+DEVICE 82→83 / KNOWN 231→232 for the new
+key (comment trail extended); the
+classification test stays in the named
+baseline and its failure message was
+verified on the laptop to still read
+exactly the baseline six keys
+(`syncCertCache` is classified, so it
+does not appear).
+
+### S-PERF-4 — RECONCILE: ONE PER BIRTH, NO PROBE ON EMPTY PLANS
+
+BEFORE (audit 1-A/4-B, rig-measured): two
+no-op reconciles in one cold birth
+(1 ms and 2 ms) plus a third in the
+sibling process, each also paying the
+reflective Play-services election probe
+even when the plan was empty. AFTER:
+(a) the probe runs only when the plan
+would register something
+(`placeCardElectionProbeNeeded(adds > 0)`)
+— the v232 rule (probe at registration
+time, never cached) is unchanged for
+non-empty plans; (b) a completed cycle's
+input signature
+(`placeCardReconcileSignature`: switch,
+fine permission, desired ids, registered
+ids) is remembered for 30 s — an identical
+trigger inside the window re-publishes
+the capability and returns with no
+platform work; a FAILED cycle clears the
+signature, so the next trigger retries in
+full. Honesty note: the dedupe is
+in-memory and per-process — a fresh
+process's first cycle always runs in
+full, so the audit's "third reconcile in
+the second process" (that process's own
+birth) is not deduped and is not claimed
+to be. AFTER-NUMBERS: the probe skip and
+the signature dedupe are executed by
+V237Test items 13–15 (pures) + item 15's
+source pins. The RIG re-measurement of
+the birth sequence is named OUTSTANDING:
+no AVD slot was coordinated for this
+build, and the after-state is directly
+readable from the DiagLog birth lines on
+the next rig pass (one full cycle's
+lines, the duplicate trigger producing
+none). Nothing here is claimed
+rig-verified.
+
+### S-PERF-5 — ONE SHARED MINUTE TICKER
+
+BEFORE (audit 2-B): two independent
+minute-aligned loops — ClockWidget (per
+composed instance: home, left panel,
+wizard and settings previews) and
+ClockExtras' alarm tick — none
+lifecycle-gated, all ticking and
+recomposing while the activity was
+stopped, up to ~1,440 wakeups/day per
+loop in a resident process. AFTER: one
+ticker per process (`MinuteClock`:
+single loop, the settled boundary + 50 ms
+phase both old loops used), publishing
+the current minute on a StateFlow;
+consumers collect it STARTED-gated via
+the tree's own DisposableEffect +
+LifecycleEventObserver idiom (the
+Glance.kt shape) — a stopped activity
+recomposes nothing, a resumed one
+replays the current minute at once.
+(First compile named the constraint:
+`repeatOnLifecycle` is not on this tree's
+classpath — lifecycle-runtime-ktx is not
+a dependency — so the tree's existing
+idiom carries the gate instead of a new
+dependency; commit `97aa561`.) Minute
+accuracy is unchanged and pinned:
+V237Test item 16 executes the phase
+boundaries; item 17 pins that neither
+clock keeps a private loop and the
+ticker has exactly one.
+
+### S-SHORTCUTS — FOLDED AT SEALING (HQ commission 31 Dec 01:50)
+
+**Decision: FOLDED into v237.** Reason:
+the build had not sealed (suite green,
+bundle unsigned, no HANDOVER written),
+the menu's shortcut block had no
+existing test pins, and the section
+touches no perf-section code — it
+integrates as its own section with its
+own tests, per the consolidation rule.
+What already existed (since v14): the
+long-press menu queried LauncherApps
+inline (dynamic + manifest + pinned, per
+`app.user`) and rendered up to four raw
+rows. What was wrong, against the
+commission: the rows included DISABLED
+shortcuts (a row that could only fail);
+a refused launch vanished into an empty
+catch (dead row, no signal); the query
+memo was keyed on the package alone.
+Now: `AppShortcuts.kt` — a pure menu
+model (`AppShortcutEntry` →
+`appShortcutMenuRows` →
+`ShortcutLaunchRequest`) plus a thin
+platform adapter. Rows are enabled-only,
+publisher rank order with a deterministic
+label/id tie-break, capped at the settled
+four; everything is keyed per (package,
+user) — the memo takes `app.user`,
+entries carry the tree's
+`UserHandle.hashCode()` user key, and a
+launch request is the (package, id, user)
+triple, so a work-profile row can never
+resolve to the personal profile's same-id
+shortcut. The launch returns a verdict;
+a refusal toasts "Couldn't open that
+shortcut" (EN + HU in the dictionary;
+the family's way — the pop-up row does
+the same). The AppLockGate flow is
+untouched (a locked app's shortcut still
+waits for unlock via `pendingShortcut`).
+NOTHING app-specific exists in the path
+(V237Test item 23 negative-pins it): any
+app's published shortcuts surface the
+same way, against the platform API
+alone — the Browser's "New tab" /
+"Private tab" publishing is the Browser
+line's parallel commission and this
+section does not depend on it. GATE:
+V237Test items 19–24 execute the model
+path (shortcut list → menu rows → launch
+request) against a fixture app entry.
+**RIG LEG: OUTSTANDING** — long-press a
+shortcut-publishing app on the AVD and
+launch from the menu; it becomes
+executable when the Browser department's
+publishing build exists, coordinated
+through HQ. Not claimed here.
+
+### SUITE + THE V157 FLAKE, ON THE RECORD
+
+**Suite of record: 1180 run / 12 failures
+= the named baseline verbatim, ZERO new**
+(JUnitCore harness from the laptop clone
+root over the Gradle-compiled debug
+classes; 1180 = v236's 1155 + V237Test's
+25 items — 19 perf + 6 shortcuts — all
+passing; the 12 failure headers diffed
+against the v236 list — identical, and
+the V136 message verified unchanged, see
+S-PERF-3). **One disclosure:** the FIRST
+full run of this build showed a 13th
+failure, `V157Test.pairingCodeRoundTripUnchanged`,
+which is a PRE-EXISTING PROBABILISTIC
+FLAKE in a BookCore test, unrelated to
+any v237 change (the pairing code lives
+in BookCore's SyncCore, untouched; the
+test dates to v157). Mechanism, read from
+the source: the pairing code's check is
+the first 6 hex chars of the body's
+SHA-256; the test tampers by replacing
+the code's LAST character (the check's
+last hex digit) with "0" and requires
+rejection — when the genuine check
+already ends in "0" (probability 1/16)
+the "tampered" code is identical to the
+real one and parses. Measured on the
+laptop: the test failed 4 of 24 isolated
+runs, always at the tamper assertion
+(V157Test.kt:109), and passed the suite
+of record. The fix belongs to the core
+owner (tamper a body character, or retry
+with a fresh identity when the check
+ends in "0"); it is flagged for Engine
+via HQ and deliberately NOT folded here —
+v237 touches no core code and does not
+re-oracle another department's test.
+
+**Disclosed re-oracles in this build:**
+the five standing version pins
+(V223/V229/V234/V235/V236 `versionIs236`
+→ `versionIs237`, 242 → 243, same
+precedent) and the V136ExportTest counts
+(S-PERF-3). V177/V178/V179 stay untouched
+as baseline failures.
+
+**APK:** `book-launcher-v237.apk`
+(7,226,621 B) SHA-256
+`795383dd39a3f0f744d865190c775ee2d2fb28d7af5bc7f244de9fcddf1d9992`
+— signer verified on the VM after
+pull-back = the pinned sideload cert
+`b0421d87…25abc`; vc243 / 0.237.0
+(aapt2); the new shortcut code verified
+present in the dex.
+**AAB — LANDED via route 3:**
+`:app:bundlePlayRelease` ran ON THE
+LAPTOP against this tree, UNSIGNED
+(unsigned bundle 7,397,284 B, SHA-256
+`42f6732c3c89283d24d686a653181df26f51265f48ed50b4859086fa853565a3`);
+the VM signed it with the real upload key
+via `jarsigner` (passwords read from
+`release.properties` into environment
+variables inside the signing script only,
+never printed; the keystore never left
+the VM). **Signed AAB:
+`book-launcher-v237-play.aab`, 7,416,703 B,
+SHA-256
+`7857d008a42dae66ab0d9acc84a7911da03b568d11c344fb5ba93902719fc1ea`;
+signer fingerprint printed from the
+signed file (`keytool -printcert
+-jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact match;
+`jarsigner -verify`: jar verified.**
+GitHub release v237 carries APK + AAB.
+**Frozen vectors, from this side:**
+`md5sum -c` against Engine's 0.18.1 final
+freeze (`scratch-0181/final-md5.txt`):
+**27/27 OK** — core stays 0.18.1; this
+build touches no vector.
+
+**Outstanding after v237 (named, not
+hidden):** S-PERF-4's rig after-numbers
+(readable from DiagLog birth lines on the
+next rig pass); S-SHORTCUTS' rig leg
+(awaits the Browser publishing build,
+via HQ); the audit §6 phone-only list
+(real batterystats day, Doze behaviour,
+on-device cold-start TotalTime, real-GPU
+framestats, overnight capsule drain,
+fleet kick rate, hinge verdict) — all
+still phone-data questions, none claimed
+here. Device verdicts for v237 itself:
+Barney's phone is the judge, as always.
+
+---
+
 # Boo(k) Launcher handover - v236 (0.236.0 / 242)
 
 ## v236 — THE REGISTRATION FIX: THE EXCEPTION HAD A NAME, AND IT WASN'T THE ONE WE EXPECTED

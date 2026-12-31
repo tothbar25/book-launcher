@@ -93,6 +93,36 @@ screen time); this build removes the costs the code still carried.
   and a resumed one replays the current minute at once. The phase is
   the settled one both loops used (minute boundary + 50 ms), pinned
   by V237Test item 16 — the clocks still change on the minute.
+- **S-SHORTCUTS (folded at sealing — HQ commission 31 Dec 01:50,
+  under the build-consolidation rule): app shortcuts handled
+  generically.** The long-press menu has shown shortcut rows since
+  v14, but the query lived inline in the composable, the rows were
+  the raw platform list (disabled shortcuts included — a row that
+  could only fail), a refused launch was swallowed by an empty
+  catch, and the memo was keyed on the package alone. Now:
+  `AppShortcuts.kt` carries a pure menu model
+  (`AppShortcutEntry` → `appShortcutMenuRows` →
+  `ShortcutLaunchRequest`) plus a thin platform adapter. Rows are
+  enabled-only, in publisher rank order with a deterministic
+  tie-break, capped at the settled four; the query (LauncherApps,
+  dynamic + manifest + pinned in one pass, behind the host
+  permission) and the launch are the adapter's; the launch returns
+  a verdict and the menu toasts "Couldn't open that shortcut" when
+  the platform refuses — the family's way, matching the pop-up row.
+  Everything is keyed per (package, user): the memo takes
+  `app.user`, entries carry the tree's `UserHandle.hashCode()` user
+  key, and a work-profile row's launch request can never resolve to
+  the personal profile's same-id shortcut. Nothing app-specific
+  exists in the path — any app's published shortcuts surface the
+  same way (pinned by V237Test item 23's negative pin). The
+  AppLockGate flow is untouched (a locked app's shortcut still
+  waits for unlock via `pendingShortcut`). Gate: V237Test items
+  19–24 execute the model path against a fixture app entry. The
+  rig leg — long-press a shortcut-publishing app (the Browser,
+  once its "New tab" / "Private tab" build exists on the Browser
+  line) on the AVD and launch from the menu — is named OUTSTANDING
+  in the HANDOVER; it depends on the Browser department's build
+  and is coordinated through HQ.
 - Out of scope, per the audit: the hinge-angle listener (observed,
   minor; phone data decides) and the derived-home snapshot `commit()`
   (accepted cost, deliberate v220 ruling) are untouched. BookCore

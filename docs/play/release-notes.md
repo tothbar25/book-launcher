@@ -22,9 +22,20 @@ glance share one minute
 timer that only reaches
 the screen while Boo(k)
 is in front.
-• Nothing looks or behaves
-different, and there are
-no new permissions.
+• App shortcuts, handled
+properly: long-press an
+app and the shortcuts it
+publishes sit at the top
+of its menu and open from
+there — any app, work
+profile too — and a launch
+Android refuses now says
+so instead of failing in
+silence.
+• Nothing else looks or
+behaves different, and
+there are no new
+permissions.
 
 ## hu-HU
 • Teljesítmény és
@@ -53,6 +64,17 @@ közös percidőzítőn
 osztozik, amely csak akkor
 éri el a képernyőt, amíg a
 Boo(k) elöl van.
-• Semmi sem néz ki vagy
-működik máshogy, és nincs
-új engedély.
+• Alkalmazás-parancsikonok,
+rendesen kezelve: hosszan
+nyomva egy appot, a
+közzétett parancsikonjai
+a menü tetején ülnek, és
+onnan indulnak — minden
+appnál, a munkaprofilban
+is —, és ha az Android
+visszautasít egy indítást,
+azt mostantól kimondja,
+nem némán vall kudarcot.
+• Semmi más nem néz ki
+vagy működik máshogy, és
+nincs új engedély.

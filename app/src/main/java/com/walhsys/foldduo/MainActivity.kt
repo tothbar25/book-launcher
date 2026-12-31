@@ -12937,20 +12937,20 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
     var moveCategoryOpen by remember { mutableStateOf(false) }
     var intentFeedbackOpen by remember { mutableStateOf(false) }
     val inDock = dock.any { appKey(it) == appKey(app) }
-    // App shortcuts (only queryable as default launcher; empty otherwise).
-    val shortcuts = remember(app.packageName) {
-        try {
-            val la = context.getSystemService(android.content.pm.LauncherApps::class.java)
-            if (la == null || !la.hasShortcutHostPermission()) emptyList()
-            else la.getShortcuts(
-                android.content.pm.LauncherApps.ShortcutQuery()
-                    .setPackage(app.packageName)
-                    .setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-                        android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
-                        android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED),
-                app.user) ?: emptyList()
-        } catch (e: Exception) { emptyList() }
-    }
+    // App shortcuts (only queryable as default launcher; empty
+    // otherwise). v237 (S-SHORTCUTS): the query is the platform
+    // adapter's (AppShortcuts.kt) and the ROWS are the pure menu
+    // model's — enabled only, publisher rank order, capped at
+    // four — keyed per (package, user): this instance's profile
+    // only, never another profile's shortcuts.
+    val shortcutInfos = remember(app.packageName, app.user) {
+        queryAppShortcuts(context, app.packageName, app.user) }
+    val shortcutInfoByRequest = remember(shortcutInfos) {
+        shortcutInfos.associateBy {
+            shortcutLaunchRequest(shortcutEntryOf(it)) } }
+    val shortcutRows = remember(shortcutInfos) {
+        appShortcutMenuRows(shortcutInfos.map {
+            shortcutEntryOf(it) }) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         // v229 (drawing spec §8): dialog tier
         // 28; the container is sheetSolid, never
@@ -12997,41 +12997,47 @@ fun AppMenu(app: AppEntry, prefs: Prefs, currentUserPage: Int,
                         }
                     }
                 }
-                if (shortcuts.isNotEmpty()) {
+                if (shortcutRows.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    shortcuts.take(4).forEach { sc ->
+                    shortcutRows.forEach { entry ->
+                        // v237 (S-SHORTCUTS): the tap
+                        // resolves its ShortcutInfo by
+                        // the row's launch request
+                        // (package, id, user) and a
+                        // refused launch SAYS so — the
+                        // pre-v237 catch swallowed it
+                        // and the row just died.
+                        val onShortcutTap: () -> Unit = {
+                            onDismiss()
+                            val info = shortcutInfoByRequest[
+                                shortcutLaunchRequest(entry)]
+                            when {
+                                info == null ->
+                                    Toast.makeText(context,
+                                        tr("Couldn't open that shortcut"),
+                                        Toast.LENGTH_SHORT).show()
+                                AppLockGate.isLockedPackage(
+                                    context, entry.packageName) ->
+                                    AppLockGate.pendingShortcut = info
+                                !launchShortcutInfo(context, info) ->
+                                    Toast.makeText(context,
+                                        tr("Couldn't open that shortcut"),
+                                        Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(theme.chipBg)
-                                .clickable {
-                                    onDismiss()
-                                    if (AppLockGate.isLockedPackage(
-                                            context, sc.`package`))
-                                        AppLockGate.pendingShortcut = sc
-                                    else try {
-                                        val la = context.getSystemService(
-                                            android.content.pm.LauncherApps::class.java)
-                                        la?.startShortcut(sc, null, null)
-                                    } catch (e: Exception) { }
-                                }
+                                .clickable { onShortcutTap() }
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
                                 .a11yMergedButton(
-                                    sc.shortLabel?.toString()
-                                        ?: sc.id) {
-                                    onDismiss()
-                                    if (AppLockGate.isLockedPackage(
-                                            context, sc.`package`))
-                                        AppLockGate.pendingShortcut = sc
-                                    else try {
-                                        val la = context.getSystemService(
-                                            android.content.pm.LauncherApps::class.java)
-                                        la?.startShortcut(sc, null, null)
-                                    } catch (e: Exception) { }
+                                    entry.shortLabel) {
+                                    onShortcutTap()
                                 }) {
                             DuoGlyph("ai", theme.link, 18.dp)
                             Spacer(Modifier.width(12.dp))
-                            Text(sc.shortLabel?.toString() ?: sc.id,
+                            Text(entry.shortLabel,
                                 color = theme.onSheet, fontSize = 15.sp)
                         }
                         Spacer(Modifier.height(8.dp))

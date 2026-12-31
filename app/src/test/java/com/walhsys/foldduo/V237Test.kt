@@ -32,6 +32,11 @@ import org.junit.Test
  *  S-PERF-5 one shared minute ticker,
  *  lifecycle-gated (items 16–17): the
  *  minute phase is the settled one.
+ *  S-SHORTCUTS (folded at sealing, HQ
+ *  commission 31 Dec 01:50): app shortcuts
+ *  handled generically — the pure menu
+ *  model behind AppMenu's shortcut rows
+ *  (items 19–24).
  *  Item 18 is the build pin. */
 class V237Test {
 
@@ -504,6 +509,161 @@ class V237Test {
             "fun flushBounded("))
         assertTrue(src("CrashGuard.kt").contains(
             "DiagLog.flushBounded(context)"))
+    }
+
+    // ---------- S-SHORTCUTS ----------
+
+    /** A fixture app entry's published
+     *  shortcuts: one fictional browser,
+     *  every kind the platform API returns. */
+    private fun fixtureShortcut(
+            id: String, label: String, rank: Int,
+            userKey: Int = 0,
+            dynamic: Boolean = false,
+            pinned: Boolean = false,
+            manifest: Boolean = false,
+            enabled: Boolean = true) =
+        AppShortcutEntry(
+            packageName = "com.example.browser",
+            id = id, userKey = userKey,
+            shortLabel = label, longLabel = null,
+            rank = rank, dynamic = dynamic,
+            pinned = pinned, manifest = manifest,
+            enabled = enabled)
+
+    /** (19) Shortcut list → menu rows: all
+     *  three kinds (dynamic, manifest,
+     *  pinned) surface through the one
+     *  model, in the publisher's rank
+     *  order, capped at the menu's four. */
+    @Test fun shortcutRowsCoverAllKindsInRankOrder() {
+        val rows = appShortcutMenuRows(listOf(
+            fixtureShortcut("pinned-1", "Pinned",
+                rank = 3, pinned = true),
+            fixtureShortcut("dyn-1", "New tab",
+                rank = 0, dynamic = true),
+            fixtureShortcut("man-1", "Private tab",
+                rank = 1, manifest = true),
+            fixtureShortcut("dyn-2", "Bookmarks",
+                rank = 2, dynamic = true),
+            fixtureShortcut("man-2", "History",
+                rank = 4, manifest = true)))
+        assertEquals(APP_SHORTCUT_MENU_CAP,
+            rows.size)
+        assertEquals(listOf("New tab",
+            "Private tab", "Bookmarks", "Pinned"),
+            rows.map { it.shortLabel })
+        assertTrue(rows.any { it.dynamic })
+        assertTrue(rows.any { it.manifest })
+        assertTrue(rows.any { it.pinned })
+    }
+
+    /** (20) No dead rows: a disabled
+     *  shortcut never becomes a menu row —
+     *  its tap could only throw. And equal
+     *  ranks order deterministically
+     *  (label, then id), so the menu is
+     *  stable between opens. */
+    @Test fun shortcutRowsDropDisabledAndOrderStably() {
+        val rows = appShortcutMenuRows(listOf(
+            fixtureShortcut("off", "Removed",
+                rank = 0, enabled = false),
+            fixtureShortcut("b", "Beta",
+                rank = 1, dynamic = true),
+            fixtureShortcut("a", "Alpha",
+                rank = 1, dynamic = true),
+            fixtureShortcut("c", "Alpha",
+                rank = 1, manifest = true)))
+        assertEquals(listOf("a", "c", "b"),
+            rows.map { it.id })
+        assertTrue(rows.none { !it.enabled })
+    }
+
+    /** (21) Menu rows → launch request: the
+     *  request carries the exact (package,
+     *  id, user) triple of the row, so the
+     *  launch resolves to the shortcut the
+     *  row showed — including in a work
+     *  profile, whose same-id shortcut is a
+     *  DIFFERENT request, never flattened
+     *  into the personal profile's. */
+    @Test fun shortcutLaunchRequestKeepsUserKey() {
+        val personal = fixtureShortcut("new-tab",
+            "New tab", rank = 0, userKey = 0,
+            dynamic = true)
+        val work = fixtureShortcut("new-tab",
+            "New tab", rank = 0, userKey = 10,
+            dynamic = true)
+        val p = shortcutLaunchRequest(personal)
+        val w = shortcutLaunchRequest(work)
+        assertEquals("com.example.browser",
+            p.packageName)
+        assertEquals("new-tab", p.shortcutId)
+        assertEquals(0, p.userKey)
+        assertEquals(10, w.userKey)
+        assertTrue(p != w)
+        assertTrue(appShortcutGroupKey(
+            p.packageName, p.userKey) !=
+            appShortcutGroupKey(
+                w.packageName, w.userKey))
+    }
+
+    /** (22) An app with no published
+     *  shortcuts gets no rows (the menu
+     *  block stays hidden, as before), and
+     *  an all-disabled list is likewise
+     *  empty. */
+    @Test fun shortcutRowsEmptyWhenNothingToShow() {
+        assertTrue(appShortcutMenuRows(
+            emptyList()).isEmpty())
+        assertTrue(appShortcutMenuRows(listOf(
+            fixtureShortcut("x", "Gone", rank = 0,
+                enabled = false))).isEmpty())
+    }
+
+    /** (23) SOURCE PIN: the adapter reads
+     *  all three kinds through the platform
+     *  API behind the host permission, and
+     *  the launch goes through the checked
+     *  launcher — nothing app-specific is
+     *  named anywhere in the shortcut path. */
+    @Test fun shortcutAdapterShape() {
+        val a = src("AppShortcuts.kt")
+        assertTrue(a.contains("FLAG_MATCH_DYNAMIC"))
+        assertTrue(a.contains("FLAG_MATCH_MANIFEST"))
+        assertTrue(a.contains("FLAG_MATCH_PINNED"))
+        assertTrue(a.contains(
+            "hasShortcutHostPermission()"))
+        assertTrue(a.contains(
+            "la.startShortcut(info, null, null)"))
+        assertFalse(a.contains("bookbrowser"))
+        assertFalse(a.contains("walhsys.book"))
+    }
+
+    /** (24) SOURCE PIN: AppMenu consumes
+     *  the model — rows from
+     *  appShortcutMenuRows, the per-(package,
+     *  user) memo key, the launch through
+     *  launchShortcutInfo, and the honest
+     *  failure toast; the old inline query
+     *  and the swallowed catch are gone. */
+    @Test fun appMenuConsumesShortcutModel() {
+        val m = src("MainActivity.kt")
+        val menu = m.substring(
+            m.indexOf("fun AppMenu("),
+            m.indexOf("fun AppMenu(") + 12_000)
+        assertTrue(menu.contains(
+            "appShortcutMenuRows("))
+        assertTrue(menu.contains(
+            "remember(app.packageName, app.user)"))
+        assertTrue(menu.contains(
+            "launchShortcutInfo(context, info)"))
+        assertTrue(menu.contains(
+            "Couldn't open that shortcut"))
+        assertFalse(menu.contains(
+            "getShortcuts("))
+        assertFalse(menu.contains(
+            "la?.startShortcut"))
     }
 
     // ---------- build pin ----------

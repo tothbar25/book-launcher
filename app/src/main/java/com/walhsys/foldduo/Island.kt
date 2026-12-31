@@ -2374,6 +2374,33 @@ fun vaultWatchTick(screenInteractive: Boolean,
     else -> VaultWatchTick.Query
 }
 
+/** v237 (S-PERF-2, perf audit 2-A): the
+ *  vault watch's three tick inputs as ONE
+ *  comparable value. Pre-v237 the loop's
+ *  Idle branch re-read these every 700 ms
+ *  for the service's whole life — ~5,140
+ *  wakeups/hour while the screen was on
+ *  with nothing shown, to learn that
+ *  nothing had changed. The loop now
+ *  SUSPENDS on a snapshot flow of this
+ *  tuple and wakes only when the tuple
+ *  itself changes, so the tuple IS the
+ *  wake condition: any input the tick
+ *  reads must be a field here, or the
+ *  loop could sleep through its change.
+ *  Pure. */
+data class VaultWatchInputs(
+    val screenInteractive: Boolean,
+    val capsuleShown: Boolean,
+    val suppressionActive: Boolean)
+
+fun vaultWatchInputs(screenInteractive: Boolean,
+                     capsuleShown: Boolean,
+                     suppressionActive: Boolean):
+        VaultWatchInputs = VaultWatchInputs(
+    screenInteractive, capsuleShown,
+    suppressionActive)
+
 // v205 Step 5: capsuleProxyExpandedHeightDp
 // DELETED (the v165 proxy-covers-card sizing;
 // the proxy has been the exact rect since v163

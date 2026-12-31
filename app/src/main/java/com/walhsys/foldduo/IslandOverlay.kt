@@ -1495,30 +1495,70 @@ class IslandOverlayService : Service(), LifecycleOwner,
      *  the SCREEN_ON broadcast flips it. While
      *  the screen is on, every pre-v202 reading
      *  stands — same cadence, same gate, same
-     *  query. */
+     *  query.
+     *  v237 (S-PERF-2, perf audit 2-A): the
+     *  Idle branch no longer POLLS. Pre-v237
+     *  the loop slept 700 ms and re-read its
+     *  two state flows in every state, so
+     *  screen-on-with-nothing-shown — the
+     *  common case, all day — cost ~5,140
+     *  wakeups/hour to learn nothing had
+     *  changed. Idle now suspends on a
+     *  snapshot flow of the tick's own input
+     *  tuple (vaultWatchInputs) and wakes
+     *  only when the tuple changes — the
+     *  same suspension the v202 fix proved
+     *  for the screen-off branch. The 700 ms
+     *  cadence survives ONLY in the Query
+     *  state, and there it is unchanged in
+     *  shape: sleep first, then re-decide,
+     *  then query only if the state is still
+     *  Query (the pre-v237 loop slept before
+     *  every tick, so a state that left Query
+     *  during the sleep was never queried —
+     *  that reading is preserved exactly). */
     private suspend fun vaultWatchLoop() {
         while (true) {
-            delay(700L)
+            val entry = vaultWatchInputs(
+                IslandState.screenInteractive.value,
+                overlayPhase != 0,
+                IslandState.vaultForeground.value)
             when (vaultWatchTick(
-                    IslandState.screenInteractive.value,
-                    overlayPhase != 0,
-                    IslandState.vaultForeground.value)) {
+                    entry.screenInteractive,
+                    entry.capsuleShown,
+                    entry.suppressionActive)) {
                 VaultWatchTick.WaitScreenOff ->
                     snapshotFlow {
                         IslandState.screenInteractive
                             .value }
                         .first { it }
-                VaultWatchTick.Idle -> continue
-                VaultWatchTick.Query -> {
-                    val suppressed =
-                        capsuleForegroundSuppresses(
-                            latestForegroundPackage())
-                    if (suppressed !=
+                VaultWatchTick.Idle ->
+                    snapshotFlow {
+                        vaultWatchInputs(
                             IslandState
-                                .vaultForeground.value) {
-                        IslandState.vaultForeground
-                            .value = suppressed
-                        refresh() } }
+                                .screenInteractive.value,
+                            overlayPhase != 0,
+                            IslandState
+                                .vaultForeground.value)
+                    }.first { it != entry }
+                VaultWatchTick.Query -> {
+                    delay(700L)
+                    if (vaultWatchTick(
+                            IslandState
+                                .screenInteractive.value,
+                            overlayPhase != 0,
+                            IslandState
+                                .vaultForeground.value) ==
+                        VaultWatchTick.Query) {
+                        val suppressed =
+                            capsuleForegroundSuppresses(
+                                latestForegroundPackage())
+                        if (suppressed !=
+                                IslandState
+                                    .vaultForeground.value) {
+                            IslandState.vaultForeground
+                                .value = suppressed
+                            refresh() } } }
             }
         }
     }

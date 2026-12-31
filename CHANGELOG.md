@@ -5,6 +5,55 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.238.0 (244)
+
+Three sections. **S-GEO-REMOVE (lead):** v237's geofence removals threw on
+Android S+ — the reconcile remove branch (and `unregisterAll`, same
+construction) built the lookup PendingIntent with `FLAG_NO_CREATE` alone,
+and the S+ mutability requirement applies to the creation call itself,
+NO_CREATE lookups included. The rig convicted it (desired=0, removes=4,
+ok=false, persisted stayed 4). Both remove sites and the registration now
+build through pure helpers (`placeCardTriggerRequestCode`,
+`placeCardRegistrationFlags`, `placeCardRemovalFlags` =
+NO_CREATE|MUTABLE); the identity argument (extras are not identity —
+Intent.filterEquals; matching creation mutability retrieves the same
+record, FLAG_IMMUTABLE risks a null the code would read as "removed") is
+in the file header and the HANDOVER. V238Test executes the constructions
+and source-pins the helper usage. The rig leg (revoke fine → removes
+succeed → dumpsys clear → persisted 0) is OUTSTANDING — the placecard AVD
+was live under another session at seal; the exercise is written out in
+the HANDOVER for the HQ-coordinated slot. **S-CORE-0200:** BookCore
+0.19.0 + 0.20.0 adopted as one section, verified by my own measurement
+against `scratch-0200-final-md5.txt` (27/27 vector files, dist SHA-256
+`a8aa7345…f97`, VERSION "0.20.0", weather-vectors 191 lines / 183
+outputs); the weather module joins the app source sets; TEN core-version
+pins re-oracled to 0.20.0 (the commission named two) plus the six
+standing versionCode pins to 244. **S-WEATHER-ADAPTER (folded):** the
+Launcher hosts WeatherCore — disclosure rendered in Settings › Intent
+Engine › For now & learning from the core's pinned lines, toggle
+`weatherEnabled` default OFF (the core's contract pair, pinned in
+V238Test), named-place route offered before the device-location route
+(coarse permission in context, last-known only, core-rounded), the
+attribution line under the outlook, plan-driven fetch (read-at-use, no
+scheduling), cache re-parsed fail-closed on read, all ten new keys
+classified DEVICE (DEVICE 83→93, KNOWN 232→242), wipe reachability in
+both wipe paths. U5 (the For now weather card) leads v239 — named, not
+dropped; the legacy glance weather is untouched and its migration onto
+WeatherCore is named outstanding. Suite of record: **1193 run / 12
+failures = the named baseline verbatim, ZERO new** (V238Test's 13 all
+passing; **V157Test.pairingCodeRoundTripUnchanged passed** — this suite
+is its repeated-run exercise; both message-bearing baseline failures
+verified unchanged in kind). APK `book-launcher-v238.apk` (7,275,773 B)
+SHA-256 `e5bb1dc5d0eebf9f8e1c8a845aa9b685720d0c132223f3404f0cd4583eee2cfc`,
+signer = the pin `b0421d87…25abc`, vc244/0.238.0. AAB via route 3:
+laptop-unsigned (7,437,171 B, `f3218651…f657`), VM jarsigner-signed
+`book-launcher-v238-play.aab` (7,456,569 B) SHA-256
+`f4ba3d40c7fe6d8a851f92e1419a2f580ee6ae05a0ae613c41e824c5da56fe4e`,
+fingerprint printed from the signed file `7E:04:7E:DA…0B:46` — exact.
+Installs straight over v237. DEVICE-UNPROVEN: the geo-remove rig leg +
+adapter rig proof (slot owed), Barney's verdict on the adapter surface
+and the standing at-Tesco arrival proof.
+
 ## 0.237.0 (243)
 
 The performance & battery build, from the fleet audit of 31 December

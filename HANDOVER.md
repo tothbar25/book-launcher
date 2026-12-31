@@ -1,4 +1,383 @@
-# Boo(k) Launcher handover - v237 (0.237.0 / 243)
+# Boo(k) Launcher handover - v238 (0.238.0 / 244)
+
+## v238 — GEO-REMOVE FIXED AT THE CONSTRUCTION · CORE 0.20.0 · THE WEATHER ADAPTER
+
+**✅ SEALED — laptop + VM route 3, 31 Dec**
+(Barney's laptop window; suite, assemble
+and unsigned bundle on the laptop clone —
+pulled to commit `69491fc`, core tar-synced
+at 0.20.0; AAB signed on the VM via
+route 3, below). Baseline v237 tip
+`f7e7e35`; v238 commit `69491fc` on `v202`,
+pushed. Three commissioned sections:
+S-GEO-REMOVE (lead), S-CORE-0200,
+S-WEATHER-ADAPTER (folded — it integrated
+cleanly). **One leg is OUTSTANDING, named
+here rather than smoothed over: the
+S-GEO-REMOVE rig exercise (and the weather
+adapter's rig proof with it) did NOT run —
+the placecard AVD was live under another
+session when this build sealed, and the
+slot is HQ-coordinated; the exact exercise
+is written out in the S-GEO-REMOVE section
+for the next slot. The JVM gate for the
+fix (executing construction/identity tests)
+is green; the platform-behaviour leg stays
+owed, and the at-Tesco arrival proof on
+Barney's phone remains the device verdict
+it always was (arrival is rig-unverifiable
+by platform construction — registration
+and removal are not).**
+
+### S-GEO-REMOVE — THE REMOVAL THAT THREW (lead)
+
+The v237 combined rig session convicted it:
+with desired=0 against 4 persisted place
+cards, every geofence REMOVAL threw
+`IllegalArgumentException` (the S-PERF-4
+reconcile lines showed removes=4,
+adds/removes ok=false, and the persisted
+set stayed 4). Root cause, read from the
+code: the reconcile remove branch built
+its lookup PendingIntent with
+`FLAG_NO_CREATE` ALONE. On Android S+ the
+mutability requirement applies to the
+creation call itself, NO_CREATE lookups
+included — a lookup carrying neither
+FLAG_MUTABLE nor FLAG_IMMUTABLE throws
+before it can find anything. So on S+
+every remove threw, the catch logged the
+failure, and the persisted set never
+followed desired to 0 — while the UI had
+already told the user the place was gone.
+`unregisterAll` carried the identical
+construction (same conviction by code;
+not separately exercised on the rig).
+
+THE FIX: both remove sites — and the
+registration — now build through pure
+helpers in PlaceCardGeofence.kt:
+`placeCardTriggerRequestCode(recordId)` =
+`recordId.hashCode()` (the derivation the
+shipped registrations already used, so
+alerts registered by earlier builds are
+found by this build's removes),
+`placeCardRegistrationFlags()` =
+`FLAG_UPDATE_CURRENT | FLAG_MUTABLE` (the
+v236 construction, unchanged), and
+`placeCardRemovalFlags()` =
+`FLAG_NO_CREATE | FLAG_MUTABLE`. The
+misleading v236 comment ("identity is
+flag-independent — the lookup takes
+FLAG_NO_CREATE alone") is corrected in
+place; it was true of identity and false
+of the call.
+
+THE IDENTITY ARGUMENT (why FLAG_MUTABLE,
+not FLAG_IMMUTABLE): registration's intent
+= explicit component
+`PlaceCardTriggerReceiver`, action
+`ACTION_TRIGGER`, requestCode
+`recordId.hashCode()`, flags
+`FLAG_UPDATE_CURRENT | FLAG_MUTABLE`. The
+remove lookup matches on
+component/action/requestCode; its intent
+differs from the registration's only by
+the absent `placeId` extra, and extras
+are not part of identity
+(`Intent.filterEquals`: component /
+action / data / type / categories +
+requestCode). Matching the creation
+mutability retrieves the same record
+under both identity theories. An
+immutable lookup risks a null result
+under the second theory — and the remove
+code treats null as "removed", which
+would silently drop the id from the
+persisted set while the platform alert
+stays live: the exact silent-failure
+shape this fix exists to kill.
+FLAG_NO_CREATE stays, so an absent alert
+mints nothing; UPDATE_CURRENT /
+CANCEL_CURRENT stay off the remove side,
+so the lookup can never rewrite or
+cancel-and-recreate the record it is
+looking for.
+
+TESTS (V238Test, executing): the removal
+flags carry NO_CREATE; UPDATE_CURRENT and
+CANCEL_CURRENT are absent from them; the
+mutability bit of the removal flags
+equals the registration construction's
+(and is MUTABLE); the requestCode
+derivation is the one helper on both
+sides; and a source pin proves both
+remove sites + triggerIntent build
+through the helpers, with no inline
+NO_CREATE call or inline hashCode
+derivation surviving anywhere in the
+file.
+
+RIG LEG — OUTSTANDING (the exercise, for
+the coordinated slot): install v238 over
+the rig's v237; seed/open Place cards
+with the seeded places persisted
+(desired=4); revoke the fine-location
+permission (`pm revoke
+com.walhsys.foldduo
+android.permission.ACCESS_FINE_LOCATION`)
+so desired drops to 0; drive a reconcile
+(Launcher cold start); the verdict lines:
+DiagLog `placecard-reconcile` shows
+removes succeeding with ok=true,
+`dumpsys location` shows the
+geofence alerts gone, and the persisted
+set reads 0. The weather adapter's rig
+proof rides the same slot (below).
+
+### S-CORE-0200 — BOOKCORE 0.19.0 + 0.20.0, ADOPTED AS ONE
+
+Verified by MY measurement against the
+final freeze record
+(`shared-core/scratch-0200-final-md5.txt`),
+not by Engine's handover: all 27 vector
+files md5-match the record (27 OK, 0
+mismatches — the set includes the new
+`weather-vectors.txt`, 191 lines, 183
+expected outputs); the dist jar SHA-256
+is `a8aa734591ad6f9678427ea8be20ef30942babae4cce18d261da1c349f6abf97`
+on both `kotlin/dist/bookcore.jar` and
+`dist-archive/bookcore-0.20.0.jar`,
+matching the record; `BookCore.VERSION`
+reads `"0.20.0"`. The weather module joins
+the app's source sets as the seventh
+module (app/build.gradle.kts) — the app
+now compiles WeatherCore from source like
+every other brick.
+
+DISCLOSED RE-ORACLES: the core-version
+pins were TEN, not the two the commission
+named — every standing `BookCore.VERSION
+== "0.18.1"` assert moved to `"0.20.0"`
+(V196Test, V215Test, V224Test, V225Test,
+V226Test, V227Test, V228Test, V234Test,
+V235Test; the renamed ones renamed
+honestly to `coreVersionIs0200`).
+Historical "0.18.1" strings remaining in
+test files are comments recording what
+those builds shipped — kept deliberately.
+The six standing versionCode pins
+(V223/V229/V234/V235/V236/V237
+`versionIs237` → `versionIs238`, 243 →
+244) re-oracled by the standing
+precedent. V136ExportTest counts
+re-oracled for S-WEATHER-ADAPTER's keys
+(below).
+
+### S-WEATHER-ADAPTER — WEATHERCORE GETS ITS HOST (folded)
+
+The Launcher is WeatherCore's host app;
+the adapter (new file WeatherAdapter.kt)
+lands the four commissioned obligations
+in the family's settled shapes:
+
+- **Disclosure**: rendered in Settings ›
+  Intent Engine › "For now & learning",
+  directly under IntentEngineSettings —
+  the core's pinned lines
+  (WEATHER_DISCLOSURE_OFF_LINE +
+  WEATHER_DISCLOSURE_FETCH_LINE, each
+  translated separately so the dictionary
+  keys stay exact; HU filled for every
+  new string in this section). While off,
+  the full drafted line renders; while
+  on, the fetch facts that now apply.
+- **Toggle**: `Prefs.weatherEnabled`
+  (key `"weatherEnabled"` = the core's
+  WEATHER_ENABLED_KEY, default `false` =
+  WEATHER_SOURCE_DEFAULT_ENABLED — the
+  literal pair is pinned against the core
+  constants by V238Test). OFF is a hard
+  term: with the toggle off, no plan can
+  request a fetch, structurally.
+- **Place routes, in the core's order**:
+  (a) the NAMED PLACE first — a text field
+  + the core's pinned geocoding request;
+  the match comes back already rounded to
+  a 0.1° cell inside the core's parse.
+  (b) DEVICE LOCATION second, as a further
+  separate ask inside the same flow —
+  coarse permission requested in context
+  at that moment (the manifest already
+  carries it for PlaceCard), last-known
+  position only, rounded through the
+  core's `weatherCell` door before it is
+  stored or sent. The two routes are
+  never bundled, and weather's coarse ask
+  is never PlaceCard's fine ask.
+- **Attribution**: `WEATHER_ATTRIBUTION_LINE`
+  ("Weather data by Open-Meteo.com")
+  renders directly under the outlook —
+  the only surface this build displays
+  weather data on, so the same-build
+  attribution rule is met where the data
+  shows.
+- The fetch itself is the core's plan,
+  consulted at surface-build time
+  (read-at-use — no scheduling exists):
+  `planWeatherFetch` decides, the adapter
+  executes a Fetch over HttpURLConnection
+  with the core's pinned User-Agent, and
+  every attempt's outcome is recorded for
+  the plan's failure floor. The cache
+  (own SharedPreferences file
+  `weather_core`) stores the raw response
+  + its cell + fetch time and re-parses
+  through the core's fail-closed parser
+  on every read — a tampered or
+  wrong-cell cache reads as no cache
+  (pinned by V238Test, incl. a
+  body-tamper case in the V157 shape).
+- **Backup/sync classification**: all ten
+  new keys (the toggle + the adapter
+  store's nine) are DEVICE in Backup.kt —
+  the forecast is device-local derived
+  context with no sync record form, and
+  the opt-in follows the syncPlaceCardEnabled
+  precedent. Counts: DEVICE 83→93, KNOWN
+  232→242 (V136ExportTest re-oracled; its
+  baseline failure message verified at
+  seal — still exactly the baseline six
+  keys, none of them new).
+- **Wipe reachability** (§7 item 5): the
+  cached forecast + attempt state clear
+  with the learned category in
+  `applyWipeLocally`; the received-epoch
+  path clears a cache only when it was
+  fetched at or before the epoch's stamp;
+  level 3 clears the adapter's whole
+  store, the place included, in both
+  paths. The place and the toggle are
+  the user's own choices and survive a
+  learning wipe.
+
+NAMED SCOPE CALLS (the consolidation
+escape hatch, used openly): **U5 — the
+For now weather card — is NOT in this
+build.** The commissioned adapter
+obligations (disclosure, attribution,
+route order, toggle) are landed and
+testable; the card composes weather over
+the calendar / PlaceCard "heading out"
+fact inside the capsule surface, which
+is this line's most regression-sensitive
+surface, and it leads v239 instead. The
+outlook this adapter derives is U5's
+input. **The legacy glance weather**
+(Glance.kt, v23–v194: its own Open-Meteo
+fetch for the home clock line, precise
+coordinates, its own cache) is NOT the
+W1 surface and is untouched by this
+adapter; migrating it onto WeatherCore
+(one provider, one rounding door) is
+named outstanding, not silently left.
+
+DEVICE/RIG PROOF OF THE ADAPTER —
+OUTSTANDING with the S-GEO-REMOVE leg:
+in the same AVD slot, open Settings ›
+Intent Engine › For now & learning:
+disclosure + toggle OFF render; turn on;
+choose "Poole" by name (no permission
+asked); the outlook renders with the
+attribution line under it; Change →
+device route asks the coarse permission
+in context and resolves. Barney's phone
+verdict is the device proof it then
+still needs (fetch under both routes,
+HU rendering).
+
+### SUITE OF RECORD
+
+**1193 run / 12 failures = the named
+baseline verbatim, ZERO new** (JUnitCore
+harness from the laptop clone root over
+the Gradle-compiled debug classes; 1193
+= v237's 1180 + V238Test's 13, all
+passing). The 12: LogicTest
+.noUntranslatedTrKeysV60,
+V136ExportTest
+.sourceScanFindsNoUnclassifiedPrefKey,
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed,
+V164Test.thresholdAndVersion,
+V166Test.capsuleFullyOpaque,
+V168Test.solidOpaqueEveryTheme,
+V170Test.solidArgbEveryTheme,
+V177Test.versionIs183,
+V178Test.versionIs184,
+V179Test.versionIs185. Both
+message-bearing failures read at seal:
+LogicTest's untranslated list contains
+NONE of this build's new strings (all
+carry HU); V136's unclassified list is
+exactly the baseline six keys.
+**V157Test.pairingCodeRoundTripUnchanged
+PASSED in this run** — this suite is the
+repeated-run exercise of Engine's
+body-tamper fix (committed here as
+`f7e7e35`); the old check-digit tamper's
+1/16 no-op is gone by construction and
+the test is green in the full suite.
+ENVIRONMENT NOTE for the next builder:
+the laptop clone's git config now pins
+`core.autocrlf=false` + `core.eol=lf` —
+this run's first harness pass showed 18
+failures because the clone's worktree
+had been refreshed to CRLF, and six
+source-scan pins (plus the V222 fixture
+signature) read `\n`-sensitive content;
+with LF restored the same classes pass.
+The Gradle test executor is NOT the
+suite of record on Windows (its working
+directory breaks the source scans); the
+JUnitCore harness from the clone root
+is.
+
+### ARTEFACTS
+
+**APK:** `book-launcher-v238.apk`
+(7,275,773 B) SHA-256
+`e5bb1dc5d0eebf9f8e1c8a845aa9b685720d0c132223f3404f0cd4583eee2cfc`
+— signer verified on the VM after
+pull-back = the pinned sideload cert
+`b0421d87…25abc`; vc244 / 0.238.0
+(aapt2).
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,437,171 B, SHA-256
+`f321865121d30e580820ae5ad8e525b8a7d05bc107bf707ce61313d0b12af657`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v238-play.aab`,
+7,456,569 B, SHA-256
+`f4ba3d40c7fe6d8a851f92e1419a2f580ee6ae05a0ae613c41e824c5da56fe4e`;
+signer fingerprint printed from the
+signed file:
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact.**
+GitHub release `v238` carries the APK +
+the signed AAB. Play submission is
+Release's, under the publish-all rule.
+S-ICON-CRASH: untouched, per commission
+(audit unconvicted; no change ships for
+it). Laptop: Gradle daemons stopped at
+seal; **laptop work complete** for this
+line (the running placecard emulator was
+left exactly as found — it belongs to
+another session).
 
 ## v237 — PERFORMANCE & BATTERY: THE QUIET COSTS, REMOVED (+ S-SHORTCUTS, FOLDED)
 

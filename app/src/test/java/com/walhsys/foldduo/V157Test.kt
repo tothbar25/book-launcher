@@ -106,8 +106,22 @@ class V157Test {
             parsed!!.signPublicKeyB64)
         assertEquals(id.agreePublicKeyB64,
             parsed.agreePublicKeyB64)
-        assertEquals(null,
-            parsePairingCode(code.dropLast(1) + "0"))
+        // Tamper a BODY character, never the check:
+        // replacing the check's last hex digit with
+        // "0" is a no-op whenever the genuine check
+        // already ends in "0" (1 run in 16 — the
+        // measured flake, 4 failures in 24 runs).
+        // Swapping a mid-body char for a different
+        // base64url char changes the hashed input
+        // on every run, so the check must refuse
+        // the tampered code every run.
+        val bodyEnd = code.lastIndexOf('.')
+        val mid = (code.indexOf('.') + 1 + bodyEnd) / 2
+        val swap = if (code[mid] == 'A') "B" else "A"
+        val tampered = code.substring(0, mid) + swap +
+            code.substring(mid + 1)
+        assertTrue(tampered != code)
+        assertEquals(null, parsePairingCode(tampered))
     }
 
     

@@ -1,6 +1,7 @@
 package com.walhsys.foldduo
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,18 +91,20 @@ object MinuteClock {
 
 /** v237 (S-PERF-5): collect the shared
  *  minute tick in a composable, gated on
- *  the host activity's STARTED state (the
- *  tree's DisposableEffect/LifecycleEvent-
- *  Observer idiom, via repeatOnLifecycle):
+ *  the host activity's STARTED state, in
+ *  the tree's own DisposableEffect +
+ *  LifecycleEventObserver idiom (the same
+ *  shape Glance.kt's ClockExtras uses):
  *  while the activity is stopped the
- *  collection pauses — no recompositions
- *  for a window that isn't drawing — and
- *  on resume the flow replays the current
- *  minute at once. Hosts that are not a
- *  ComponentActivity (previews) collect
- *  ungated, as before. Returns the current
- *  minute index; it changes exactly when
- *  the displayed minute should. */
+ *  collection is cancelled — no
+ *  recompositions for a window that isn't
+ *  drawing — and on start the flow replays
+ *  the current minute at once. Hosts that
+ *  are not a ComponentActivity (previews)
+ *  collect ungated, as before. Returns the
+ *  current minute index; it changes
+ *  exactly when the displayed minute
+ *  should. */
 @Composable
 fun rememberMinuteTick(): Long {
     val context = LocalContext.current
@@ -110,16 +113,35 @@ fun rememberMinuteTick(): Long {
     val lifecycle = (context as?
         androidx.activity.ComponentActivity)
         ?.lifecycle
-    LaunchedEffect(lifecycle) {
-        MinuteClock.ensureStarted()
-        if (lifecycle != null) {
-            lifecycle.repeatOnLifecycle(
-                androidx.lifecycle.Lifecycle
-                    .State.STARTED) {
-                MinuteClock.ticks.collect {
-                    tick = it }
+    var started by remember { mutableStateOf(
+        lifecycle?.currentState?.isAtLeast(
+            androidx.lifecycle.Lifecycle.State
+                .STARTED) ?: true) }
+    if (lifecycle != null) {
+        DisposableEffect(lifecycle) {
+            val observer = androidx.lifecycle
+                .LifecycleEventObserver { _, e ->
+                    when (e) {
+                        androidx.lifecycle
+                            .Lifecycle.Event
+                            .ON_START ->
+                            started = true
+                        androidx.lifecycle
+                            .Lifecycle.Event
+                            .ON_STOP ->
+                            started = false
+                        else -> Unit
+                    }
+                }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
             }
-        } else {
+        }
+    }
+    LaunchedEffect(started) {
+        MinuteClock.ensureStarted()
+        if (started) {
             MinuteClock.ticks.collect { tick = it }
         }
     }

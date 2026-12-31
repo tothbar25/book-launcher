@@ -485,7 +485,7 @@ class V237Test {
         assertEquals(1,
             clock.split("while (true)").size - 1)
         assertTrue(clock.contains(
-            "repeatOnLifecycle"))
+            "LifecycleEventObserver"))
     }
 
     /** (17b) SOURCE PIN: DiagLog's public

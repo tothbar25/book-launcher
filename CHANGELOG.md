@@ -89,7 +89,7 @@ screen time); this build removes the costs the code still carried.
   and none was lifecycle-gated — they ticked and recomposed while the
   activity was stopped. Both now ride `MinuteClock`: one ticker loop
   per process publishing the current minute, collected STARTED-gated
-  via `repeatOnLifecycle`, so a stopped activity recomposes nothing
+  via the tree's lifecycle-observer idiom, so a stopped activity recomposes nothing
   and a resumed one replays the current minute at once. The phase is
   the settled one both loops used (minute boundary + 50 ms), pinned
   by V237Test item 16 — the clocks still change on the minute.

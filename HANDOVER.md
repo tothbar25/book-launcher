@@ -9,8 +9,8 @@ bundle on the laptop clone — file-synced
 from the VM tree at the v238 tip `62bd4f3`,
 core untouched at 0.20.0; AAB signed on
 the VM via route 3, below). Baseline v238
-tip `62bd4f3`; v239 commit on `v202`,
-pushed. Two commissioned sections:
+tip `62bd4f3`; v239 commit `8f509d5`
+on `v202`, pushed. Two commissioned sections:
 S-WEATHER-CARD (U5, lead) and
 S-GLANCE-MIGRATION (folded under the
 escape hatch — it integrated cleanly, so

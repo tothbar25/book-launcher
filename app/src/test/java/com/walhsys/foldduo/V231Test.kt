@@ -478,9 +478,19 @@ class V231Test {
      *  carries the store's real feedback updates. */
     @Test fun consumptionWiring() {
         val sync = src("SyncLauncher.kt")
+        // v243 re-pin (disclosed): the browsing
+        // filter's union moved into the pure
+        // browsingSuppressedHosts — the Settings
+        // websites list reads the same function
+        // (S-HOST-ALLOW-AGAIN's one source of
+        // truth). The fold still enters through
+        // suppressedSubjects, now inside that
+        // function, fed by the same cached fold
+        // at the browsingSuggestions call site.
         assertTrue(sync.contains(
-            "suppressedSubjects(" +
-                "fleetFeedbackStateCached(store),"))
+            "suppressedSubjects(fleetState,"))
+        assertTrue(sync.contains(
+            "fleetFeedbackStateCached(store), now)"))
         assertTrue(sync.contains(
             "return SyncLog(updates +"))
         // v232 seal re-pin (disclosed): pullStateLog

@@ -1,3 +1,231 @@
+# Boo(k) Launcher handover - v240 (0.240.0 / 246)
+
+## v240 — S-PANCAKE-STRIP: NOTHING INVISIBLE MAY CONSUME A TAP
+
+**✅ SEALED — laptop + VM route 3, 1 Jan**
+(Barney's re-granted laptop window to
+1 Jan 23:00; suite, assemble and unsigned
+bundle on the laptop clone — file-synced
+from the VM tree at the v239 tip `3115c4c`,
+core untouched at 0.20.0; AAB signed on
+the VM via route 3, below). Baseline v239
+tip `3115c4c`; v240 build commit `b7d17fb`
+on `v202`, pushed. ONE commissioned
+section: S-PANCAKE-STRIP (Barney's ruling
+1B, on the department's recommendation,
+1 Jan 02:05). **Named outstanding, not
+smoothed over: this build's RIG GATE — the
+tap-map — did NOT run. The AVD slot is
+HQ-coordinated (the v238 and v239 rig legs
+queue in the same slot family) and no slot
+was had before seal; the exact exercise is
+written out below. The JVM gate executes
+the real gate function over the strip's
+whole area and the audit's convicted
+coordinates; Barney's phone verdict on
+Edit/Sort under a pancaked capsule is the
+device proof the fix then still needs.**
+
+### S-PANCAKE-STRIP — THE INVISIBLE PAD (ruling 1B)
+
+The defect, convicted by audit with bounds
+evidence: `EdgePancake`'s touch strip is
+36×72dp (`PANCAKE_TAP_HEIGHT_DP` = 72) while
+the visible sliver is 8×40dp
+(`PANCAKE_WIDTH_DP` × `PANCAKE_HEIGHT_DP`) —
+the v81 shortening shrank the sliver, never
+the strip. The strip's `pointerInput`
+consumed every press in Initial pass, so
+the invisible pad around the sliver (28dp
+wider, 16dp above and below) ate taps meant
+for the page beneath: on the Library it
+covered Sort's dock-side end and the chips'
+lower band, and Edit/Sort read as dead on
+Barney's phone with the capsule pancaked
+(v239).
+
+THE FIX (1B exactly — 1A, shrinking the
+whole strip, was NOT taken): the strip box,
+the layout, the exclusion rects and the
+squash motion are all untouched. HomeData
+gains the pure geometry — `PANCAKE_STRIP_
+WIDTH_DP` (36, now the named constant the
+transition and EdgePancake both size from),
+`pancakeSliverLeftDp` / `pancakeSliverTopDp`
+(the sliver's seat: edge-aligned, centred)
+— and the pure gate `pancakeConsumesPress
+(xDp, yDp, islandLeft)`, true exactly on the
+sliver's own bounds. EdgePancake's ONE
+gesture owner consults the gate on the DOWN
+position (strip-box dp) and returns out of
+the gesture WITHOUT consuming when the
+press begins off the sliver: the press
+falls through to the page untouched. From
+an on-sliver press, the settled gestures
+run exactly as before — tap / inward swipe
+summon, long-press choice — and the
+minimal↔pancake squash (Barney's gold
+baseline) is not touched in any particular:
+same sliver, same motion, same feel. The
+TalkBack button semantics are unchanged
+(semantics never carried touch area).
+
+V240Test (6 tests, all passing) EXECUTES
+the gate, not just the source: (1) the
+fault's dimensions on record (36×72 strip,
+8×40 sliver, 28dp + 32dp of invisible pad);
+(2) an exhaustive half-dp grid over the
+whole strip box, both islands — the gate
+admits a press exactly on the sliver
+rectangle derived independently from the
+settled constants, so the consuming region
+cannot silently drift from the visible
+sliver in either direction ever again;
+(3) the audit's overlap arithmetic as the
+regression case — `capsuleTopOffsetDp
+(null, 804f)` = 40.8, strip band
+[26.8, 98.8] vs header row [16, 54],
+overlap ≥ 25dp, and overlap > 0 for every
+legal capsule top ≤ 58 (the strip still
+overlaps the row; it consumes nothing
+there now); (4) the chips' convicted
+coordinates are NOT consumed (Sort's
+in-strip tap point at strip-local (5, 8),
+the side pad at chip height, the pads
+above/below the sliver, left-island
+mirrors); (5) on-sliver presses ARE
+consumed and the settled gesture chain
+still resolves (tap → Summon, inward
+swipe → Summon, long-press → Dismiss);
+(6) a source pin: EdgePancake consults
+`pancakeConsumesPress` before its first
+`down.consume()`, with the fall-through
+early return between them, and sizes its
+box from the named constant.
+
+### THE RIG GATE — TAP-MAP, OUTSTANDING (exact exercise)
+
+On the placecard AVD (built v240/vc246),
+in the HQ-coordinated slot alongside the
+v238/v239 legs: bottom-dock layout; put
+the capsule into the pancaked-on-Library
+state (a live notification event or a For
+now pick showing, Library open — the gate
+at MainActivity.kt:4676–4690 pancakes it);
+screenshot and record the sliver's pixel
+bounds. Grid of `adb shell input tap`
+points over the header row: x at 10dp
+steps from the dock-side edge (10…160dp
+from the edge, converted via `wm density`),
+y at the chips' vertical centre and
+±10dp; after each tap read the UI dump —
+Sort success = the sort ribbon appears,
+Edit success = the chip becomes "Done";
+reset between taps. PASS signature (the
+conviction signature reversed): EVERY
+grid point reaches the chips — no dead
+zone anywhere in the old strip's footprint
+— and a tap on the sliver itself still
+summons the capsule. Until this runs, the
+fix is JVM-proven only, and is reported
+that way.
+
+### SUITE OF RECORD
+
+**1209 run / 12 failures = the named
+baseline verbatim, ZERO new** (JUnitCore
+harness via RunAll from the laptop clone
+root over the Gradle-compiled debug
+classes; 1209 = v239's 1203 + V240Test's
+6, all passing). The 12: LogicTest
+.noUntranslatedTrKeysV60, V136ExportTest
+.sourceScanFindsNoUnclassifiedPrefKey,
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed, V164Test
+.thresholdAndVersion, V166Test
+.capsuleFullyOpaque, V168Test
+.solidOpaqueEveryTheme, V170Test
+.solidArgbEveryTheme, V177Test.versionIs183,
+V178Test.versionIs184, V179Test
+.versionIs185. Both message-bearing
+failures read at seal: LogicTest's
+untranslated list is the standing set
+(IntentUi/MainActivity/ThemeChooser
+strings from earlier versions) and
+contains NONE of this build's — v240 adds
+no tr() strings at all; V136's
+unclassified list is exactly the baseline
+six keys (batteryPromptAskedV219,
+briefingDismissedDay, briefingShownDay,
+capsuleBuiltVersionCode, categories,
+slice) — v240 adds no pref keys.
+Disclosed re-oracles: the six standing
+version pins (V223/V229/V234/V235/V236/
+V237 `versionIs239` → `versionIs240`,
+245 → 246, same precedent). Search press
+gate + DiagLog instruments untouched and
+pinned as before. S-ICON-CRASH: untouched,
+per standing commission.
+
+### LINT — THE v239 DISCLOSURE, CARRIED
+
+Stated plainly: `:app:assembleRelease`
+ran with the standing exclusion
+`-x lintVitalAnalyzeRelease` (the VM
+line's long-standing practice, and the
+task whose lint-internal crash v239
+disclosed); `lintVitalRelease` itself and
+its report task RAN in the graph and
+passed. The `:app:bundlePlayRelease`
+graph scheduled no lint analyze task at
+all, so `lintVitalAnalyzePlayRelease`
+neither ran nor needed excluding. The
+v239 crash (lint's own analysis dying on
+an untouched file) therefore did not
+recur in this seal — because the analyze
+tasks were not in either graph, NOT
+because lint was fixed; restoring the
+analyze pass remains a toolchain/lint
+reconciliation, as v239 named it.
+
+### ARTEFACTS
+
+**APK:** `book-launcher-v240.apk`
+(7,292,157 B) SHA-256
+`d7de765da4908e7d2c7910512ef66e9d4b0b9d6e5e0da63b3d91b6cf5eaf7d2d`
+— signer verified on the VM after
+pull-back = the pinned sideload cert
+`b0421d87…25abc` (apksigner); vc246 /
+0.240.0 (aapt2).
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,450,105 B, SHA-256
+`a5d4a5079950cb148ebb423645b266f341d420e9fa6a7e97fe509f9f41a9fe3a`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v240-play.aab`,
+7,469,531 B, SHA-256
+`6bb82e1251f6d07ac63a36bacf931028113ad7ff146e28190b8bb7aaafe7a77f`;
+signer fingerprint printed from the
+signed file (`keytool -printcert
+-jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact; `jarsigner
+-verify`: jar verified.** GitHub release
+`v240` carries the APK + the signed AAB.
+Play submission is Release's, under the
+publish-all rule. Laptop: Gradle daemons
+stopped at seal (`gradle --stop` in the
+build script); **laptop work complete**
+for this line (the running emulators were
+left exactly as found — they belong to
+other sessions; the tap-map above and
+the v238/v239 rig legs all await the
+HQ-coordinated slot).
+
 # Boo(k) Launcher handover - v239 (0.239.0 / 245)
 
 ## v239 — THE WEATHER CARD (U5) · ONE WEATHER ENGINE (GLANCE MIGRATED)

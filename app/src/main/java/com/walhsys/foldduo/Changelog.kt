@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 244
+const val CURRENT_VERSION_CODE = 245
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.239.0", 245,
+        "Weather joins For now — and one weather engine everywhere",
+        "• The weather you switched on in Settings now has its own card in the For now capsule: the forecast for your chosen place, with “Weather data by Open-Meteo.com” written under it. If no place is chosen yet, the card says so plainly instead of inventing a forecast; switching weather off in Settings removes the card and stops every fetch. • The clock's weather line now runs on the same weather engine as everything else: your location is rounded to about 10 km before anything is asked, the answer is checked the same strict way, and the words are the same words the forecast card uses. The old line kept its own precise coordinates and its own wording; both are gone. • No new permissions.",
+        "Az időjárás a Most kártyák közé lép — és mindenhol egy időjárás-motor",
+        "• A Beállításokban bekapcsolt időjárás mostantól saját kártyát kap a Most kapszulában: az előrejelzés a választott helyedre, alatta az „Időjárási adatok: Open-Meteo.com” sorral. Ha még nincs kiválasztott hely, a kártya egyenesen kimondja, ahelyett hogy előrejelzést találna ki; az időjárás Beállításokban való kikapcsolása eltávolítja a kártyát, és minden lekérést leállít. • Az óra időjárás-sora mostantól ugyanazon az időjárás-motoron fut, mint minden más: a helyzeted körülbelül 10 km-re kerekítődik, mielőtt bármit kérnénk, a válasz ugyanazzal a szigorral ellenőrződik, és a szavak ugyanazok, amelyeket az előrejelzés-kártya használ. A régi sor saját pontos koordinátákat és saját szövegezést tartott; mindkettő eltűnt. • Nincs új engedély."),
     ChangelogEntry("0.238.0", 244,
         "Weather arrives — off until you turn it on. And place alerts can be removed again",
         "• Weather joins the Intent Engine as its own source — and it starts OFF. In Settings › Intent Engine › For now & learning you will find it with its full explanation written above the switch: if you turn it on, this phone asks Open-Meteo for the forecast for roughly where you are. Your approximate location — rounded to about 10 km — and your internet address go to Open-Meteo in that request. Nothing else: no name, no account, no identifier from us. The forecast stays on this phone, never syncs, and turning it off means no request is made at all. • You choose the place two ways, in this order: type a place name first — that route needs no permission at all — or, as a separate ask inside the same flow, let the phone use its own location, rounded to about 10 km before anything is fetched; the coarse-location permission is requested only at that moment and only for that. The forecast shows right there, with “Weather data by Open-Meteo.com” under it. • Under the hood this build carries the shared Boo(k) core 0.20.0, which brings the weather engine itself — the same careful rules the family runs on: a forecast is fetched at most every few hours, a failed fetch never retries in a loop, and anything the provider returns that does not check out is treated as no weather at all rather than shown as fact. • Place cards: removing a place could fail on newer Android versions while everything looked removed — the alert stayed registered with the phone even though Boo(k) believed it gone. Removing a place (or switching the feature off) now genuinely takes its arrival alert off the phone. • No new permissions: the coarse-location permission was already in the app; weather only ever asks for it if you choose the device-location route.",

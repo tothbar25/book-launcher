@@ -1,3 +1,430 @@
+# Boo(k) Launcher handover - v239 (0.239.0 / 245)
+
+## v239 — THE WEATHER CARD (U5) · ONE WEATHER ENGINE (GLANCE MIGRATED)
+
+**✅ SEALED — laptop + VM route 3, 1 Jan**
+(Barney's re-granted laptop window to
+1 Jan 23:00; suite, assemble and unsigned
+bundle on the laptop clone — file-synced
+from the VM tree at the v238 tip `62bd4f3`,
+core untouched at 0.20.0; AAB signed on
+the VM via route 3, below). Baseline v238
+tip `62bd4f3`; v239 commit on `v202`,
+pushed. Two commissioned sections:
+S-WEATHER-CARD (U5, lead) and
+S-GLANCE-MIGRATION (folded under the
+escape hatch — it integrated cleanly, so
+the hatch was not needed and no part of
+it leads v240). **Named outstanding, not
+smoothed over: the rig/render legs for
+both sections did NOT run — the placecard
+AVD is under other sessions on this
+window and AVD contention is
+HQ-coordinated; the exact exercises are
+written out below for the coordinated
+slot, where they ride alongside v238's
+still-owed leg (which this build does
+not cancel). The JVM gates for both
+sections are green and execute the real
+paths (plan, model, derivation, source
+pins); Barney's phone verdict on the
+card and the migrated glance line is the
+device proof they then still need.**
+
+### S-WEATHER-CARD (U5) — THE FORECAST JOINS FOR NOW (lead)
+
+The v238 adapter's outlook is now a card
+in the For now footer, a first-class type
+in the plan registry: `CapsuleCardType
+.WEATHER`, appended after MORNING_BRIEFING
+so every existing type keeps its ordinal
+(the plan's deterministic tie-break never
+moves under the existing cards).
+
+THE TERMS (the commission's, exactly):
+the card renders only under the adapter's
+own terms. `capsuleCardCandidates` gains
+a defaulted `weatherOn` input fed by
+`WeatherForNowState.candidateOn` =
+`weatherCardCandidateOn(enabled, hidden)`:
+the v238 toggle as the probe last saw it,
+minus the card's ✕. Toggle OFF → no
+candidate → no card, and the probe never
+consults the fetch plan → no fetch,
+structurally, the same shape as the
+adapter itself. The ✕ is an in-memory,
+process-lifetime dismissal (the
+`CapsuleIntentState.dismissedPkg` shape)
+— it authors no feedback record and no
+persisted veto; the standing control is
+the Settings toggle, and the card says
+nothing that pretends otherwise.
+
+THE STATE: `WeatherForNowState`
+(WeatherAdapter.kt) is probed by
+`CapsuleIntentProbe` on the same beat as
+the other producers (the
+MorningBriefingState shape): the probe
+keys now include `prefs.weatherEnabled`;
+the refresh reads the adapter store and,
+only when the toggle is on AND a place
+is chosen, consults the core plan via
+`weatherConsultAndFetch` — read-at-use at
+the capsule's surface, the plan's own
+cadence (3h interval, failure floor,
+first-use-of-day) governing whether a
+fetch actually happens, exactly as on
+the settings page. The intent-engine-off
+branch of the probe clears the state with
+the others. An in-flight guard keeps the
+two probe hosts (home + overlay) from
+consulting concurrently.
+
+THE BODY: `WeatherForNowCard` in
+WeatherAdapter.kt, in the family's card
+shape — CapsuleSolidSurface (§74 shell,
+solid, no transparency), RoundedCorner
+Shape(24.dp), BookAiPurple 1.5dp border,
+sparkle header "For now · Weather", ✕ —
+rendering the pure `weatherCardModel`'s
+verdict and nothing else:
+
+- OUTLOOK: the place line (the chosen
+  name, or "This device's location"),
+  condition + temperature, feels-like and
+  the day's range, the precip window when
+  the core derives one, the fetched-at
+  line with its stale marker, and
+  `WEATHER_ATTRIBUTION_LINE` directly
+  under the outlook — the same-build
+  attribution rule, met where the data
+  shows, as on the settings surface.
+- NO_PLACE (weather on, neither route
+  taken): "No place chosen — choose one
+  in Settings › Intent Engine, and the
+  forecast will show here." The honest
+  empty state; the model populates NO
+  weather field in this state, so no
+  outlook can be rendered from it by
+  mistake.
+- NO_FORECAST (place chosen, nothing
+  servable — never fetched, failed, or
+  aged past the core's 24h serving limit;
+  `weatherOutlook`'s null is the verdict):
+  the place line + "No forecast yet — it
+  is fetched while the capsule is open,
+  and a failed fetch never retries in a
+  loop."
+
+Numbers and the condition CLASS cross
+the model boundary; text is formatted
+and translated at render (the v60
+lesson). Both new strings carry HU.
+Relevance: the fixed `WEATHER_RELEVANCE`
+0.6 with floor 0.5 — a standing opt-in's
+gate number, not a score (the
+BRIEFING_RELEVANCE shape): under a place
+trigger's hard 1.0 and the briefing's
+0.85, over a merely-likely app pick.
+
+NOT in this section, named: the
+minimised intent pill is unchanged —
+weather alone does not raise the pill
+(it has no pill face; the card appears
+whenever the capsule is expanded, like
+the footer's other types in the stack).
+The fuller U5 sketch in the v238
+handover (weather composed over the
+calendar / "heading out" fact) remains
+a sketch, not a silent promise: this
+build lands the commissioned card —
+the outlook, under the adapter's terms.
+
+TESTS (V239Test, executing): the gate's
+four combinations; the plan with the
+toggle off (WEATHER absent whatever else
+is live) and on (exactly one WEATHER at
+0.6, ordered WALLET_MOMENT > WEATHER >
+FOR_NOW against a 1.0 trigger and a 0.3
+pick); the model in all three states
+from V238Test's fixture forecast (named
+place "Poole, United Kingdom", CLOUD,
+9.0°/7.0°, no precip window claimed at
+10%, fetched-at carried, not stale);
+the aged-cache NO_FORECAST at +25h;
+source pins (the card's gates, the
+attribution render, the footer branch,
+the plan's candidateOn feed).
+
+RIG LEG — OUTSTANDING (the exercise,
+for the coordinated slot): install v239
+over the rig's v238; in Settings ›
+Intent Engine turn weather ON and choose
+"Poole" by name; expand the capsule: the
+footer cycles to the Weather card
+(dots/swipe) showing the outlook with
+the attribution line under it; ✕ hides
+it for the process; toggle weather OFF
+in Settings → the card is gone from the
+plan. Clear the place (Change → leave
+unset) with the toggle on → the card
+shows the NO_PLACE words and no outlook.
+Barney's phone: the same, plus the
+device-location route and HU rendering.
+
+### S-GLANCE-MIGRATION — ONE WEATHER ENGINE (folded, clean)
+
+The legacy glance weather (Glance.kt,
+v23–v194: its own hand-built Open-Meteo
+URL carrying PRECISE coordinates, a
+private WMO→label table, a JSONObject
+parse, a baked glyph/label/temp cache)
+now runs on WeatherCore, and the legacy
+fetch path is REMOVED, not dual-run:
+
+- THE DOOR: a fix reaches a request only
+  through the core's `weatherCell` —
+  rounded to the 0.1° cell at the door,
+  never stored, never sent. With no fix,
+  the fallback place is the cached
+  forecast's own cell (the pre-v239
+  fallback read the persisted precise
+  pair; that store no longer exists).
+- THE REQUEST: the core's pinned
+  `weatherForecastRequest(cell)` — its
+  URL shape and its User-Agent
+  ("BookIntent"; the glance's own
+  "BooKLauncher/0.12 (Android)" is gone).
+- THE PARSE: the core's fail-closed
+  `parseWeatherForecast` — a refused
+  response is a failed fetch (the 60s
+  backoff), never a partial line.
+- THE LINE: `glanceWeatherInfoFrom
+  Observation(obs)` derives the glance's
+  WeatherInfo from the SAME observation
+  the adapter serves: temp = the
+  observation's current temperature,
+  rounded as the glance always rounded;
+  label = the family's
+  `weatherConditionLabel` vocabulary;
+  glyph = `glanceWeatherGlyph`, the
+  glance's DuoGlyph names keyed by the
+  core's classes. The legacy table is
+  deleted — and with it its "Clear"
+  label, which collided with the
+  dictionary's clear/delete verb (the
+  v238 note said the glance's table was
+  not the adapter's to fix; the
+  migration is the fixing occasion —
+  the clock line now reads "Clear sky",
+  the family's words).
+- THE CACHE: the core's form — the raw
+  response + its cell text + fetched-at
+  (`weatherCoreJson` / `weatherCoreCell`
+  / `weatherCoreFetchedAt` in the same
+  `weather_cache` prefs), re-parsed
+  fail-closed on every load through the
+  adapter's `weatherCacheFromParts`. The
+  migrated load DELETES the legacy keys
+  on sight (baked glyph/label/temp +
+  the precise `weatherLat`/`weatherLon`
+  floats): deleted, not rounded-and-kept,
+  and the baked line is dropped rather
+  than shown as core weather it never
+  was — the next fetch re-derives
+  everything through the core. The
+  weather tap's link now builds from the
+  cell centre (WeatherCache.latitude/
+  longitude hold tenths/10.0, the only
+  coordinates the object holds).
+- WHAT STAYS THE GLANCE'S OWN: the
+  `showWeather` toggle, the coarse-
+  permission flow (incl. the v148
+  last-known → timed-current ladder and
+  the bounded retry loop), and the
+  cadence — 30-min freshness, 60s
+  failure backoff, tap-to-retry. That is
+  presentation policy, not engine; the
+  core plan remains the ADAPTER source's
+  policy (its toggle, its place), and
+  this section does not merge the two
+  toggles or the two places. The morning
+  briefing's weather line rides the same
+  derivation unchanged (it always read
+  the glance cache via
+  `glanceWeatherInfo`).
+
+KEYS: +3 DEVICE (DEVICE 93→96, KNOWN
+242→245; V136ExportTest re-oracled with
+the trail). The six legacy keys STAY
+classified — the migrated load still
+names them to delete them, and the V136
+source scan reads `.remove("…")` /
+`.contains("…")` literals; their
+unclassified list at seal is still
+exactly the baseline six (verified
+below).
+
+TESTS (V239Test, executing): parity —
+from the fixture forecast, the glance
+info's temp equals the adapter
+outlook's rounded current temperature
+and its label equals
+`weatherConditionLabel(outlook
+.currentCondition)` ("Cloudy", glyph
+"cloud", temp 9); the glyph map for all
+seven classes; source pins (the core
+request/parse/door present; the
+hand-built forecast URL, the JSONObject
+import + parse, the private table, and
+the precise-coordinate putFloat writes
+all absent).
+
+RIG LEG — OUTSTANDING (same slot): on
+the rig's v238 glance (legacy store
+present), install v239 over it: the
+legacy keys are gone from
+`weather_cache` after first load; the
+clock line re-derives through the core
+on its next fetch and reads the
+family's label; with the adapter's
+place set to the same cell, the glance
+line and the Settings outlook agree.
+
+### DISCLOSED RE-ORACLES
+
+The six standing versionCode pins
+(V223/V229/V234/V235/V236/V237
+`versionIs238` → `versionIs239`, 244 →
+245) — including the changelog-head
+version/code asserts four of them carry
+("0.238.0" → "0.239.0", 244 → 245),
+which the first suite pass caught still
+pointing at v238 (the pins did their
+job; the re-oracle now covers both
+asserts in each file). V136ExportTest
+counts for the glance keys (above).
+
+### LINT DISCLOSURE
+
+`lintVitalAnalyzeRelease` and
+`lintVitalAnalyzePlayRelease` were
+EXCLUDED from the seal build
+(`-x lintVitalAnalyzeRelease
+-x lintVitalAnalyzePlayRelease`).
+lintVital crashes inside lint's own
+analysis — "Unexpected failure during
+lint analysis of Accessibility.kt (this
+is a bug in lint or one of the
+libraries it depends on) … Found class
+org.jetbrains.kotlin.analysis.api
+.resolution.KaCallableMemberCall, but
+interface was expected" — on a file
+this build does not touch,
+deterministically across three runs
+including one after a full daemon
+restart. v238's seal did not hit it
+(its analysis was evidently still
+cached); v239's source changes forced
+the re-analysis that trips the lint/
+Kotlin-analysis binary mismatch in
+this toolchain. The lost check is
+lint's fatal-error pass only; the
+compile (debug + release + unit-test)
+and the suite of record are green.
+Named here, not hidden: if HQ wants
+the pass back before submission, the
+route is a toolchain/lint version
+reconciliation, not a code change in
+this build.
+
+### SUITE OF RECORD
+
+**1203 run / 12 failures = the named
+baseline verbatim, ZERO new** (JUnitCore
+harness from the laptop clone root over
+the Gradle-compiled debug classes;
+1203 = v238's 1193 + V239Test's 10, all
+passing). The 12: LogicTest
+.noUntranslatedTrKeysV60,
+V136ExportTest
+.sourceScanFindsNoUnclassifiedPrefKey,
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed,
+V164Test.thresholdAndVersion,
+V166Test.capsuleFullyOpaque,
+V168Test.solidOpaqueEveryTheme,
+V170Test.solidArgbEveryTheme,
+V177Test.versionIs183,
+V178Test.versionIs184,
+V179Test.versionIs185. Both
+message-bearing failures read at seal:
+LogicTest's untranslated list contains
+NONE of this build's new strings (the
+two card strings carry HU; the glance
+labels reuse existing keys); V136's
+unclassified list is exactly the
+baseline six keys (none of them the
+glance's — the new core-form keys are
+classified, the legacy six stay
+classified). ENVIRONMENT NOTE for the
+next builder: after an scp file-sync
+into the laptop clone, run
+`:app:bundleDebugClassesToRuntimeJar`
+explicitly before the harness — the
+harness classpath reads the runtime
+classes JAR, and neither compileDebug
+Kotlin nor assembleDebug refreshes it
+(the first v239 suite pass linked
+against the v238 jar and failed 24
+tests with NoSuchMethodError before
+the cause was read; the jar is a
+test-graph task). Also: Gradle inlines
+CURRENT_VERSION_CODE into test classes
+at compile time — after a version bump,
+delete `app/build/tmp/kotlin-classes/
+debugUnitTest` and recompile the test
+source set whole, or the pin tests keep
+the old constant.
+
+### ARTEFACTS
+
+**APK:** `book-launcher-v239.apk`
+(7,292,157 B) SHA-256
+`a7a383e92e8ef11a4488675927f96a2aafd32b0c85d14a43f924f8e267586df8` — signer
+verified on the VM after pull-back =
+the pinned sideload cert
+`b0421d87…25abc` (apksigner); vc245 /
+0.239.0 (aapt2).
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,449,045 B, SHA-256
+`d4ca35b98a4a65bf9e6b3c5b35d1b5c9c3afba227f6aec867f71720722f75192`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v239-play.aab`,
+7,468,453 B, SHA-256
+`8dd19c63bf9bebda4372425022f5f7cc919f64141ffcdc18a5cb841c2a1ea850`;
+signer fingerprint printed from the
+signed file:
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact.**
+GitHub release `v239` carries the APK +
+the signed AAB. Play submission is
+Release's, under the publish-all rule.
+S-ICON-CRASH: untouched, per standing
+commission (audit unconvicted; no change
+ships for it). Laptop: Gradle daemons
+stopped at seal; **laptop work complete**
+for this line (the running emulators
+were left exactly as found — they belong
+to other sessions; the v238 rig leg and
+this build's two rig legs all await the
+HQ-coordinated slot).
+
 # Boo(k) Launcher handover - v238 (0.238.0 / 244)
 
 ## v238 — GEO-REMOVE FIXED AT THE CONSTRUCTION · CORE 0.20.0 · THE WEATHER ADAPTER

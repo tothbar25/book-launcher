@@ -7,14 +7,17 @@ import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -25,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +62,91 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+/**
+ * v239 (S-WEATHER-CARD, U5): the For now weather
+ * card's content, derived purely from the
+ * adapter's state. The card renders only under
+ * the adapter's own terms: the toggle is the
+ * master term ([weatherCardCandidateOn] — off
+ * means no candidate, so no card and, through
+ * the plan gate in weatherConsultAndFetch, no
+ * fetch), and the content is whatever the
+ * adapter honestly holds:
+ *  - NO_PLACE: weather is on but no route has
+ *    been taken yet (no named place, no device
+ *    location) — the honest empty state, never
+ *    a fabricated outlook;
+ *  - NO_FORECAST: a place is chosen but no
+ *    servable forecast is cached (never
+ *    fetched, failed, or aged past the core's
+ *    serving limit — weatherOutlook's null is
+ *    the verdict, not a number to paper over);
+ *  - OUTLOOK: the core's outlook for the
+ *    chosen place, with the attribution line
+ *    rendered under it by the card (the
+ *    same-build rule, as on the settings
+ *    surface).
+ * Numbers and the condition CLASS cross this
+ * boundary; text is formatted and translated
+ * at render (the v60 lesson — a language
+ * switch must never show baked text). */
+enum class WeatherCardContent {
+    NO_PLACE, NO_FORECAST, OUTLOOK }
+
+data class WeatherCardModel(
+    val content: WeatherCardContent,
+    val placeLabel: String?,
+    val placeIsDevice: Boolean,
+    val condition: WeatherConditionClass?,
+    val temperatureC: Double?,
+    val apparentTemperatureC: Double?,
+    val temperatureMinC: Double?,
+    val temperatureMaxC: Double?,
+    val precipStartMs: Long?,
+    val precipMaxPct: Int?,
+    val precipZoneId: String?,
+    val fetchedAtMs: Long?,
+    val stale: Boolean)
+
+fun weatherCardModel(state: WeatherAdapterState,
+        nowMs: Long): WeatherCardModel {
+    val place = state.place ?: return WeatherCardModel(
+        WeatherCardContent.NO_PLACE, null, false,
+        null, null, null, null, null, null, null,
+        null, null, false)
+    val outlook = state.cache?.let {
+        weatherOutlook(it.observation, nowMs) }
+    if (outlook == null) return WeatherCardModel(
+        WeatherCardContent.NO_FORECAST,
+        state.placeName, state.placeIsDevice,
+        null, null, null, null, null, null, null,
+        null, null, false)
+    val window = outlook.nextPrecipWindow
+    return WeatherCardModel(
+        WeatherCardContent.OUTLOOK,
+        state.placeName, state.placeIsDevice,
+        outlook.currentCondition,
+        outlook.currentTemperatureC,
+        outlook.currentApparentTemperatureC,
+        outlook.temperatureMinC,
+        outlook.temperatureMaxC,
+        window?.startMs, window?.maxProbabilityPct,
+        state.cache?.observation?.timezoneId,
+        state.cache?.fetchedAtMs,
+        outlook.stale)
+}
+
+/** The card's candidacy gate, in one place:
+ *  the weather toggle is ON and the card has
+ *  not been dismissed for this process (the
+ *  CapsuleIntentState.dismissedPkg shape — an
+ *  in-memory ✕, never a persisted veto; the
+ *  standing control is the Settings toggle).
+ *  Pure, tested. */
+fun weatherCardCandidateOn(enabled: Boolean,
+        hidden: Boolean): Boolean =
+    enabled && !hidden
 
 /**
  * v238 (S-WEATHER-ADAPTER): the Launcher's half of
@@ -326,6 +415,63 @@ object WeatherStore {
      *  settings' own wipe rules. */
     fun clearAll(ctx: Context) {
         sp(ctx).edit().clear().apply()
+    }
+}
+
+// ----------------------------------------------------------------
+// The For now card's probed state (v239, U5).
+// ----------------------------------------------------------------
+
+/** The weather card's view of the adapter,
+ *  probed by CapsuleIntentProbe on the same
+ *  beat as the other footer producers (the
+ *  MorningBriefingState shape): the probe
+ *  refreshes the snapshot, the plan reads the
+ *  candidacy, the card renders the snapshot.
+ *  [hidden] is the card's ✕ — in-memory only,
+ *  like CapsuleIntentState.dismissedPkg; the
+ *  standing control is the Settings toggle. */
+object WeatherForNowState {
+    var adapterState by mutableStateOf<
+        WeatherAdapterState?>(null)
+    var enabled by mutableStateOf(false)
+    var hidden by mutableStateOf(false)
+    @Volatile private var refreshing = false
+
+    /** The plan's one weather input: the toggle
+     *  as the probe last saw it, minus the
+     *  visit dismissal. */
+    val candidateOn: Boolean get() =
+        weatherCardCandidateOn(enabled, hidden)
+
+    /** Read the store; when weather is on with
+     *  a place chosen, consult the core's plan
+     *  first (the fetch, when the plan calls
+     *  for one, happens under the plan's own
+     *  cadence and failure floor — read-at-use
+     *  at the capsule's surface, exactly as on
+     *  the settings page) and read again, so
+     *  the snapshot is what the surface would
+     *  show. Off = snapshot of the bare store
+     *  and no consult: off means no fetch. */
+    suspend fun refresh(ctx: Context,
+                        weatherEnabled: Boolean) {
+        if (refreshing) return
+        refreshing = true
+        try {
+            enabled = weatherEnabled
+            if (weatherEnabled &&
+                    WeatherStore.load(ctx).place !=
+                        null) {
+                weatherConsultAndFetch(ctx, true)
+            }
+            adapterState = WeatherStore.load(ctx)
+        } finally { refreshing = false }
+    }
+
+    fun clear() {
+        adapterState = null
+        enabled = false
     }
 }
 
@@ -724,6 +870,192 @@ fun WeatherSettingsSection(prefs: Prefs) {
                     color = theme.onSheet
                         .copy(alpha = .72f),
                     fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// The For now card (v239, S-WEATHER-CARD / U5).
+// ----------------------------------------------------------------
+
+/** The card's place line: the chosen place's
+ *  name, or the device-route label. Rendered
+ *  only when a place exists (the NO_PLACE
+ *  state has no place to name). */
+@Composable
+private fun WeatherCardPlaceText(
+        model: WeatherCardModel) {
+    val theme = LocalDuoTheme.current
+    Text(
+        if (model.placeIsDevice)
+            tr("This device's location")
+        else model.placeLabel ?: tr("Chosen place"),
+        color = theme.onIsland.copy(alpha = .65f),
+        fontSize = 12.sp,
+        modifier = Modifier.padding(top = 4.dp))
+}
+
+/** v239 (U5): the weather card in the For now
+ *  footer — the adapter's outlook as a capsule
+ *  card, in the family's card shape (the
+ *  CapsuleSolidSurface shell, the sparkle
+ *  header, the purple Suggested border) beside
+ *  the sibling producers in CapsuleIntentCard.
+ *  It renders only under the adapter's terms:
+ *  the plan admits the WEATHER type only while
+ *  WeatherForNowState.candidateOn holds (toggle
+ *  on, not dismissed), and the body is the
+ *  pure model's verdict — an outlook with the
+ *  attribution line directly under it, or the
+ *  honest empty state. No fabricated outlook
+ *  exists in this composable: NO_PLACE and
+ *  NO_FORECAST render words, not weather. The
+ *  ✕ hides the card for this process; the
+ *  standing off switch is the Settings toggle. */
+@Composable
+fun WeatherForNowCard(prefs: Prefs) {
+    if (!prefs.intentEngineEnabled ||
+            !prefs.intentCapsuleEnabled ||
+            prefs.intentPausedUntil >
+                System.currentTimeMillis()) return
+    if (!WeatherForNowState.enabled ||
+            WeatherForNowState.hidden) return
+    val theme = LocalDuoTheme.current
+    val state = WeatherForNowState.adapterState
+        ?: return
+    val model = weatherCardModel(state,
+        System.currentTimeMillis())
+    CapsuleSolidSurface(
+        shape = RoundedCornerShape(24.dp),
+        borderColor = BookAiPurple,
+        borderWidth = 1.5.dp,
+        modifier = Modifier.fillMaxWidth()
+            .padding(top = 2.dp)) {
+        Column(Modifier.padding(
+                horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment =
+                    Alignment.CenterVertically) {
+                DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("For now") + " · " +
+                        tr("Weather"),
+                    color = theme.onIsland
+                        .copy(alpha = .65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    WeatherForNowState.hidden = true },
+                    contentPadding = PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 4.dp)) {
+                    Text("✕", color = theme.onIsland,
+                        fontSize = 14.sp) }
+            }
+            when (model.content) {
+                WeatherCardContent.NO_PLACE ->
+                    Text(tr("No place chosen — choose one in Settings › Intent Engine, and the forecast will show here."),
+                        color = theme.onIsland
+                            .copy(alpha = .72f),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        modifier = Modifier
+                            .padding(top = 4.dp))
+                WeatherCardContent.NO_FORECAST -> {
+                    WeatherCardPlaceText(model)
+                    Text(tr("No forecast yet — it is fetched while the capsule is open, and a failed fetch never retries in a loop."),
+                        color = theme.onIsland
+                            .copy(alpha = .72f),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        modifier = Modifier
+                            .padding(top = 4.dp))
+                }
+                WeatherCardContent.OUTLOOK -> {
+                    WeatherCardPlaceText(model)
+                    Text(tr(weatherConditionLabel(
+                            model.condition!!)) +
+                        " · " +
+                        "${Math.round(
+                            model.temperatureC!!)}°C",
+                        color = theme.onIsland,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .padding(top = 2.dp))
+                    val detail = StringBuilder()
+                    detail.append(tr("Feels like"))
+                        .append(" ")
+                        .append(Math.round(
+                            model.apparentTemperatureC!!))
+                        .append("°C")
+                    if (model.temperatureMinC != null &&
+                            model.temperatureMaxC !=
+                                null) {
+                        detail.append(" · ")
+                            .append(Math.round(
+                                model.temperatureMinC!!))
+                            .append("–")
+                            .append(Math.round(
+                                model.temperatureMaxC!!))
+                            .append("°C ")
+                            .append(tr("today"))
+                    }
+                    Text(detail.toString(),
+                        color = theme.onIsland
+                            .copy(alpha = .65f),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp)
+                    if (model.precipStartMs != null &&
+                            model.precipMaxPct != null) {
+                        val tz = model.precipZoneId
+                            ?.let {
+                                try {
+                                    TimeZone.getTimeZone(it)
+                                } catch (e: Exception) {
+                                    null } }
+                            ?: TimeZone.getDefault()
+                        val fmt = SimpleDateFormat(
+                            "HH:mm",
+                            Locale.getDefault())
+                        fmt.timeZone = tz
+                        Text(tr("Rain likely from") +
+                            " " + fmt.format(Date(
+                                model.precipStartMs!!)) +
+                            " — " + tr("up to") + " " +
+                            "${model.precipMaxPct}%",
+                            color = theme.onIsland
+                                .copy(alpha = .65f),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier
+                                .padding(top = 2.dp))
+                    }
+                    val fetchedFmt = SimpleDateFormat(
+                        "HH:mm", Locale.getDefault())
+                    Text(tr("Last fetched") + " " +
+                        fetchedFmt.format(Date(
+                            model.fetchedAtMs!!)) +
+                        if (model.stale)
+                            " · " + tr("over 3 hours old")
+                        else "",
+                        color = theme.onIsland
+                            .copy(alpha = .55f),
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .padding(top = 4.dp))
+                    // The attribution sits directly
+                    // under the outlook — the
+                    // same-build rule, as on the
+                    // settings surface.
+                    Text(tr(WEATHER_ATTRIBUTION_LINE),
+                        color = theme.onIsland
+                            .copy(alpha = .6f),
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .padding(top = 2.dp))
+                }
             }
         }
     }

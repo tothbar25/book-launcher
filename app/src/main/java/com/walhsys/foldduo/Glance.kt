@@ -33,7 +33,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import com.walhsys.bookcore.weather.WeatherCell
+import com.walhsys.bookcore.weather.WeatherConditionClass
+import com.walhsys.bookcore.weather.WeatherObservation
+import com.walhsys.bookcore.weather.parseWeatherForecast
+import com.walhsys.bookcore.weather.weatherCell
+import com.walhsys.bookcore.weather.weatherForecastRequest
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -48,22 +53,59 @@ import java.util.Locale
  * weather from Open-Meteo (free, no API key) using coarse location, next
  * calendar event via CalendarContract (with permission), battery and next
  * alarm from the system. Each line is independently toggleable.
+ *
+ * v239 (S-GLANCE-MIGRATION): the weather line's ENGINE is WeatherCore's
+ * now — the core's cell door (0.1° rounding), the core's pinned request,
+ * the core's fail-closed parser, the core's condition classes and the
+ * family's labels, with the cache held in the core's form (raw response
+ * + cell, re-parsed on load). What stays the glance's own: its toggle
+ * (showWeather), its coarse-permission flow, and its cadence (30-min
+ * freshness, bounded retry, tap-to-retry) — presentation policy, not
+ * engine. One weather engine serves the app; the legacy hand-built
+ * fetch (precise coordinates in the URL, a private WMO table, a
+ * JSONObject parse, a baked-text cache) is removed, not dual-run.
  */
 
 private fun hasPermission(context: Context, permission: String): Boolean =
     context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-private fun weatherCondition(code: Int): Pair<String, String> = when (code) {
-    0 -> "sun" to "Clear"
-    1, 2 -> "partly" to "Partly cloudy"
-    3 -> "cloud" to "Overcast"
-    45, 48 -> "fog" to "Fog"
-    51, 53, 55, 56, 57 -> "drizzle" to "Drizzle"
-    61, 63, 65, 66, 67, 80, 81, 82 -> "rain" to "Rain"
-    71, 73, 75, 77, 85, 86 -> "snow" to "Snow"
-    95, 96, 99 -> "storm" to "Thunderstorm"
-    else -> "cloud" to "Weather"
-}
+/** v239 (S-GLANCE-MIGRATION): the glance's glyph
+ *  for a core condition class — the glance's own
+ *  presentation vocabulary (DuoGlyph names),
+ *  keyed by WeatherCore's classes now, not by a
+ *  private WMO table. Pure, tested. */
+fun glanceWeatherGlyph(
+        condition: WeatherConditionClass): String =
+    when (condition) {
+        WeatherConditionClass.CLEAR -> "sun"
+        WeatherConditionClass.CLOUD -> "cloud"
+        WeatherConditionClass.FOG -> "fog"
+        WeatherConditionClass.RAIN -> "rain"
+        WeatherConditionClass.SNOW -> "snow"
+        WeatherConditionClass.STORM -> "storm"
+        WeatherConditionClass.UNKNOWN -> "cloud"
+    }
+
+/** v239: the glance's WeatherInfo from the
+ *  core's observation — the SAME observation
+ *  the WeatherCore adapter serves, so the
+ *  clock line and the weather surfaces can
+ *  never disagree about the weather: the temp
+ *  is the observation's current temperature
+ *  (rounded as the glance always rounded it),
+ *  the label is the family's condition
+ *  vocabulary (weatherConditionLabel — the
+ *  adapter's labels). The legacy private table
+ *  is gone, and with it its "Clear" label,
+ *  which collided with the dictionary's verb
+ *  (the v238 note: the glance's own table was
+ *  not the adapter's to fix — the migration
+ *  is the fixing occasion). Pure, tested. */
+fun glanceWeatherInfoFromObservation(
+        obs: WeatherObservation): WeatherInfo =
+    WeatherInfo(glanceWeatherGlyph(obs.current.condition),
+        Math.round(obs.current.temperatureC),
+        weatherConditionLabel(obs.current.condition))
 
 // v60: cache RAW temp+label key; format (and translate)
 // at render, so a language switch never shows the old
@@ -90,9 +132,23 @@ private object WeatherCache {
     // v61 battery: one fetch at a time — several
     // ClockExtras (book pages) could fetch concurrently.
     @Volatile var fetching: Boolean = false
-    // v23: last known coarse location.
+    // v239: the CELL centre (the core's 0.1°
+    // rounding) — the only coordinates this
+    // object holds since the migration; the
+    // weather tap's link is built from these.
+    // (Pre-v239 these were the raw coarse fix:
+    // precise coordinates persisted in prefs
+    // and sent in the request URL.)
     var latitude: Double? = null
     var longitude: Double? = null
+    // v239: the core-form cache parts — the raw
+    // response + its cell, re-parsed through
+    // the core's fail-closed parser on every
+    // load (the adapter's weatherCacheFromParts
+    // discipline): a tampered or wrong-cell
+    // store reads as no cache, never as weather.
+    var coreJson: String? = null
+    var cell: WeatherCell? = null
     // v148 (Barney screenshot: weather loading
     // forever after phone update + clearing app
     // cache): the cache was memory-only, so a
@@ -114,17 +170,38 @@ private object WeatherCache {
         try {
             val sp = context.getSharedPreferences(
                 "weather_cache", Context.MODE_PRIVATE)
-            val glyph = sp.getString("weatherGlyph", null)
-            val label = sp.getString("weatherLabel", null)
-            if (glyph != null && label != null &&
-                sp.contains("weatherTempC")) {
-                info = WeatherInfo(glyph,
-                    sp.getLong("weatherTempC", 0L), label)
-                fetchedAt = sp.getLong("weatherFetchedAt", 0L)
+            val json = sp.getString(
+                "weatherCoreJson", null)
+            val cache = weatherCacheFromParts(json,
+                sp.getString("weatherCoreCell", null),
+                sp.getLong("weatherCoreFetchedAt", 0L))
+            if (cache != null) {
+                info = glanceWeatherInfoFromObservation(
+                    cache.observation)
+                fetchedAt = cache.fetchedAtMs
+                coreJson = json
+                cell = cache.place
+                latitude = cache.place.latTenths / 10.0
+                longitude = cache.place.lngTenths / 10.0
             }
-            if (sp.contains("weatherLat") && sp.contains("weatherLon")) {
-                latitude = sp.getFloat("weatherLat", 0f).toDouble()
-                longitude = sp.getFloat("weatherLon", 0f).toDouble()
+            // v239 migration: the legacy store —
+            // the baked glyph/label/temp and the
+            // PRECISE coordinate pair — never
+            // survives this build. The precise
+            // pair is deleted, not rounded-and-
+            // kept; the baked line is dropped
+            // rather than shown as core weather
+            // it never was. The next fetch
+            // re-derives both through the core.
+            if (sp.contains("weatherLat") ||
+                sp.contains("weatherLon") ||
+                sp.contains("weatherGlyph")) {
+                sp.edit().remove("weatherLat")
+                    .remove("weatherLon")
+                    .remove("weatherGlyph")
+                    .remove("weatherLabel")
+                    .remove("weatherTempC")
+                    .remove("weatherFetchedAt").apply()
             }
         } catch (e: Exception) { }
     }
@@ -132,14 +209,15 @@ private object WeatherCache {
         try {
             val e = context.getSharedPreferences(
                 "weather_cache", Context.MODE_PRIVATE).edit()
-            info?.let {
-                e.putString("weatherGlyph", it.glyph)
-                    .putString("weatherLabel", it.labelKey)
-                    .putLong("weatherTempC", it.tempC)
-                    .putLong("weatherFetchedAt", fetchedAt)
+            val json = coreJson
+            val c = cell
+            if (json != null && c != null) {
+                e.putString("weatherCoreJson", json)
+                    .putString("weatherCoreCell",
+                        weatherCellText(c))
+                    .putLong("weatherCoreFetchedAt",
+                        fetchedAt)
             }
-            latitude?.let { e.putFloat("weatherLat", it.toFloat()) }
-            longitude?.let { e.putFloat("weatherLon", it.toFloat()) }
             e.apply()
         } catch (e: Exception) { }
     }
@@ -218,45 +296,59 @@ private suspend fun fetchWeather(context: Context,
     WeatherCache.fetching = true
     try {
         val location = currentCoarseLocation(context)
-        val lat = location?.latitude
-            ?: WeatherCache.latitude
-        val lon = location?.longitude
-            ?: WeatherCache.longitude
-        if (lat == null || lon == null) {
+        // v239 (S-GLANCE-MIGRATION): the ONLY door
+        // from a fix to a request is the core's
+        // cell — the precise coordinate is rounded
+        // here and never stored, never sent. With
+        // no fix, the cached forecast's own cell
+        // is the place (the pre-v239 fallback read
+        // the persisted precise pair; that store
+        // is deleted by load()).
+        val cell = location?.let {
+                weatherCell(it.latitude, it.longitude) }
+            ?: WeatherCache.cell
+        if (cell == null) {
             WeatherCache.failedAt =
                 System.currentTimeMillis()
             return WeatherCache.info
         }
-        WeatherCache.latitude = lat
-        WeatherCache.longitude = lon
+        WeatherCache.cell = cell
+        WeatherCache.latitude = cell.latTenths / 10.0
+        WeatherCache.longitude = cell.lngTenths / 10.0
         return withContext(Dispatchers.IO) {
             var conn: HttpURLConnection? = null
             try {
-                val url = "https://api.open-meteo.com/v1/forecast" +
-                    "?latitude=$lat&longitude=$lon" +
-                    "&current=temperature_2m,weather_code"
-                conn = URL(url).openConnection()
+                // The core's pinned request (its
+                // URL shape + User-Agent), and the
+                // core's fail-closed parser: a
+                // response the parser refuses is a
+                // failed fetch, never a partial
+                // line. One provider, one rounding
+                // door, one parser — the glance's
+                // own hand-built URL + JSONObject
+                // path is removed, not dual-run.
+                val request = weatherForecastRequest(cell)
+                conn = URL(request.url).openConnection()
                     as HttpURLConnection
                 conn.connectTimeout = 8_000
                 conn.readTimeout = 8_000
                 conn.setRequestProperty("User-Agent",
-                    "BooKLauncher/0.12 (Android)")
+                    request.userAgent)
                 if (conn.responseCode !in 200..299)
                     throw java.io.IOException(
                         "weather HTTP ${conn.responseCode}")
                 val body = conn.inputStream
                     .bufferedReader().use { it.readText() }
-                val current = JSONObject(body)
-                    .getJSONObject("current")
-                val temp = current.getDouble("temperature_2m")
-                val (glyph, label) = weatherCondition(
-                    current.getInt("weather_code"))
-                val info = WeatherInfo(glyph,
-                    Math.round(temp), label)
+                val obs = parseWeatherForecast(body,
+                    System.currentTimeMillis(), cell)
+                    ?: throw java.io.IOException(
+                        "weather parse refused")
+                val info =
+                    glanceWeatherInfoFromObservation(obs)
                 WeatherCache.info = info
-                WeatherCache.fetchedAt =
-                    System.currentTimeMillis()
+                WeatherCache.fetchedAt = obs.fetchedAtMs
                 WeatherCache.failedAt = 0L
+                WeatherCache.coreJson = body
                 WeatherCache.save(context)
                 info
             } catch (e: Exception) {

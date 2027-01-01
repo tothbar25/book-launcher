@@ -1016,10 +1016,20 @@ fun capsuleIntentRelevant(ranking: IntentRanking): Boolean =
  *    content only from signals the launcher
  *    already holds (the day's likely apps + the
  *    weather glance state). No calendar, no new
- *    data source. */
+ *    data source.
+ *  - WEATHER: producer landed in v239 (U5) —
+ *    the WeatherCore adapter's outlook
+ *    (WeatherAdapter.kt), probed into
+ *    WeatherForNowState. Its real gate is the
+ *    adapter's own toggle (a standing opt-in,
+ *    OFF by default): off means no candidate,
+ *    so no card and no fetch. On, the card
+ *    renders the outlook or the adapter's
+ *    honest empty state — never a fabricated
+ *    forecast. */
 enum class CapsuleCardType {
     FOR_NOW, CONTINUE_BROWSING, WALLET_MOMENT,
-    MORNING_BRIEFING
+    MORNING_BRIEFING, WEATHER
 }
 
 /** True only for types with a real backing
@@ -1029,7 +1039,8 @@ fun capsuleCardTypeHasProducer(
     type == CapsuleCardType.FOR_NOW ||
         type == CapsuleCardType.CONTINUE_BROWSING ||
         type == CapsuleCardType.WALLET_MOMENT ||
-        type == CapsuleCardType.MORNING_BRIEFING
+        type == CapsuleCardType.MORNING_BRIEFING ||
+        type == CapsuleCardType.WEATHER
 
 /** Per-type relevance floor: below it the type
  *  is omitted entirely. FOR_NOW's floor mirrors
@@ -1051,6 +1062,7 @@ fun capsuleCardTypeThreshold(
         CapsuleCardType.CONTINUE_BROWSING -> 0.1
         CapsuleCardType.WALLET_MOMENT -> 0.5
         CapsuleCardType.MORNING_BRIEFING -> 0.5
+        CapsuleCardType.WEATHER -> 0.5
     }
 
 /** Cross-type relevance of a browsing suggestion:
@@ -1120,7 +1132,8 @@ fun capsuleCardCandidates(
         appPickDismissed: Boolean,
         browsingVisits: Int?,
         briefingEligible: Boolean,
-        placeCardTriggered: Boolean = false):
+        placeCardTriggered: Boolean = false,
+        weatherOn: Boolean = false):
         List<CapsuleCardCandidate> {
     val out = mutableListOf<CapsuleCardCandidate>()
     if (appPickConfidence != null && !appPickDismissed)
@@ -1144,6 +1157,17 @@ fun capsuleCardCandidates(
         out += CapsuleCardCandidate(
             CapsuleCardType.MORNING_BRIEFING,
             BRIEFING_RELEVANCE)
+    // v239 (U5): weather's candidacy is the
+    // adapter toggle itself (WeatherForNowState
+    // .candidateOn: on and not dismissed for
+    // this visit) — a standing opt-in carrying
+    // the fixed WEATHER_RELEVANCE, not a score.
+    // Off = no candidate at all: no card, and
+    // the probe never consults the fetch plan.
+    if (weatherOn)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.WEATHER,
+            WEATHER_RELEVANCE)
     return out
 }
 
@@ -1199,7 +1223,9 @@ fun capsuleFooterPlan(): List<CapsuleCardType> {
         briefingEligible =
             MorningBriefingState.hasContent,
         placeCardTriggered =
-            PlaceCardUiState.binding != null))
+            PlaceCardUiState.binding != null,
+        weatherOn =
+            WeatherForNowState.candidateOn))
 }
 
 /** v202 Item T (Barney 14:51): what a tap on
@@ -1244,6 +1270,14 @@ const val BRIEFING_WINDOW_HOURS = 3
  *  The briefing's real gates are eligibility and
  *  the once-per-day rule, not this number. */
 const val BRIEFING_RELEVANCE = 0.85
+
+/** v239 (U5): the fixed plan relevance of the
+ *  weather card while its toggle is on: below
+ *  the briefing's morning lead and a place
+ *  trigger's hard event, above a merely-likely
+ *  app pick's floor. The card's real gate is
+ *  the toggle, not this number. */
+const val WEATHER_RELEVANCE = 0.6
 
 /** True when [hour] is inside the morning window
  *  that starts at [dayStartHour]. Circular. */
@@ -1420,10 +1454,11 @@ fun CapsuleIntentProbe(prefs: Prefs,
             System.currentTimeMillis()
     LaunchedEffect(enabled, SuggestionRefresh.tick,
             capsulePkgs, prefs.intentSensitivity,
-            prefs.hiddenApps) {
+            prefs.hiddenApps, prefs.weatherEnabled) {
         if (!enabled) {
             CapsuleIntentState.pick = null
             MorningBriefingState.clear()
+            WeatherForNowState.clear()
             return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.IO) {
@@ -1469,6 +1504,14 @@ fun CapsuleIntentProbe(prefs: Prefs,
             // stores, so the dwell boundary and the
             // staleness cap land without a timer.
             refreshPlaceCardUiState(context)
+            // v239 (U5): the weather card's state
+            // rides the same beat — the adapter
+            // store read, and (only when the
+            // toggle is on and a place is chosen)
+            // the core plan consult that is the
+            // card's one fetch driver.
+            WeatherForNowState.refresh(context,
+                prefs.weatherEnabled)
             // v194 (Step 2e): morning briefing
             // eligibility, computed on the same
             // probe beat. Content is set only when
@@ -1565,6 +1608,8 @@ fun CapsuleIntentCard(prefs: Prefs,
                     PlaceCardForNowCard(prefs)
                 CapsuleCardType.MORNING_BRIEFING ->
                     MorningBriefingCard(prefs)
+                CapsuleCardType.WEATHER ->
+                    WeatherForNowCard(prefs)
                 // Registered types without a producer
                 // never reach the plan; no fake card.
                 else -> Unit

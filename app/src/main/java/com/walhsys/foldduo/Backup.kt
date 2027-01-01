@@ -358,9 +358,19 @@ val BACKUP_DEVICE_KEYS = setOf(
     "orbitLastCrashSummary", "weatherLinkDiagnosticV43",
     // v148 weather cache (weather_cache prefs):
     // last weather + coarse coords, per-device,
-    // never exported.
+    // never exported. v239: these six are the
+    // LEGACY glance store — the migrated load
+    // deletes them on sight (the precise pair
+    // above all), so the names stay classified
+    // for exactly as long as the cleanup names
+    // them.
     "weatherGlyph", "weatherLabel", "weatherTempC",
     "weatherFetchedAt", "weatherLat", "weatherLon",
+    // v239 glance cache, core form (weather_cache
+    // prefs): raw response + its cell + fetch
+    // time, per-device, never exported.
+    "weatherCoreJson", "weatherCoreCell",
+    "weatherCoreFetchedAt",
     // v153 same-device sync (book_sync prefs):
     // identity peers, suggestion records, log head
     // and status are per-device, never exported.

@@ -5,6 +5,82 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.239.0 (245)
+
+Two sections. **S-WEATHER-CARD (U5, lead):** the For now weather card,
+escape-hatched out of v238, lands as a first-class footer type
+(`CapsuleCardType.WEATHER`, appended so the existing types' ordinals —
+the plan's tie-break — never move). The plan admits it only while
+`WeatherForNowState.candidateOn` holds: the v238 adapter toggle is ON
+and the card is not ✕-dismissed for the process (the dismissal is
+in-memory, the `dismissedPkg` shape; the standing control stays the
+Settings toggle). Off = no candidate, so no card — and the probe never
+consults the fetch plan, so no fetch. The probe beat
+(`CapsuleIntentProbe`) refreshes the state beside the other producers:
+store read, and (on + place chosen) the core-plan consult that is the
+card's one fetch driver, under the plan's own cadence and failure
+floor. The body is the pure `weatherCardModel`'s verdict, in the
+family's card shape (CapsuleSolidSurface, sparkle header, purple
+border): OUTLOOK renders the core outlook for the chosen place with
+the attribution line directly under it; NO_PLACE is the honest empty
+state ("No place chosen — choose one in Settings › Intent Engine, and
+the forecast will show here."); NO_FORECAST (place chosen, nothing
+servable — never fetched, failed, or aged past the core's 24h serving
+limit) says so in words. No fabricated outlook exists in any state.
+V239Test executes the gate, the plan (one WEATHER, at the fixed
+WEATHER_RELEVANCE 0.6, ordered under a place trigger's 1.0 and over a
+0.3 app pick), and the model's three states. **S-GLANCE-MIGRATION
+(folded — it integrated cleanly, no escape hatch needed):** the legacy
+glance weather (Glance.kt, v23–v194) is on WeatherCore now — the
+core's cell door is the only route from a fix to a request (precise
+coordinates are rounded at the door and never stored, never sent), the
+request is the core's pinned `weatherForecastRequest` (its URL shape
+and User-Agent), the parse is the core's fail-closed
+`parseWeatherForecast`, and the rendered line derives from the core
+observation (`glanceWeatherInfoFromObservation`: the family's
+`weatherConditionLabel` vocabulary — the legacy table's "Clear", which
+collided with the dictionary's verb, is gone — plus a class-keyed
+glyph map). The cache is the core's form (raw response + cell +
+fetched-at in `weather_cache`, re-parsed fail-closed on load via the
+adapter's `weatherCacheFromParts`); the legacy store (baked
+glyph/label/temp + the precise `weatherLat`/`weatherLon` pair) is
+deleted on sight by the migrated load, never rounded-and-kept. What
+stays the glance's own: its `showWeather` toggle, its coarse-permission
+flow, its cadence (30-min freshness, 60s failure backoff, bounded
+retry, tap-to-retry) — presentation policy, not engine. The morning
+briefing's weather line rides the same derivation (it always read the
+glance cache). Key registry: +3 DEVICE (`weatherCoreJson`,
+`weatherCoreCell`, `weatherCoreFetchedAt` — DEVICE 93→96, KNOWN
+242→245, V136ExportTest re-oracled; the six legacy keys stay
+classified because the cleanup still names them). Disclosed
+re-oracles: the six standing versionCode pins (V223/V229/V234/V235/
+V236/V237 `versionIs238` → `versionIs239`, 244 → 245, incl. the
+changelog-head version/code asserts in four of them). Suite of record:
+**1203 run / 12 failures = the named baseline verbatim, ZERO new**
+(1203 = 1193 + V239Test's 10, all passing; both message-bearing
+baseline failures read at seal — LogicTest's untranslated list contains
+none of this build's strings, V136's unclassified list is exactly the
+baseline six). **Lint disclosure:** `lintVitalAnalyzeRelease` (and its
+PlayRelease sibling) were EXCLUDED from the seal build — lint crashes
+inside its own analysis ("Unexpected failure during lint analysis …
+Found class org.jetbrains.kotlin.analysis.api.resolution
+.KaCallableMemberCall, but interface was expected — this is a bug in
+lint or one of the libraries it depends on") on Accessibility.kt, a
+file this build does not touch, deterministically, across three runs
+and a daemon restart. The compile and suite gates are green; the lost
+check is lint's fatal-error pass only, named here rather than hidden.
+APK `book-launcher-v239.apk` (7,292,157 B) SHA-256
+`a7a383e92e8ef11a4488675927f96a2aafd32b0c85d14a43f924f8e267586df8`, signer
+= the pin `b0421d87…25abc`, vc245/0.239.0 (aapt2 + apksigner). AAB via
+route 3: laptop-unsigned (7,449,045 B, `d4ca35b9…f75192`), VM
+jarsigner-signed `book-launcher-v239-play.aab` (7,468,453 B) SHA-256
+`8dd19c63bf9bebda4372425022f5f7cc919f64141ffcdc18a5cb841c2a1ea850`,
+fingerprint printed from the signed file `7E:04:7E:DA…0B:46` — exact.
+Installs straight over v238. DEVICE-UNPROVEN: the weather card's rig
+render + the glance line's on-rig read (the exercise is written out in
+the HANDOVER for the HQ-coordinated AVD slot, alongside v238's owed
+leg), and Barney's verdict on both surfaces.
+
 ## 0.238.0 (244)
 
 Three sections. **S-GEO-REMOVE (lead):** v237's geofence removals threw on

@@ -1,3 +1,309 @@
+# Boo(k) Launcher handover - v241 (0.241.0 / 247)
+
+## v241 — S-CAPSULE-OBSERVER: THE CAPSULE'S WATCHER HELD THE LIBRARY'S TAPS
+
+**✅ SEALED — laptop + VM route 3, 1 Jan**
+(Barney's re-granted laptop window to
+1 Jan 23:00; suite, assemble and unsigned
+bundle on the laptop clone — file-synced
+from the VM tree at the v240 tip `452980b`,
+core untouched at 0.20.0; AAB signed on
+the VM via route 3, below). Baseline v240
+tip `452980b`. ONE commissioned section:
+S-CAPSULE-OBSERVER — the Library
+header-band fault Barney reported on
+v240 (Edit/Sort dead in the launcher host
+with the capsule shown, in every morph
+state; the taskbar host worked). **The
+rig gate RAN this time, on the built
+v241, before seal (below) — v240's
+outstanding tap-map is subsumed by it.**
+
+### THE BISECTION — THE CONVICTED NODE
+
+The v240-era rig exercise had already
+convicted the in-window island container
+(MainActivity: composed only under
+`prefs.islandOn && screen==Home &&
+!pageEditing`) and acquitted the visible
+capsule body, the EdgePancake strip, the
+expanded catcher, the drag tracker, the
+home gesture layers, FusedLibrarySearch
+and every overlay window. This build's
+work bisected INSIDE the container, on
+the rig (placecard AVD, built v240, then
+a bisect build of the same tree), in the
+true fault configuration — island ON,
+real notification events seeded (the
+rig's notification-listener grant had to
+be made first: without it no events, no
+capsule, and the chips deceptively
+"work"; an early arm run read exactly
+that false-clean state and was discarded)
+— capsule pancaked on the Library:
+
+- arm 0 (all live): Edit tap DEAD.
+- arm 3 (EdgePancake skipped): DEAD —
+  the strip acquitted dynamically too.
+- arm 1 (surface observer detached via
+  suspendTouch): CURED ("✓ Done").
+- arm 2 (CapsuleRoot children skipped,
+  observer live but its bounds shrunk to
+  the top padding): CURED.
+- arm 6 (CapsuleRoot root wraps width —
+  the observer's bounds shrink to the
+  capsule's own width): CURED.
+
+Instrumented run (DiagLog probes in
+DuoChip's clickable and in the observer):
+the observer logged the Edit tap's down
+at the chip's exact coordinates
+(x=555.0, y=383.0) and **no chip click
+ever fired**. CONVICTED NODE: **the
+CapsuleSurface touch-stream observer —
+the `pointerInput` at CapsuleSurface.kt
+(the surface root Box, ~line 166ff),
+an Initial-pass `awaitEachGesture`
+observer whose bounds follow CapsuleRoot:
+full window width × the capsule band in
+every non-expanded state.** It never
+calls consume(); it starves the chips
+anyway — its gesture coroutine holding
+the Initial pass over the band means the
+stock `clickable`'s Main-pass press
+detector beneath it never completes.
+That is why the death was band-scoped,
+host-specific (the taskbar host composes
+no island surface), island-on-specific,
+and capsule-shown-specific (no capsule →
+CapsuleRoot not composed → the observer
+box is empty). The v222 comment's claim
+("the observer never consumed anything,
+so removing it changes nothing the user
+can feel") was falsified by this
+evidence and is corrected in the code.
+
+### THE FIX (ruling 1B generalised)
+
+The observer exists only to feed
+`onTouchStreamActive`. The in-window
+host's callback is a no-op by contract
+(MainActivity LauncherCapsule:
+`onTouchStreamActive = { }` — "no
+geometry applier listens for touches");
+the two overlay hosts consume the
+stream (their MotionEngine gates on it,
+IslandOverlay.kt onSurfaceTouchStream)
+and their windows are capsule-sized —
+which is why the fault never appeared
+there. v241:
+
+- CapsuleSurface.kt: new pure gate
+  `capsuleObserverParticipates(
+  hostConsumesTouchStream, suspendTouch)`
+  = `hostConsumesTouchStream &&
+  !suspendTouch`, with the conviction
+  written into its doc; new param
+  `hostConsumesTouchStream: Boolean =
+  true`; the root Box attaches the
+  observer only when the gate allows.
+- MainActivity.kt: the in-window host
+  passes `hostConsumesTouchStream =
+  false` — in that host the surface now
+  contributes NO hit-test node outside
+  the capsule's own content.
+- Untouched: CapsuleRoot's layout and
+  sizing, the observer body itself
+  (byte-identical where it runs), the
+  expanded tap-outside catcher
+  (expanded-only, separately gated),
+  the squash, the summon, EdgePancake,
+  DuoChip. No new pref keys, no new
+  tr() strings, no new permissions.
+
+### JVM GATE (commission gate a)
+
+V241Test (5 tests): the gate's truth
+table EXECUTED, including the recorded
+fault configuration (home host, touch
+live → observer must not participate)
+and the overlay configuration (consuming
+host, touch live → observer runs); the
+v222 sheet-era detachment preserved in
+both host kinds; source pins for the
+wiring (surface gates on the gate; home
+passes false; neither overlay call site
+passes false; the observer body and the
+catcher gate byte-identical). Disclosed
+re-oracles: the six standing version
+pins (V223/V229/V234/V235/V236/V237
+`versionIs240` → `versionIs241`,
+246 → 247) and V222Test.blockDGatePins
+pin 3 (the observer's attach gate in
+its generalised form; the protected
+property — suspendTouch detaches the
+observer in every host — is unchanged
+and is now also executed by V241Test).
+
+### SUITE OF RECORD
+
+**1214 run / 12 failures = the named
+baseline verbatim, ZERO new** (JUnitCore
+harness via RunAll from the laptop clone
+root over the Gradle-compiled debug
+classes; 1214 = v240's 1209 + V241Test's
+5, all passing). The 12: LogicTest
+.noUntranslatedTrKeysV60, V136ExportTest
+.sourceScanFindsNoUnclassifiedPrefKey,
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed, V164Test
+.thresholdAndVersion, V166Test
+.capsuleFullyOpaque, V168Test
+.solidOpaqueEveryTheme, V170Test
+.solidArgbEveryTheme, V177Test.versionIs183,
+V178Test.versionIs184, V179Test
+.versionIs185. Both message-bearing
+failures read at seal: LogicTest's
+untranslated list is the standing set
+and contains NONE of this build's
+strings (v241 adds no tr() strings);
+V136's unclassified list is exactly the
+baseline six keys (batteryPromptAskedV219,
+briefingDismissedDay, briefingShownDay,
+capsuleBuiltVersionCode, categories,
+slice) — v241 adds no pref keys.
+Environment note: the Gradle test
+executor remains unusable for the suite
+(its working directory breaks the
+source scans, and on this VM the plugin
+repositories do not resolve); the
+JUnitCore harness is the suite of
+record, as at v240. One harness trap
+re-confirmed: the harness classpath's
+runtime classes jar
+(bundleDebugClassesToRuntimeJar) must
+be rebuilt explicitly after a source
+sync — a stale jar silently runs the
+previous build's classes (it produced
+seven phantom version failures on the
+first pass here; all cleared once the
+jar was rebuilt, before the of-record
+run above).
+
+### RIG GATE (commission gate b) — RAN ON THE BUILT v241
+
+placecard AVD (emulator-5554), the
+sealed-candidate APK (SHA-256 below)
+installed over the bisect build, island
+ON (default), real events seeded (the
+capsule pill live on Home, 3 events).
+In the launcher host, App Library:
+
+- capsule PANCAKED: Edit centre tap →
+  edit mode ("✓ Done" in the UI dump);
+  Done tap exits cleanly.
+- Sort tap → the sort ribbon opens
+  (Apps ✓ A–Z / Recent / Most used;
+  Categories ✓ Custom / A–Z / Recent —
+  screenshot `v241-sort2.png` on the
+  laptop).
+- Sliver summon: tap on the pancake
+  sliver → the capsule returns
+  minimised on the Library.
+- capsule MINIMISED: Edit centre tap →
+  "✓ Done" again.
+- Taskbar host (LibraryOverlayActivity):
+  Edit centre tap → "✓ Done" (unchanged,
+  as before the fault).
+- Settled behaviours: the capsule
+  expands on Home (stack renders, its
+  own content answers — the For now
+  card's "Why this?" expanded), and a
+  tap outside the expanded stack
+  retracts it to minimised (the
+  acquitted catcher, byte-untouched).
+
+Rig evidence on the laptop under
+`C:\Users\toth2\v241-*.png` /
+`v241-*.xml` and the bisect/diag
+artefacts `b241-*` (incl. the DiagLog
+extract `b241-diag-log.txt` carrying
+the "B241 observer down x=555.0
+y=383.0" line).
+
+### OWED RIG LEGS — STATUS
+
+- v240 tap-map: SUBSUMED by this
+  build's rig A/B (same exercise,
+  stronger: both morph states plus the
+  summon and the taskbar host). Closed.
+- v238 geofence-removal leg and the
+  v238/v239 weather legs: NOT run in
+  this session — the v241 conviction
+  and seal took the rig time (the
+  fault configuration itself needed
+  the listener grant and two bisect
+  builds). They remain outstanding,
+  named, and are the rig queue's head
+  for the next session; nothing in
+  v241 touches those paths.
+
+### LINT
+
+The seal build used the standing
+exclusion set (-x lintVitalAnalyzeRelease
+-x lintVitalReportRelease -x
+lintVitalRelease) — the v239 disclosure
+carried: lint crashes inside its own
+analysis on an untouched file,
+deterministic. Disclosed, not new.
+
+### ARTEFACTS
+
+**Sideload APK: `book-launcher-v241.apk`,
+7,292,157 B, SHA-256
+`cc46e78e19b90a0c6f75f37506ad43fc92bba3be56d22d6906c7be11232cdbc2`
+— signer verified on the VM after
+pull-back = the pinned sideload cert
+`b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc`
+(apksigner); vc247 / 0.241.0 (aapt).**
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,450,827 B, SHA-256
+`04bec9b82e048141f443fa888ed55e5a9822ed5bd82bfa59b95c40102f58999f`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v241-play.aab`,
+7,470,246 B, SHA-256
+`fed411c173c8472f2994bce79f7a19b1901a114fb1a130d8a66d66ea53cb9a9c`;
+signer fingerprint printed from the
+signed file (`keytool -printcert
+-jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact; `jarsigner
+-verify`: jar verified.** GitHub release
+`v241` carries the APK + the signed AAB.
+Play submission is Release's, under the
+publish-all rule. Laptop: Gradle daemons
+stopped at seal; **laptop work complete**
+for this line (the running emulators
+were left exactly as found — they belong
+to other sessions; placecard's clock was
+set to 03:30 during the conviction and
+its notification-listener grant for
+Boo(k) remains — rig fixture state,
+noted for the next session). DEVICE
+VERDICT STILL OUTSTANDING: Barney's
+phone — Edit/Sort on the Library with
+the capsule shown, on v241. That is
+the proof this line still needs; the
+rig A/B above is the emulator exercise
+of the same path, not a substitute for
+his verdict.
+
 # Boo(k) Launcher handover - v240 (0.240.0 / 246)
 
 ## v240 — S-PANCAKE-STRIP: NOTHING INVISIBLE MAY CONSUME A TAP

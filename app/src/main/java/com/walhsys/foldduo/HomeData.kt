@@ -1483,7 +1483,13 @@ const val PANCAKE_DOT_ALPHA = TASKBAR_HANDLE_DOT_ALPHA
  *  box itself does NOT shrink (that was 1A, not
  *  ruled) — layout, motion and the exclusion
  *  rects keep the settled geometry. Pure
- *  constants + gate, test-guarded (V240Test). */
+ *  constants + gate, test-guarded (V240Test).
+ *  v242 addendum: the gate's tested target is
+ *  no longer the sliver's exact rectangle —
+ *  see PANCAKE_TAP_REACH_DP below for the
+ *  bounded margin and why it exists. The
+ *  strip box and the pass-through property
+ *  outside the target are unchanged. */
 const val PANCAKE_STRIP_WIDTH_DP = 36f
 
 /** v240: the sliver's left edge inside the strip
@@ -1498,20 +1504,84 @@ fun pancakeSliverLeftDp(islandLeft: Boolean): Float =
 fun pancakeSliverTopDp(): Float =
     (PANCAKE_TAP_HEIGHT_DP - PANCAKE_HEIGHT_DP) / 2f
 
-/** v240 (the 1B gate, pure): does a press
- *  beginning at (xDp, yDp), in strip-box
- *  coordinates, land ON the visible sliver? Only
- *  then is the press the pancake's to consume —
- *  from there the settled gestures (tap / inward
- *  swipe summon, long-press choice) run exactly
- *  as before. Any other press in the strip is
- *  left unconsumed and falls through to the page. */
+/** v242: the pancake's TESTED TAP TARGET — the
+ *  sliver plus a named, bounded margin. These
+ *  two constants are stated INDEPENDENTLY of
+ *  the sliver constants above, on purpose:
+ *  v240's gate tested exactly the sliver's own
+ *  rectangle (derived from PANCAKE_WIDTH_DP /
+ *  PANCAKE_HEIGHT_DP), and its test derived
+ *  the expected region from the same source —
+ *  so the test ratified the gate whatever it
+ *  did, and the shipped target was faithful
+ *  to the drawing and humanly untappable: a
+ *  finger's reported centroid lands inward of
+ *  the aim point at a bezel-flush target, so
+ *  Barney's real sliver taps centred outside
+ *  the 8dp band and the press was silently
+ *  discarded (rig-measured on the Fold class:
+ *  centre tap summons; -6dp inward DEAD on
+ *  v240/v241, summoned on v239; effective
+ *  summon area had fallen 2592dp² -> 320dp²).
+ *
+ *  The margin is a DELIBERATE, BOUNDED
+ *  EXCEPTION to "nothing invisible consumes"
+ *  (ruling 1B): an invisible pad around the
+ *  sliver DOES consume again — but only this
+ *  much, and no more:
+ *  - REACH: a press counts if it begins
+ *    within 20dp of the screen edge (the
+ *    sliver is 8dp wide, so 12dp of inward
+ *    margin — enough for a finger centroid
+ *    aimed at the sliver from the bezel).
+ *  - HEIGHT: 56dp tall, centred on the
+ *    sliver (the sliver is 40dp, so 8dp of
+ *    margin above and below).
+ *  The size is set by the Library constraint,
+ *  not by comfort: Sort's nearest point sits
+ *  26dp from the screen edge (v240 audit), so
+ *  the 20dp reach keeps 6dp of clearance —
+ *  the target can never reach the chips.
+ *  V242Test pins these numbers as literals,
+ *  independently of the gate's own code. */
+const val PANCAKE_TAP_REACH_DP = 20f
+const val PANCAKE_TAP_TARGET_HEIGHT_DP = 56f
+
+/** v242: the tap target's left edge inside the
+ *  strip box (dp). Edge-anchored like the
+ *  sliver: the target hugs the screen edge —
+ *  strip width minus reach on a right island,
+ *  0 on a left one. */
+fun pancakeTapTargetLeftDp(islandLeft: Boolean): Float =
+    if (islandLeft) 0f
+    else PANCAKE_STRIP_WIDTH_DP - PANCAKE_TAP_REACH_DP
+
+/** v242: the tap target's top edge inside the
+ *  strip box (dp) — centred on the strip (and
+ *  so on the sliver): (72 - 56) / 2 = 8. */
+fun pancakeTapTargetTopDp(): Float =
+    (PANCAKE_TAP_HEIGHT_DP -
+        PANCAKE_TAP_TARGET_HEIGHT_DP) / 2f
+
+/** The pancake gate (v240, ruling 1B; target
+ *  redefined v242): does a press beginning at
+ *  (xDp, yDp), in strip-box coordinates, land
+ *  on the pancake's tested tap target — the
+ *  visible sliver plus the bounded margin
+ *  above? Only then is the press the
+ *  pancake's to consume; from there the
+ *  settled gestures (tap / inward swipe
+ *  summon, long-press choice) run exactly as
+ *  before. Any other press in the strip is
+ *  left unconsumed and falls through to the
+ *  page — in particular the Library chips,
+ *  which sit 6dp beyond the target's reach. */
 fun pancakeConsumesPress(xDp: Float, yDp: Float,
                          islandLeft: Boolean): Boolean {
-    val left = pancakeSliverLeftDp(islandLeft)
-    val top = pancakeSliverTopDp()
-    return xDp >= left && xDp < left + PANCAKE_WIDTH_DP &&
-        yDp >= top && yDp < top + PANCAKE_HEIGHT_DP
+    val left = pancakeTapTargetLeftDp(islandLeft)
+    val top = pancakeTapTargetTopDp()
+    return xDp >= left && xDp < left + PANCAKE_TAP_REACH_DP &&
+        yDp >= top && yDp < top + PANCAKE_TAP_TARGET_HEIGHT_DP
 }
 
 /** v95 (Barney): the dock's ACTUAL position on

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 247
+const val CURRENT_VERSION_CODE = 248
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.242.0", 248,
+        "The pancake answers your tap again",
+        "• Bringing the capsule back from its pancaked sliver could silently miss your tap. The sliver itself is only 8×40dp, and the launcher tested your press against exactly that visible sliver — but a real finger's touch lands a little inward of where you aim at the screen's edge, so presses that felt dead-on were read as misses and quietly dropped. The tested target is now the sliver plus a small, fixed margin: 20dp in from the screen edge and 56dp tall, centred on the sliver. • The margin is deliberately fenced: the App Library's nearest button sits 26dp from the edge, so the target still stops 6dp short of it — Edit and Sort keep every tap that is theirs, exactly as the last build arranged. • The sliver looks and moves exactly as before: same tap, same inward swipe, same squash. • No new permissions.",
+        "A palacsinta újra válaszol a koppintásodra",
+        "• A kapszula visszahívása a palacsinta-csíkjáról néha némán mellé ment a koppintásodnak. Maga a csík csak 8×40 dp, és az indító pontosan ehhez a látható csíkhoz mérte a nyomásodat — de egy valódi ujj érintése a képernyő szélén kicsit beljebb érkezik, mint ahová célzol, így a biztosnak érzett koppintások mellényomásként estek el, és csendben elvesztek. A mért cél mostantól a csík plusz egy kicsi, rögzített ráhagyás: a képernyő szélétől 20 dp, és 56 dp magas, a csíkra középre igazítva. • A ráhagyás szándékosan körbekerített: az Alkalmazáskönyvtár legközelebbi gombja 26 dp-re ül a széltől, így a cél továbbra is 6 dp-vel megáll előtte — a Szerkesztés és a Rendezés minden nekik szóló koppintást megtart, pontosan úgy, ahogy az előző build elrendezte. • A csík pontosan úgy néz ki és úgy mozog, mint eddig: ugyanaz a koppintás, ugyanaz a befelé húzás, ugyanaz az összenyomás. • Nincs új engedély."),
     ChangelogEntry("0.241.0", 247,
         "The Library buttons answer again",
         "• On the App Library, Edit and Sort could not be pressed while the capsule was showing — in any of its shapes. The cause sat in the capsule's own housekeeping: a touch watcher that spans the capsule's strip across the top of the screen was holding every tap that landed in that strip, including the ones meant for the buttons underneath, even though inside the launcher nothing ever used what it watched. The watcher now runs only where something actually listens to it — the capsule's floating windows; inside the launcher itself it is not attached at all, so nothing of the capsule sits between your tap and the page. • The capsule itself is unchanged: same summon, same squash, same behaviour while open, same tap-outside-to-close. • No new permissions.",

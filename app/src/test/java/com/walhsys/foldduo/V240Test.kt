@@ -37,6 +37,29 @@ import java.io.File
  * coordinates; the source pin proves the shipped
  * detector actually consults the gate before it
  * consumes.
+ *
+ * v242 RE-ORACLE (disclosed): the gate's tested
+ * target was redefined — the exact sliver
+ * rectangle proved humanly untappable at the
+ * bezel (Barney's device verdict on v240/v241;
+ * rig-measured boundary at the coded edge).
+ * The gate now tests the sliver plus a named,
+ * bounded margin (PANCAKE_TAP_REACH_DP = 20dp
+ * from the screen edge; PANCAKE_TAP_TARGET_
+ * HEIGHT_DP = 56dp centred). Tests (2), (4)
+ * and (5) below were re-oracled to the new
+ * target: (2) now derives its expected region
+ * from literals stated here, NOT from the
+ * production constants — v240's version of
+ * this test derived both sides from the same
+ * sliver constants and so ratified the gate
+ * whatever it did; that failure mode is the
+ * reason for the change, and V242Test pins
+ * the new target independently again. The
+ * protected properties are unchanged: the
+ * strip box does not shrink, presses outside
+ * the target fall through, and the Library
+ * chips are never consumed.
  */
 class V240Test {
 
@@ -75,34 +98,36 @@ class V240Test {
             0.001f)
     }
 
-    // ---------- (2) the consuming region IS the sliver ----------
+    // ---------- (2) the consuming region IS the target ----------
 
-    @Test fun consumingRegionEqualsSliverExactly() {
+    @Test fun consumingRegionEqualsV242Target() {
         // Exhaustive over the strip box at half-dp
         // resolution, both islands: the gate admits
-        // a press exactly on the sliver rectangle
-        // derived independently from the settled
-        // constants — any silent drift between the
-        // consuming region and the visible sliver,
-        // in either direction, fails here.
+        // a press exactly on the v242 tested
+        // target, whose bounds are stated here as
+        // LITERALS (right island: x in [16, 36);
+        // left island: x in [0, 20); y in [8, 64)
+        // on both) — deliberately NOT derived from
+        // the production constants, so this test
+        // cannot ratify a silent change to them
+        // (that was v240's failure mode: both
+        // sides derived from the sliver constants
+        // and agreed on an untappable target).
         for (islandLeft in listOf(true, false)) {
-            val left = if (islandLeft) 0f
-                else PANCAKE_STRIP_WIDTH_DP -
-                    PANCAKE_WIDTH_DP
-            val top = (PANCAKE_TAP_HEIGHT_DP -
-                PANCAKE_HEIGHT_DP) / 2f
+            val left = if (islandLeft) 0f else 16f
+            val right = if (islandLeft) 20f else 36f
+            val top = 8f
+            val bottom = 64f
             var x = 0f
             while (x < PANCAKE_STRIP_WIDTH_DP) {
                 var y = 0f
                 while (y < PANCAKE_TAP_HEIGHT_DP) {
-                    val onSliver =
-                        x >= left &&
-                        x < left + PANCAKE_WIDTH_DP &&
-                        y >= top &&
-                        y < top + PANCAKE_HEIGHT_DP
+                    val onTarget =
+                        x >= left && x < right &&
+                        y >= top && y < bottom
                     assertEquals(
                         "gate($x, $y, left=$islandLeft)",
-                        onSliver,
+                        onTarget,
                         pancakeConsumesPress(
                             x, y, islandLeft))
                     y += 0.5f
@@ -155,27 +180,41 @@ class V240Test {
         // vertical centre (~35dp below the status
         // bar) lands ~8dp into the strip's on-screen
         // band [26.8, 98.8]. Inside the old strip,
-        // outside the sliver: NOT consumed any more.
+        // outside the v242 target: NOT consumed.
         assertFalse(pancakeConsumesPress(
             5f, 8f, islandLeft = false))
-        // The invisible side pad at chip height:
-        // horizontally inside the strip, well
-        // inward of the sliver, at the sliver's own
-        // vertical centre — still not the sliver.
+        // Sort's NEAREST point to the edge: 26dp
+        // from it -> local x = 36 - 26 = 10, at
+        // the sliver's own vertical centre. The
+        // v242 target reaches 20dp from the edge,
+        // so this stays 6dp clear — not consumed.
+        // (v242 re-oracle: v240's (20, 36) assert
+        // stood here; local x=20 is 16dp from the
+        // edge, INSIDE the new reach by design —
+        // it is margin, not a chip position.)
         assertFalse(pancakeConsumesPress(
-            20f, 36f, islandLeft = false))
-        // The invisible pad below the sliver, at
+            10f, 36f, islandLeft = false))
+        // A hair further inward still: just
+        // outside the target's reach edge.
+        assertFalse(pancakeConsumesPress(
+            15.9f, 36f, islandLeft = false))
+        // The invisible pad below the target, at
         // the sliver's own x.
         assertFalse(pancakeConsumesPress(
             32f, 65f, islandLeft = false))
-        // The pad above the sliver.
+        // The pad above the target.
         assertFalse(pancakeConsumesPress(
             32f, 4f, islandLeft = false))
-        // Left-island mirrors.
+        // Left-island mirrors: the chip-side tap
+        // point, Sort's nearest point (local
+        // x = 26 on a left island), the target's
+        // own edge (x = 20 is out), below-target.
         assertFalse(pancakeConsumesPress(
             31f, 8f, islandLeft = true))
         assertFalse(pancakeConsumesPress(
-            16f, 36f, islandLeft = true))
+            26f, 36f, islandLeft = true))
+        assertFalse(pancakeConsumesPress(
+            20f, 36f, islandLeft = true))
         assertFalse(pancakeConsumesPress(
             4f, 65f, islandLeft = true))
     }
@@ -188,18 +227,31 @@ class V240Test {
             32f, 36f, islandLeft = false))
         assertTrue(pancakeConsumesPress(
             4f, 36f, islandLeft = true))
-        // Sliver corners: the near edges are in,
-        // a hair beyond them is out.
+        // Sliver corners: still consumed (the
+        // target contains the sliver).
         assertTrue(pancakeConsumesPress(
             28f, 16f, islandLeft = false))
         assertTrue(pancakeConsumesPress(
             35.9f, 55.9f, islandLeft = false))
+        // v242 re-oracle: the boundary is the
+        // TARGET's, not the sliver's — a hair
+        // inside the reach/height edges is in,
+        // a hair beyond them is out. (v240's
+        // asserts at the sliver's own edges —
+        // 27.9 / 15.9 / 56 — are inside the
+        // margin now and were moved here.)
+        assertTrue(pancakeConsumesPress(
+            16f, 36f, islandLeft = false))
         assertFalse(pancakeConsumesPress(
-            27.9f, 36f, islandLeft = false))
+            15.9f, 36f, islandLeft = false))
+        assertTrue(pancakeConsumesPress(
+            32f, 8f, islandLeft = false))
         assertFalse(pancakeConsumesPress(
-            32f, 15.9f, islandLeft = false))
+            32f, 7.9f, islandLeft = false))
+        assertTrue(pancakeConsumesPress(
+            32f, 63.9f, islandLeft = false))
         assertFalse(pancakeConsumesPress(
-            32f, 56f, islandLeft = false))
+            32f, 64f, islandLeft = false))
         // And a press the gate admits runs the
         // settled gesture chain exactly as before:
         // a plain tap on the sliver summons, an

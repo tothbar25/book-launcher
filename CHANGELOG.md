@@ -5,6 +5,44 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.242.0 (248)
+
+One section, one defect. **S-PANCAKE-TARGET (the pancake
+would not answer Barney's tap, on v240 and v241 alike):**
+v240's ruling-1B gate tested exactly the visible sliver's
+rectangle — 8×40dp, strip-local x in [28, 36] on a right
+island, y in [16, 56]. Faithful to the drawing and humanly
+untappable: a finger's reported centroid lands inward of
+the aim point at a bezel-flush target, so real sliver taps
+centred outside the 8dp band and the press was silently
+discarded, in both hosts (the detector is shared).
+Rig-measured on the Fold class (1812×2176 @360, sliver
+centre (1803, 298)px): centre tap summons on v240/v241;
+−6dp inward is dead on v240/v241 but summoned on v239;
+−12dp dead; the measured boundary brackets the coded 28dp
+edge. Effective summon area had fallen from 2592dp² (v239,
+the whole strip) to 320dp². v241's observer change is
+cleared for this fault — v240 is equally dead — and
+Barney's Library chips are fine on v241; this build does
+not touch that fix. The fix keeps the gate and redefines
+its tested target as the sliver PLUS a named, bounded
+margin, expressed as constants independent of the sliver
+constants: PANCAKE_TAP_REACH_DP = 20dp from the screen
+edge (12dp of inward margin) and PANCAKE_TAP_TARGET_
+HEIGHT_DP = 56dp centred on the sliver (8dp above and
+below). The margin is a deliberate, bounded exception to
+"nothing invisible consumes", sized by the chips
+constraint — Sort's nearest point is 26dp from the edge,
+so the 20dp reach keeps exactly 6dp of clearance and the
+target can never reach the Library chips. V242Test pins
+the target as literals stated in the test itself (the
+v240 test failed as a guard because gate and test derived
+from the same sliver constants and ratified each other);
+V240Test's gate tests are re-oracled to the new target
+with the change disclosed in its header. The strip box,
+the sliver, the squash and the gestures are unchanged;
+no new pref keys, no new tr() strings, no new permissions.
+
 ## 0.241.0 (247)
 
 One section, one defect. **S-CAPSULE-OBSERVER (the Library

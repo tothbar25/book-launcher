@@ -6287,6 +6287,15 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
                     // Edit/Sort taps, v239 on-device).
                     // The gestures below are unchanged;
                     // they simply start on the sliver now.
+                    // v242: the gate's tested target is
+                    // the sliver plus a named, bounded
+                    // margin (PANCAKE_TAP_REACH_DP /
+                    // PANCAKE_TAP_TARGET_HEIGHT_DP in
+                    // HomeData) — the exact sliver rect
+                    // proved humanly untappable at the
+                    // bezel; the margin is sized to
+                    // stay 6dp clear of the Library
+                    // chips. Consultation unchanged.
                     if (!pancakeConsumesPress(
                             down.position.x / density,
                             down.position.y / density,

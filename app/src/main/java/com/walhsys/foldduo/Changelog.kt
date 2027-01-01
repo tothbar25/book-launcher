@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 248
+const val CURRENT_VERSION_CODE = 249
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.243.0", 249,
+        "Websites get their Allow again — and an honest goodbye",
+        "• The websites you told the capsule not to suggest can now be forgiven: the Not suggested list in Settings › Intent Engine shows every website currently switched off — the ones you dismissed here, and the ones switched off in any Boo(k) app — each with Allow again, exactly like apps have always had. Until now, a website switched off here could never be switched back on from this app. • If you dismiss the last website the capsule has to offer, the card now says so — “That was the only site Boo(k) had to offer” — instead of simply disappearing. The disappearance looked as if the whole website surface had stopped; it was only ever the one site, and now the card says which. • Nothing else changed: a dismissal still switches off only the one website you dismissed, for the same length of time as before. • No new permissions.",
+        "A weboldalak visszakapják az újra engedélyezést — és egy őszinte búcsút",
+        "• Azok a weboldalak, amelyekről azt mondtad a kapszulának, hogy ne javasolja őket, mostantól megbocsáthatók: a Beállítások › Intent Engine „Nem javasolt” listája megmutat minden jelenleg kikapcsolt weboldalt — azokat is, amelyeket itt zártál ki, és azokat is, amelyeket bármelyik Boo(k) appban kapcsoltál ki — mindegyiket Újra engedélyezés gombbal, pontosan úgy, ahogy az appoknál mindig is volt. Eddig egy itt kikapcsolt weboldalt ebből az appból sosem lehetett visszakapcsolni. • Ha elutasítod az utolsó weboldalt is, amelyet a kapszula ajánlani tud, a kártya mostantól kimondja — „Ez volt az egyetlen oldal, amit a Boo(k) ajánlani tudott” — ahelyett, hogy egyszerűen eltűnne. Az eltűnés úgy nézett ki, mintha az egész weboldal-felület leállt volna; pedig mindig csak az az egy oldal volt az, és most a kártya meg is mondja, melyik. • Semmi más nem változott: egy elutasítás továbbra is csak azt az egy weboldalt kapcsolja ki, amelyet elutasítottál, ugyanannyi időre, mint eddig. • Nincs új engedély."),
     ChangelogEntry("0.242.0", 248,
         "The pancake answers your tap again",
         "• Bringing the capsule back from its pancaked sliver could silently miss your tap. The sliver itself is only 8×40dp, and the launcher tested your press against exactly that visible sliver — but a real finger's touch lands a little inward of where you aim at the screen's edge, so presses that felt dead-on were read as misses and quietly dropped. The tested target is now the sliver plus a small, fixed margin: 20dp in from the screen edge and 56dp tall, centred on the sliver. • The margin is deliberately fenced: the App Library's nearest button sits 26dp from the edge, so the target still stops 6dp short of it — Edit and Sort keep every tap that is theirs, exactly as the last build arranged. • The sliver looks and moves exactly as before: same tap, same inward swipe, same squash. • No new permissions.",

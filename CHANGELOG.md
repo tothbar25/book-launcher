@@ -5,6 +5,50 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.243.0 (249)
+
+Two sections, both from Barney's 1B ruling (1 Jan 21:38)
+on the website-dismissal audit. The audit convicted the
+dismissal itself innocent — a website dismissal writes a
+per-HOST veto only (✕ / Not now = a seven-day not-now;
+Don't suggest this = a fleet-signed don't-suggest) — and
+convicted two things around it: a vetoed host had NO
+allow-again surface and no code path removed a local
+suppressedHosts entry (per-host ≈ permanent from this
+app, unlike packages), and a dismissal that emptied the
+one-deep browsing pool read as the whole website surface
+dying. **S-HOST-ALLOW-AGAIN:** the Settings "Not
+suggested" list gains the websites — every host in the
+one suppression set (browsingSuppressedHosts: local
+don't-suggest ∪ in-window local not-now ∪ the fleet
+fold's suppressed HOST subjects), which is now the single
+function both the capsule filter and the list read, so
+the two cannot drift. Each host row carries Allow again,
+mirroring the package rows: browsingAllowAgain clears
+BOTH local sets (hostSetsAfterAllowAgain) AND authors
+the HOST ALLOW_AGAIN act into the fleet (superseding the
+veto under the core gate — a fleet-only veto is lifted by
+the act alone), then refreshes the pick in the same beat.
+Timed vetoes are listed exactly while in force — parity
+with the package list, whose timed entries show with
+Allow again to lift one early; an expired not-now leaves
+the filter and the list at the same instant.
+**S-POOL-HONESTY:** when a browsing dismissal (either
+form) leaves the candidate pool empty, the card says so
+at the dismissal beat — "That was the only site Boo(k)
+had to offer." — on the dismissed card's own surface
+(the footer plan keeps Continue browsing a candidate
+while the notice stands, at the fixed
+BROWSING_NOTICE_RELEVANCE; the ✕ clears it, and any
+refresh landing a live pick retires it — a successor
+replacing the card is the information, and no line
+fires). The trigger is the pure predicate
+browsingPoolEmptyAfterDismissal over the post-dismissal
+suppression set, computed at the tap. No other behaviour
+changes: dismissal scope stays per-host, no class pause
+(1C was not ruled), the FORGET mapping stays null as
+settled. No new permissions.
+
 ## 0.242.0 (248)
 
 One section, one defect. **S-PANCAKE-TARGET (the pancake

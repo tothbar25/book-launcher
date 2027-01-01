@@ -21,8 +21,10 @@ import com.walhsys.bookcore.sync.SYNC_REVOCATION_CATEGORY
 import com.walhsys.bookcore.sync.SiblingLinkStatus
 import com.walhsys.bookcore.sync.autoJoinAckBytes
 import com.walhsys.bookcore.sync.autoJoinChallengeBytes
+import com.walhsys.bookcore.sync.ExplicitFeedback
 import com.walhsys.bookcore.sync.FeedbackAction
 import com.walhsys.bookcore.sync.FeedbackSubjectKind
+import com.walhsys.bookcore.sync.SyncRecord
 import com.walhsys.bookcore.sync.browsingSuggestionsFromRecords
 import com.walhsys.bookcore.sync.clearRejectsFor
 import com.walhsys.bookcore.sync.createSyncUpdate
@@ -208,6 +210,15 @@ fun serialisePairedDevices(
 object BrowsingForNowState {
     var pick by mutableStateOf<BrowsingSuggestion?>(null)
     var tick by mutableStateOf(0)
+    /** v243 (S-POOL-HONESTY): set by a dismissal
+     *  that left the browsing pool empty; while
+     *  it stands, the footer keeps Continue
+     *  browsing in the plan and the card renders
+     *  the honesty line instead of a pick.
+     *  Cleared by the notice's own ✕, and by any
+     *  refresh that lands a live pick (the
+     *  replacement is the information). */
+    var poolEmptyNotice by mutableStateOf(false)
 }
 
 class BookSyncStore(context: Context) {
@@ -3519,6 +3530,90 @@ private fun applyBrowserSuggestions(
     }
 }
 
+/** v243 (S-HOST-ALLOW-AGAIN): THE browsing
+ *  suppression set — the one list the capsule
+ *  filter suppresses by AND the Settings
+ *  "Not suggested" websites rows list, so the
+ *  two can never drift: this device's local
+ *  don't-suggest hosts, its local not-now hosts
+ *  still inside their seven-day window, and
+ *  the fleet fold's suppressed HOST subjects.
+ *  Timed vetoes are listed exactly while they
+ *  are in force — an expired not-now is no
+ *  longer a veto and leaves the filter and the
+ *  list at the same instant, because both read
+ *  this one function (the package list's parity
+ *  shape: its timed entries show while they
+ *  stand, with Allow again to lift one early).
+ *  Pure; executed by V243Test. */
+fun browsingSuppressedHosts(
+        localDontSuggest: Set<String>,
+        localNotNowUntil: Map<String, Long>,
+        fleetState: List<ExplicitFeedback>,
+        nowMs: Long): Set<String> =
+    localDontSuggest +
+        localNotNowUntil.filterValues { it > nowMs }.keys +
+        suppressedSubjects(fleetState,
+            FeedbackSubjectKind.HOST, nowMs)
+
+/** v243: the local half of a browsing dismissal,
+ *  as a pure set transform — browsingFeedback's
+ *  writes and the pool predicate below run the
+ *  same code the filter reads back. */
+fun hostSetsAfterDismissal(
+        localDontSuggest: Set<String>,
+        localNotNowUntil: Map<String, Long>,
+        host: String, dontSuggest: Boolean,
+        nowMs: Long): Pair<Set<String>,
+        Map<String, Long>> =
+    if (dontSuggest)
+        (localDontSuggest + host) to localNotNowUntil
+    else localDontSuggest to (localNotNowUntil +
+        (host to nowMs + FEEDBACK_NOT_NOW_MS))
+
+/** v243 (S-HOST-ALLOW-AGAIN): the local half of
+ *  a host allow-again — the host leaves BOTH
+ *  local sets. Either half alone would leave
+ *  the veto alive on one side: the authored
+ *  ALLOW_AGAIN act (browsingAllowAgain)
+ *  supersedes the fold's veto, and these clears
+ *  retire the write-through cache of this
+ *  device's own acts. Pure; executed by
+ *  V243Test. */
+fun hostSetsAfterAllowAgain(
+        localDontSuggest: Set<String>,
+        localNotNowUntil: Map<String, Long>,
+        host: String): Pair<Set<String>,
+        Map<String, Long>> =
+    (localDontSuggest - host) to
+        (localNotNowUntil - host)
+
+/** v243 (S-POOL-HONESTY): does dismissing
+ *  [host] leave the browsing pool EMPTY? The
+ *  pool is the core filter over [records] with
+ *  the post-dismissal suppression set — the
+ *  same arithmetic refreshBrowsingForNow runs
+ *  a beat later, computed at the dismissal
+ *  beat itself so the card can say so when
+ *  nothing is left, instead of vanishing and
+ *  reading as the whole website surface dying
+ *  (Barney, 1 Jan). Pure; executed by
+ *  V243Test. */
+fun browsingPoolEmptyAfterDismissal(
+        records: List<SyncRecord>,
+        localDontSuggest: Set<String>,
+        localNotNowUntil: Map<String, Long>,
+        fleetState: List<ExplicitFeedback>,
+        host: String, dontSuggest: Boolean,
+        nowMs: Long): Boolean {
+    val (ds, nn) = hostSetsAfterDismissal(
+        localDontSuggest, localNotNowUntil, host,
+        dontSuggest, nowMs)
+    return browsingSuggestionsFromRecords(records,
+        browsingSuppressedHosts(ds, nn, fleetState,
+            nowMs)).isEmpty()
+}
+
 fun browsingSuggestions(store: BookSyncStore):
         List<BrowsingSuggestion> {
     val now = System.currentTimeMillis()
@@ -3533,10 +3628,13 @@ fun browsingSuggestions(store: BookSyncStore):
     // unioned in, as v230's search gate unions
     // them — the user's word, whichever vehicle
     // carries it.
-    val suppressed = store.suppressedHosts +
-        store.notNowHosts.filterValues { it > now }.keys +
-        suppressedSubjects(fleetFeedbackStateCached(store),
-            FeedbackSubjectKind.HOST, now)
+    // v243: the union itself is
+    // browsingSuppressedHosts now — the Settings
+    // websites list reads the same function, so
+    // what is listed is exactly what is filtered.
+    val suppressed = browsingSuppressedHosts(
+        store.suppressedHosts, store.notNowHosts,
+        fleetFeedbackStateCached(store), now)
     return browsingSuggestionsFromRecords(
         parseSyncRecords(store.browserRecords)
             ?: emptyList(), suppressed)
@@ -3552,6 +3650,12 @@ fun refreshBrowsingForNow(ctx: Context,
                     System.currentTimeMillis())
             browsingSuggestions(store).firstOrNull()
         else null
+    // v243 (S-POOL-HONESTY): a live pick retires
+    // the pool-empty notice — when a successor
+    // exists, the replacement is the information
+    // and no line is owed.
+    if (BrowsingForNowState.pick != null)
+        BrowsingForNowState.poolEmptyNotice = false
     BrowsingForNowState.tick++
 }
 
@@ -3559,11 +3663,23 @@ fun browsingFeedback(ctx: Context, host: String,
                      dontSuggest: Boolean) {
     val store = BookSyncStore(ctx)
     val now = System.currentTimeMillis()
-    if (dontSuggest)
-        store.suppressedHosts =
-            store.suppressedHosts + host
-    else store.notNowHosts = store.notNowHosts +
-        (host to now + FEEDBACK_NOT_NOW_MS)
+    // v243 (S-POOL-HONESTY): the pool as THIS
+    // dismissal leaves it, computed before the
+    // writes from the same inputs the filter
+    // reads after them (the dismissal's own
+    // suppression rides the predicate's local
+    // half, exactly as the filter unions it in).
+    val poolEmpty = browsingPoolEmptyAfterDismissal(
+        parseSyncRecords(store.browserRecords)
+            ?: emptyList(),
+        store.suppressedHosts, store.notNowHosts,
+        fleetFeedbackStateCached(store), host,
+        dontSuggest, now)
+    val (ds, nn) = hostSetsAfterDismissal(
+        store.suppressedHosts, store.notNowHosts,
+        host, dontSuggest, now)
+    store.suppressedHosts = ds
+    store.notNowHosts = nn
     // v231 (S1): the act also authors a FeedbackCore
     // record into the fleet publish path — the
     // founding case of the 28 Dec trace (this tap
@@ -3582,6 +3698,44 @@ fun browsingFeedback(ctx: Context, host: String,
             else now + FEEDBACK_NOT_NOW_MS,
         atMs = now)
     refreshBrowsingForNow(ctx, store)
+    // v243: the honesty assignment lands AFTER
+    // the refresh, so the refresh's clear-on-a-
+    // live-pick cannot erase the beat this
+    // dismissal just created; a dismissal that
+    // leaves a successor assigns false here (and
+    // the refresh already cleared it) — the two
+    // agree, and the line fires iff the pool is
+    // actually empty.
+    BrowsingForNowState.poolEmptyNotice = poolEmpty
+}
+
+/** v243 (S-HOST-ALLOW-AGAIN): the websites
+ *  rows' Allow again — the package treatment's
+ *  mirror for a host (IntentStore.feedback
+ *  applies the profile change AND authors the
+ *  act; this does both halves for hosts). The
+ *  local sets lose the host
+ *  (hostSetsAfterAllowAgain), and the
+ *  ALLOW_AGAIN act is authored into the fleet,
+ *  superseding the veto under the core gate —
+ *  a veto that arrived from another fleet app
+ *  is lifted by the act alone, a local one by
+ *  both halves together. The pick refresh runs
+ *  in the same beat, so a re-eligible host can
+ *  be offered again without a restart. */
+fun browsingAllowAgain(ctx: Context, host: String) {
+    val store = BookSyncStore(ctx)
+    val now = System.currentTimeMillis()
+    val (ds, nn) = hostSetsAfterAllowAgain(
+        store.suppressedHosts, store.notNowHosts,
+        host)
+    store.suppressedHosts = ds
+    store.notNowHosts = nn
+    authorFeedback(ctx, FeedbackSubjectKind.HOST,
+        host, FeedbackAction.ALLOW_AGAIN,
+        until = 0L, atMs = now)
+    refreshBrowsingForNow(ctx, store)
+    SuggestionRefresh.tick++
 }
 
 /** Broadcast intake: exported because the sender is

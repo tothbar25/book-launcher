@@ -184,9 +184,12 @@ class V241Test {
         // seventh version pin, outside the six
         // standing files; the suite caught it,
         // disclosed in the v242 HANDOVER.
-        assertEquals(248, CURRENT_VERSION_CODE)
-        assertEquals("0.242.0",
+        // v243: re-oracled 248 -> 249 with the
+        // six standing pins, disclosed in the
+        // v243 HANDOVER.
+        assertEquals(249, CURRENT_VERSION_CODE)
+        assertEquals("0.243.0",
             changelogEntries.first().version)
-        assertEquals(248, changelogEntries.first().code)
+        assertEquals(249, changelogEntries.first().code)
     }
 }

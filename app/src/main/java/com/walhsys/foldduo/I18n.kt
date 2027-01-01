@@ -1692,6 +1692,7 @@ private val I18N_CHUNK_25: Map<String, List<String>> by lazy { mapOf(
 "Arrival alerts aren't on yet, so a card may not appear when you arrive. Your places are saved — Boo(k) keeps trying each time the app opens." to listOf("Az érkezési jelzések még nincsenek bekapcsolva, így előfordulhat, hogy egy kártya nem jelenik meg, amikor megérkezel. A helyeid el vannak mentve — a Boo(k) minden alkalommal újrapróbálja, amikor az app megnyílik.","","","","","","","","","","","","","","","","","",""),
 "Wallet card" to listOf("Wallet-kártya","","","","","","","","","","","","","","","","","",""),
 "Loyalty card — tap to open" to listOf("Hűségkártya — koppints a megnyitáshoz","","","","","","","","","","","","","","","","","",""),
+"That was the only site Boo(k) had to offer." to listOf("Ez volt az egyetlen oldal, amit a Boo(k) ajánlani tudott.","","","","","","","","","","","","","","","","","",""),
 ) }
 private val I18N_STRINGS: Map<String, List<String>> by lazy {
     I18N_CHUNK_0 + I18N_CHUNK_1 + I18N_CHUNK_2 + I18N_CHUNK_3 + I18N_CHUNK_4 + I18N_CHUNK_5 + I18N_CHUNK_6 + I18N_CHUNK_7 + I18N_CHUNK_8 + I18N_CHUNK_9 + I18N_CHUNK_10 + I18N_CHUNK_11 + I18N_CHUNK_12 + I18N_CHUNK_13 + I18N_CHUNK_14 + I18N_CHUNK_15 + I18N_CHUNK_16 + I18N_CHUNK_17 + I18N_CHUNK_18 + I18N_CHUNK_19 + I18N_CHUNK_20 + I18N_CHUNK_21 + I18N_CHUNK_22 + I18N_CHUNK_23 + I18N_CHUNK_24 + I18N_CHUNK_25

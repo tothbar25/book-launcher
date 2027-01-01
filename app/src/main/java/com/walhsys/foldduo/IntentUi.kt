@@ -75,6 +75,24 @@ fun IntentEngineSettings(prefs: Prefs) {
     // effective weight + the dontSuggest set).
     var fleet by remember { mutableStateOf<Pair<
         List<Pair<String, Double>>, Set<String>>?>(null) }
+    // v243 (S-HOST-ALLOW-AGAIN): the vetoed hosts
+    // for the Not suggested websites rows — read
+    // through browsingSuppressedHosts, the same
+    // set the capsule filter suppresses by, so
+    // the list can never drift from the filter.
+    var vetoedHosts by remember {
+        mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(SuggestionRefresh.tick,
+        prefs.intentEngineEnabled) {
+        vetoedHosts = withContext(Dispatchers.IO) {
+            val store = BookSyncStore(context)
+            browsingSuppressedHosts(
+                store.suppressedHosts,
+                store.notNowHosts,
+                fleetFeedbackStateCached(store),
+                System.currentTimeMillis()).sorted()
+        }
+    }
     LaunchedEffect(SuggestionRefresh.tick,
         prefs.intentEngineEnabled) {
         fleet = withContext(Dispatchers.IO) {
@@ -299,11 +317,12 @@ fun IntentEngineSettings(prefs: Prefs) {
             }
         }
     }
-    if (!snap?.suppressed.isNullOrEmpty()) {
+    if (!snap?.suppressed.isNullOrEmpty() ||
+            vetoedHosts.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         Text(tr("Not suggested"), color = theme.onSheet,
             fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        snap!!.suppressed.forEach { app ->
+        snap?.suppressed?.forEach { app ->
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
                     .padding(vertical = 5.dp)) {
@@ -314,6 +333,31 @@ fun IntentEngineSettings(prefs: Prefs) {
                     IntentStore.feedback(context,
                         app.packageName,
                         IntentFeedback.ALLOW_AGAIN)
+                }) {
+                    Text(tr("Allow again"), color = theme.onSheet,
+                        fontSize = 13.sp)
+                }
+            }
+        }
+        // v243 (S-HOST-ALLOW-AGAIN): the websites
+        // rows — every host the browsing filter
+        // currently suppresses (browsingSuppressed
+        // Hosts: local don't-suggest, in-window
+        // not-now, and the fleet fold's vetoes),
+        // each with the package rows' own Allow
+        // again. browsingAllowAgain clears both
+        // local sets AND authors the fleet act —
+        // either half alone would leave the veto
+        // alive on one side.
+        vetoedHosts.forEach { host ->
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(vertical = 5.dp)) {
+                Text(host, color = theme.onSheet,
+                    fontSize = 15.sp, modifier = Modifier.weight(1f),
+                    maxLines = 1)
+                TextButton(onClick = {
+                    browsingAllowAgain(context, host)
                 }) {
                     Text(tr("Allow again"), color = theme.onSheet,
                         fontSize = 13.sp)
@@ -1133,7 +1177,8 @@ fun capsuleCardCandidates(
         browsingVisits: Int?,
         briefingEligible: Boolean,
         placeCardTriggered: Boolean = false,
-        weatherOn: Boolean = false):
+        weatherOn: Boolean = false,
+        browsingPoolEmptyNotice: Boolean = false):
         List<CapsuleCardCandidate> {
     val out = mutableListOf<CapsuleCardCandidate>()
     if (appPickConfidence != null && !appPickDismissed)
@@ -1143,6 +1188,18 @@ fun capsuleCardCandidates(
         out += CapsuleCardCandidate(
             CapsuleCardType.CONTINUE_BROWSING,
             capsuleBrowsingRelevance(browsingVisits))
+    // v243 (S-POOL-HONESTY): while the pool-empty
+    // notice stands there is no pick, yet Continue
+    // browsing stays a candidate — the card
+    // renders the honesty line on the same
+    // surface the dismissed card occupied. The
+    // fixed relevance keeps the type in the plan
+    // (above its floor) without inventing a score
+    // for a site that is not there.
+    else if (browsingPoolEmptyNotice)
+        out += CapsuleCardCandidate(
+            CapsuleCardType.CONTINUE_BROWSING,
+            BROWSING_NOTICE_RELEVANCE)
     // v232 (PlaceCard): a place trigger is a hard
     // event, not a score — while the trigger is
     // live the candidate carries relevance 1.0
@@ -1225,7 +1282,9 @@ fun capsuleFooterPlan(): List<CapsuleCardType> {
         placeCardTriggered =
             PlaceCardUiState.binding != null,
         weatherOn =
-            WeatherForNowState.candidateOn))
+            WeatherForNowState.candidateOn,
+        browsingPoolEmptyNotice =
+            BrowsingForNowState.poolEmptyNotice))
 }
 
 /** v202 Item T (Barney 14:51): what a tap on
@@ -1278,6 +1337,16 @@ const val BRIEFING_RELEVANCE = 0.85
  *  app pick's floor. The card's real gate is
  *  the toggle, not this number. */
 const val WEATHER_RELEVANCE = 0.6
+
+/** v243 (S-POOL-HONESTY): the fixed plan
+ *  relevance of the Continue browsing card
+ *  while it carries the pool-empty notice
+ *  instead of a pick: above the type's floor
+ *  (0.1), level with the place card's floor —
+ *  the notice is a one-beat explanation on the
+ *  dismissed card's own surface, not a scored
+ *  suggestion. */
+const val BROWSING_NOTICE_RELEVANCE = 0.5
 
 /** True when [hour] is inside the morning window
  *  that starts at [dayStartHour]. Circular. */
@@ -1869,7 +1938,11 @@ fun MorningBriefingCard(prefs: Prefs) {
  *  purple Suggested language, Why this? / Not now /
  *  Don't suggest, tap opens the host in Boo(k)
  *  Browser. Host/title/reason only — no private
- *  data, raw searches or full URLs ever arrive. */
+ *  data, raw searches or full URLs ever arrive.
+ *  v243 (S-POOL-HONESTY): with no pick but the
+ *  pool-empty notice standing, the card renders
+ *  the honesty line instead — the dismissal beat
+ *  explains itself. */
 @Composable
 fun BrowsingForNowCard(prefs: Prefs) {
     if (!prefs.intentEngineEnabled ||
@@ -1879,7 +1952,59 @@ fun BrowsingForNowCard(prefs: Prefs) {
     val context = LocalContext.current
     val theme = LocalDuoTheme.current
     var whyOpen by remember { mutableStateOf(false) }
-    val pick = BrowsingForNowState.pick ?: return
+    val pick = BrowsingForNowState.pick
+    if (pick == null) {
+        // v243 (S-POOL-HONESTY): no pick — but if
+        // a dismissal just emptied the pool, the
+        // card says so on its own surface instead
+        // of vanishing silently (the silence read
+        // as the whole website surface dying).
+        // The plan keeps this type a candidate
+        // only while the notice stands
+        // (capsuleCardCandidates), so this branch
+        // renders exactly at the dismissal beat.
+        if (!BrowsingForNowState.poolEmptyNotice)
+            return
+        CapsuleSolidSurface(
+            shape = RoundedCornerShape(24.dp),
+            borderColor = BookAiPurple,
+            borderWidth = 1.5.dp,
+            modifier = Modifier.fillMaxWidth()
+                .padding(top = 2.dp)) {
+            Column(Modifier.padding(
+                    horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment =
+                        Alignment.CenterVertically) {
+                    DuoGlyph("sparkle", BookAiPurple, 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("For now") + " · " +
+                            tr("Continue browsing"),
+                        color = theme.onIsland
+                            .copy(alpha = .65f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        BrowsingForNowState
+                            .poolEmptyNotice = false },
+                        contentPadding =
+                            androidx.compose.foundation.layout
+                                .PaddingValues(
+                                    horizontal = 8.dp,
+                                    vertical = 4.dp)) {
+                        Text("✕", color = theme.onIsland,
+                            fontSize = 14.sp) }
+                }
+                Text(tr("That was the only site Boo(k) had to offer."),
+                    color = theme.onIsland
+                        .copy(alpha = .85f),
+                    fontSize = 13.sp, lineHeight = 18.sp,
+                    softWrap = true,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        return
+    }
     CapsuleSolidSurface(
         shape = RoundedCornerShape(24.dp),
         borderColor = BookAiPurple,

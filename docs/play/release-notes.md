@@ -1,87 +1,103 @@
-# Release notes v242 (0.242.0)
+# Release notes v243 (0.243.0)
 
 ## en-GB / en-US
-• Bringing the capsule
-back from its pancaked
-sliver could silently
-miss your tap. The
-sliver is only 8×40dp,
-and your press was
-tested against exactly
-that visible sliver —
-but a real finger's
-touch lands a little
-inward of where you
-aim at the screen's
-edge, so presses that
-felt dead-on were read
-as misses and quietly
-dropped.
-• The tested target is
-now the sliver plus a
-small, fixed margin:
-20dp in from the
-screen edge and 56dp
-tall, centred on the
-sliver.
-• The margin is fenced:
-the App Library's
-nearest button sits
-26dp from the edge, so
-the target still stops
-6dp short of it — Edit
-and Sort keep every
-tap that is theirs.
-• The sliver looks and
-moves exactly as
-before: same tap, same
-inward swipe, same
-squash.
+• Websites you told
+the capsule not to
+suggest can now be
+forgiven: the Not
+suggested list in
+Settings › Intent
+Engine shows every
+website currently
+switched off — the
+ones dismissed here
+and the ones switched
+off in any Boo(k)
+app — each with
+Allow again, exactly
+like apps have
+always had.
+• Until now, a
+website switched off
+here could never be
+switched back on
+from this app.
+• If you dismiss the
+last website the
+capsule has to
+offer, the card now
+says so — "That was
+the only site Boo(k)
+had to offer" —
+instead of simply
+disappearing. The
+disappearance looked
+as if the whole
+website surface had
+stopped; it was only
+ever the one site.
+• A dismissal still
+switches off only
+the one website you
+dismissed, for the
+same length of time
+as before.
 • No new permissions.
 
 ## hu-HU
-• A kapszula
-visszahívása a
-palacsinta-csíkjáról
-néha némán mellé ment
-a koppintásodnak. Maga
-a csík csak 8×40 dp,
-és a nyomásodat
-pontosan ehhez a
-látható csíkhoz
-mérték — de egy valódi
-ujj érintése a
-képernyő szélén kicsit
-beljebb érkezik, mint
-ahová célzol, így a
-biztosnak érzett
-koppintások
-mellényomásként estek
-el, és csendben
-elvesztek.
-• A mért cél mostantól
-a csík plusz egy
-kicsi, rögzített
-ráhagyás: a képernyő
-szélétől 20 dp, és
-56 dp magas, a csíkra
-középre igazítva.
-• A ráhagyás
-körbekerített: az
-Alkalmazáskönyvtár
-legközelebbi gombja
-26 dp-re ül a
-széltől, így a cél
-továbbra is 6 dp-vel
-megáll előtte — a
-Szerkesztés és a
-Rendezés minden nekik
-szóló koppintást
-megtart.
-• A csík pontosan úgy
-néz ki és úgy mozog,
-mint eddig: ugyanaz a
-koppintás, ugyanaz a
-befelé húzás, ugyanaz
-az összenyomás.
+• Azok a weboldalak,
+amelyekről azt
+mondtad a
+kapszulának, hogy ne
+javasolja őket,
+mostantól
+megbocsáthatók: a
+Beállítások › Intent
+Engine „Nem
+javasolt" listája
+megmutat minden
+jelenleg kikapcsolt
+weboldalt — azokat
+is, amelyeket itt
+zártál ki, és azokat
+is, amelyeket
+bármelyik Boo(k)
+appban kapcsoltál ki
+— mindegyiket Újra
+engedélyezés
+gombbal, pontosan
+úgy, ahogy az
+appoknál mindig is
+volt.
+• Eddig egy itt
+kikapcsolt weboldalt
+ebből az appból
+sosem lehetett
+visszakapcsolni.
+• Ha elutasítod az
+utolsó weboldalt is,
+amelyet a kapszula
+ajánlani tud, a
+kártya mostantól
+kimondja — „Ez volt
+az egyetlen oldal,
+amit a Boo(k)
+ajánlani tudott" —
+ahelyett, hogy
+egyszerűen eltűnne.
+Az eltűnés úgy
+nézett ki, mintha az
+egész
+weboldal-felület
+leállt volna; pedig
+mindig csak az az
+egy oldal volt az.
+• Egy elutasítás
+továbbra is csak azt
+az egy weboldalt
+kapcsolja ki,
+amelyet
+elutasítottál,
+ugyanannyi időre,
+mint eddig.
 • Nincs új engedély.

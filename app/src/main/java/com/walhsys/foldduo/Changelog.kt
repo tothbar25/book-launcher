@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 245
+const val CURRENT_VERSION_CODE = 246
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.240.0", 246,
+        "The pancake stops eating taps",
+        "• With the capsule pancaked flat over the App Library, Edit and Sort could not be pressed. The sliver you see is 8×40dp, but its touch strip was still the old 36×72 — an invisible pad around the sliver swallowed every tap that landed on it, including the ones meant for the buttons underneath. The pancake now takes only presses that begin on the sliver itself; everywhere else, your tap goes straight through to the page, exactly as if the strip were not there. • Bringing the capsule back from the pancake is unchanged: same sliver, same tap and inward swipe, same motion. • No new permissions.",
+        "A palacsinta nem nyeli el többé a koppintásokat",
+        "• Amikor a kapszula palacsintaként lapult az Alkalmazáskönyvtár fölé, a Szerkesztés és a Rendezés nem volt megnyomható. A látható csík 8×40 dp, de az érintősávja még a régi 36×72 volt — a csík körüli láthatatlan párna minden oda érkező koppintást elnyelt, azokat is, amelyek az alatta lévő gomboknak szóltak. A palacsinta mostantól csak azokat a nyomásokat veszi el, amelyek magán a csíkon kezdődnek; mindenhol máshol a koppintás egyenesen az oldalra érkezik, mintha a sáv ott sem lenne. • A kapszula visszahívása a palacsintából változatlan: ugyanaz a csík, ugyanaz a koppintás és befelé húzás, ugyanaz a mozgás. • Nincs új engedély."),
     ChangelogEntry("0.239.0", 245,
         "Weather joins For now — and one weather engine everywhere",
         "• The weather you switched on in Settings now has its own card in the For now capsule: the forecast for your chosen place, with “Weather data by Open-Meteo.com” written under it. If no place is chosen yet, the card says so plainly instead of inventing a forecast; switching weather off in Settings removes the card and stops every fetch. • The clock's weather line now runs on the same weather engine as everything else: your location is rounded to about 10 km before anything is asked, the answer is checked the same strict way, and the words are the same words the forecast card uses. The old line kept its own precise coordinates and its own wording; both are gone. • No new permissions.",

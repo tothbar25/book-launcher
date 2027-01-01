@@ -5,6 +5,35 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.240.0 (246)
+
+One section, one defect. **S-PANCAKE-STRIP (Barney's ruling 1B):**
+with the capsule pancaked over the App Library, Edit and Sort could
+not be pressed (Barney, on-device, v239). Convicted by audit with
+bounds evidence: `EdgePancake`'s touch strip is 36×72dp while the
+visible sliver is 8×40dp — the v81 shortening shrank the sliver,
+never the strip — and the strip's `pointerInput` consumed every
+press in Initial pass, so the invisible pad around the sliver
+(28dp wider, 16dp above and below) ate taps meant for the page
+beneath, covering Sort's dock-side end and the chips' lower band.
+The fix is 1B, not 1A: the strip box, layout and squash motion are
+untouched; the detector now consults the pure gate
+`pancakeConsumesPress` on the down position and consumes ONLY a
+press that begins on the sliver's own bounds — every other press
+in the strip is left unconsumed and falls through to the page.
+The settled gestures (tap / inward swipe summon, long-press
+choice) run exactly as before, starting on the sliver. V240Test
+executes the gate over the strip's whole area (the consuming
+region must equal the sliver rectangle derived from the settled
+constants), the audit's overlap arithmetic as the regression case
+(the strip still overlaps the header row by ~28dp on the inner
+bottom-dock surface — it simply consumes nothing there now), the
+chips' convicted coordinates, and a source pin that the shipped
+detector consults the gate before its first consume. Disclosed
+re-oracles: the six standing version pins (V223/V229/V234/V235/
+V236/V237 `versionIs239` → `versionIs240`, 245 → 246, same
+precedent). No new strings, no new pref keys, no new permissions.
+
 ## 0.239.0 (245)
 
 Two sections. **S-WEATHER-CARD (U5, lead):** the For now weather card,

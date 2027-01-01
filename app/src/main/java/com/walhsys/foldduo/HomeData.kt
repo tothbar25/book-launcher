@@ -1464,6 +1464,56 @@ const val PANCAKE_WIDTH_DP = TASKBAR_HANDLE_SIDE_WIDTH_DP
 const val PANCAKE_FILL_ALPHA = TASKBAR_HANDLE_FILL_ALPHA
 const val PANCAKE_DOT_ALPHA = TASKBAR_HANDLE_DOT_ALPHA
 
+/** v240 (Barney, ruling 1B): the pancake strip box
+ *  is PANCAKE_STRIP_WIDTH_DP wide x
+ *  PANCAKE_TAP_HEIGHT_DP tall, but the VISIBLE
+ *  sliver inside it is only PANCAKE_WIDTH_DP x
+ *  PANCAKE_HEIGHT_DP — edge-aligned horizontally,
+ *  centred vertically. The strip used to consume
+ *  every press across the whole 36x72 box, so an
+ *  invisible pad around the sliver (28dp wider,
+ *  16dp above and below) ate taps meant for the
+ *  page beneath — on the Library it covered Sort's
+ *  dock-side end and the chips' lower band, and
+ *  Edit/Sort read as dead with the capsule
+ *  pancaked (Barney, on-device, v239). 1B: the
+ *  pancake consumes ONLY a press that begins on
+ *  the sliver's own bounds; every other press in
+ *  the strip passes through untouched. The strip
+ *  box itself does NOT shrink (that was 1A, not
+ *  ruled) — layout, motion and the exclusion
+ *  rects keep the settled geometry. Pure
+ *  constants + gate, test-guarded (V240Test). */
+const val PANCAKE_STRIP_WIDTH_DP = 36f
+
+/** v240: the sliver's left edge inside the strip
+ *  box (dp). Edge-aligned: 0 on a left island,
+ *  strip width minus sliver width on a right one. */
+fun pancakeSliverLeftDp(islandLeft: Boolean): Float =
+    if (islandLeft) 0f
+    else PANCAKE_STRIP_WIDTH_DP - PANCAKE_WIDTH_DP
+
+/** v240: the sliver's top edge inside the strip
+ *  box (dp) — centred: (72 - 40) / 2 = 16. */
+fun pancakeSliverTopDp(): Float =
+    (PANCAKE_TAP_HEIGHT_DP - PANCAKE_HEIGHT_DP) / 2f
+
+/** v240 (the 1B gate, pure): does a press
+ *  beginning at (xDp, yDp), in strip-box
+ *  coordinates, land ON the visible sliver? Only
+ *  then is the press the pancake's to consume —
+ *  from there the settled gestures (tap / inward
+ *  swipe summon, long-press choice) run exactly
+ *  as before. Any other press in the strip is
+ *  left unconsumed and falls through to the page. */
+fun pancakeConsumesPress(xDp: Float, yDp: Float,
+                         islandLeft: Boolean): Boolean {
+    val left = pancakeSliverLeftDp(islandLeft)
+    val top = pancakeSliverTopDp()
+    return xDp >= left && xDp < left + PANCAKE_WIDTH_DP &&
+        yDp >= top && yDp < top + PANCAKE_HEIGHT_DP
+}
+
 /** v95 (Barney): the dock's ACTUAL position on
  *  this surface. Inner portrait permanently uses
  *  the bottom dock (v13) whatever Left/Right/Bottom

@@ -6149,8 +6149,10 @@ fun CapsulePancakeTransition(pancaked: Boolean,
     // container — edge-anchored throughout.
     val widthDp = if (containerExpanded)
         CAPSULE_EXPANDED_CONTAINER_WIDTH_DP +
-            (36f - CAPSULE_EXPANDED_CONTAINER_WIDTH_DP) * p
-        else miniWidthDp + (36f - miniWidthDp) * p
+            (PANCAKE_STRIP_WIDTH_DP -
+                CAPSULE_EXPANDED_CONTAINER_WIDTH_DP) * p
+        else miniWidthDp +
+            (PANCAKE_STRIP_WIDTH_DP - miniWidthDp) * p
     Box(Modifier.width(widthDp.dp)
             .then(if (containerExpanded) Modifier
                   else Modifier.height((44f + (PANCAKE_TAP_HEIGHT_DP - 44f) * p).dp)),
@@ -6218,7 +6220,8 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
         .pancakeLongPress
     val density = androidx.compose.ui.platform
         .LocalDensity.current.density
-    Box(Modifier.width(36.dp).height(PANCAKE_TAP_HEIGHT_DP.dp)
+    Box(Modifier.width(PANCAKE_STRIP_WIDTH_DP.dp)
+            .height(PANCAKE_TAP_HEIGHT_DP.dp)
             // v136: pancake as a labelled button —
             // TalkBack double-tap summons (same as tap /
             // inward swipe); the long-press remap choice
@@ -6273,6 +6276,22 @@ fun EdgePancake(islandLeft: Boolean, onSummon: () -> Unit) {
             .pointerInput(islandLeft, pancakeChoice) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    // v240 (Barney, ruling 1B): consume
+                    // ONLY a press that begins on the
+                    // visible sliver itself. A press
+                    // anywhere else in the 36x72 strip
+                    // is not ours — leave it unconsumed
+                    // and it falls through to the page
+                    // beneath (the invisible pad around
+                    // the sliver used to eat the Library
+                    // Edit/Sort taps, v239 on-device).
+                    // The gestures below are unchanged;
+                    // they simply start on the sliver now.
+                    if (!pancakeConsumesPress(
+                            down.position.x / density,
+                            down.position.y / density,
+                            islandLeft))
+                        return@awaitEachGesture
                     down.consume()
                     var dx = 0f; var dy = 0f
                     var fired = false

@@ -1,64 +1,67 @@
-# Release notes v239 (0.239.0)
+# Release notes v240 (0.240.0)
 
 ## en-GB / en-US
-• The weather you switched
-on in Settings now has its
-own card in the For now
-capsule: the forecast for
-your chosen place, with
-the Open-Meteo credit
-line written under it.
-No place chosen yet? The
-card says so plainly
-instead of inventing a
-forecast. Switching weather
-off removes the card and
-stops every fetch.
-• The clock's weather line
-now runs on the same
-weather engine as
-everything else: your
-location is rounded to
-about 10 km before
-anything is asked, the
-answer is checked the
-same strict way, and the
-words match the forecast
-card's. The old line's
-own precise coordinates
-and wording are gone.
+• With the capsule
+pancaked flat over the
+App Library, Edit and
+Sort could not be
+pressed: the flat sliver
+you see is 8×40dp, but
+its touch strip was
+still the old 36×72 —
+an invisible pad around
+the sliver swallowed
+every tap that landed
+on it, including the
+ones meant for the
+buttons underneath.
+The pancake now takes
+only presses that begin
+on the sliver itself;
+everywhere else your
+tap goes straight
+through to the page,
+as if the strip were
+not there.
+• Bringing the capsule
+back from the pancake
+is unchanged: same
+sliver, same tap and
+inward swipe, same
+motion.
 • No new permissions.
 
 ## hu-HU
-• A Beállításokban
-bekapcsolt időjárás
-mostantól saját kártyát
-kap a Most kapszulában:
-az előrejelzés a
-választott helyedre,
-alatta az „Időjárási
-adatok: Open-Meteo.com”
-sorral. Ha még nincs
-kiválasztott hely, a
-kártya egyenesen
-kimondja, ahelyett hogy
-előrejelzést találna ki.
-Az időjárás kikapcsolása
-eltávolítja a kártyát,
-és minden lekérést
-leállít.
-• Az óra időjárás-sora
-mostantól ugyanazon az
-időjárás-motoron fut,
-mint minden más: a
-helyzeted körülbelül
-10 km-re kerekítődik,
-mielőtt bármit kérnénk,
-a válasz ugyanazzal a
-szigorral ellenőrződik,
-és a szavak megegyeznek
-az előrejelzés-kártyáéival.
-A régi sor saját pontos
-koordinátái és szövegezése
-eltűnt.
+• Amikor a kapszula
+palacsintaként lapult
+az Alkalmazáskönyvtár
+fölé, a Szerkesztés és
+a Rendezés nem volt
+megnyomható: a látható
+csík 8×40 dp, de az
+érintősávja még a régi
+36×72 volt — a csík
+körüli láthatatlan
+párna minden oda
+érkező koppintást
+elnyelt, azokat is,
+amelyek az alatta lévő
+gomboknak szóltak.
+A palacsinta mostantól
+csak azokat a
+nyomásokat veszi el,
+amelyek magán a csíkon
+kezdődnek; mindenhol
+máshol a koppintás
+egyenesen az oldalra
+érkezik, mintha a sáv
+ott sem lenne.
+• A kapszula
+visszahívása a
+palacsintából
+változatlan: ugyanaz
+a csík, ugyanaz a
+koppintás és befelé
+húzás, ugyanaz a
+mozgás.
 • Nincs új engedély.

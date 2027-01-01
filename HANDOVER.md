@@ -1,4 +1,242 @@
-# Boo(k) Launcher handover - v242 (0.242.0 / 248)
+# Boo(k) Launcher handover - v243 (0.243.0 / 249)
+
+## v243 — S-HOST-ALLOW-AGAIN + S-POOL-HONESTY: WEBSITES GET ALLOW AGAIN; THE EMPTY POOL SAYS SO
+
+**✅ SEALED — laptop + VM route 3, 1 Jan**
+(laptop window extended by Barney to
+2 Jan 23:00; build on the laptop clone
+from the VM tree at the v242 tip
+`f274929`; AAB signed on the VM via
+route 3, below). Baseline v242 tip
+`f274929`; build commits `e254521` +
+`42720bb` (the V231Test re-pin, disclosed
+in its message) on `v202`, pushed. TWO
+commissioned sections, both halves of
+Barney's 1B ruling (1 Jan 21:38) on the
+website-dismissal audit. Both gates ran
+before seal — the JVM gate and the rig
+gate on the built v243 (below).
+
+### THE AUDIT VERDICT 1B RESTS ON
+
+The 1 Jan audit CONVICTED no over-broad
+scope: a browsing dismissal was always
+per-host (✕ / "Not now" = a 7-day NOT_NOW
+on that host; "Don't suggest this" = a
+permanent DONT_SUGGEST on that host,
+fleet-signed). The defects were exactly
+two: (1) hosts had NO allow-again
+surface — the Settings "Not suggested"
+list carried packages only, and nothing
+but a data wipe lifted a host veto;
+(2) when a dismissal emptied the
+candidate pool, the capsule said
+nothing — the card simply never came
+back, which reads as a class mute.
+Barney's silence since 31 Dec was an
+empty pool, not a class block. 1C (a
+time-boxed class pause) was NOT ruled
+and is not built; the FORGET→null
+mapping stays as settled.
+
+### S-HOST-ALLOW-AGAIN
+
+`browsingSuppressedHosts` is now the ONE
+suppression set — local don't-suggest +
+in-window local not-now + the fleet
+fold's suppressed HOST subjects — read
+by both the capsule filter
+(`browsingSuggestions`) and the new
+Settings "Not suggested" website rows,
+so list and filter cannot drift. Each
+host row carries Allow again:
+`browsingAllowAgain` clears BOTH local
+sets (pure `hostSetsAfterAllowAgain`)
+AND authors the HOST ALLOW_AGAIN act
+into the fleet (superseding the veto
+under the core gate; a fleet-only veto
+lifts on the act alone), then refreshes
+the pick in the same beat. Timed vetoes
+are listed exactly while in force
+(parity with the package list's timed
+entries).
+
+### S-POOL-HONESTY
+
+A dismissal that leaves the pool empty
+now says so at the dismissal beat —
+"That was the only site Boo(k) had to
+offer." — on the dismissed card's own
+surface: `browsingFeedback` computes the
+pure predicate
+`browsingPoolEmptyAfterDismissal` over
+the post-dismissal set and assigns
+`BrowsingForNowState.poolEmptyNotice`
+after the refresh; the footer plan keeps
+Continue browsing a candidate while the
+notice stands (fixed
+BROWSING_NOTICE_RELEVANCE 0.5, no
+invented score); the notice's own ✕
+clears it, and any refresh landing a
+live pick retires it — a successor
+replacing the card is the information,
+and no line fires.
+
+### JVM GATE
+
+V243Test executes both sections' gates
+(act shape + local clears; eligibility
+restored locally and via the fold incl.
+an early-lifted not-now; the pool
+predicate iff-empty for both dismissal
+forms; list == suppression set; the plan
+seam; source pins for the Android-bound
+wiring). **Suite of record: 1231 run /
+12 failures = the named baseline
+verbatim, ZERO new** (JUnitCore harness
+via RunAll over the Gradle-compiled
+debug classes on the laptop clone,
+classes compiled from the `42720bb` tip;
+re-run at sealing by the sealing
+session — the builder's first attempt
+ran 1231/13 with exactly one new
+failure, the V231Test.consumptionWiring
+pin, re-oracled in `42720bb` with the
+disclosure in its commit message).
+
+### RIG GATE (on the built v243, placecard AVD, 1 Jan)
+
+Seeded two browser records
+(alpha.example visits 9, beta.example
+visits 3) in book_sync's
+syncBrowserRecords; all three legs
+driven from screenshots (uiautomator
+dumps collapse the capsule stack — the
+builder's scripted legs aborted at
+stage 0 on exactly that and were not
+used):
+
+1. **PASS** — Alpha dismissed via Why
+   this? → "Don't suggest this" (fleet
+   record host:alpha.example /
+   dont-suggest verified in the feedback
+   store); the expanded stack then
+   showed Beta as the browsing pick; NO
+   honesty line (a next candidate
+   existed).
+2. **PASS** — Beta dismissed the same
+   way (record host:beta.example /
+   dont-suggest verified by store diff);
+   the pool emptied and the notice
+   rendered in the card's place,
+   verbatim: "That was the only site
+   Boo(k) had to offer."; its ✕ cleared
+   it — the next expansion showed only
+   the two Android System notification
+   cards.
+3. **PASS** — Settings › Intent Engine ›
+   For now & learning › Not suggested
+   listed BOTH vetoed hosts with Allow
+   again (alongside the package rows);
+   Allow again on beta.example removed
+   it from the list (alpha.example
+   remained), authored the fleet act
+   (host:beta.example / allow-again /
+   kind=host), and Beta's card returned
+   as the capsule's browsing pick on the
+   next expansion.
+
+Disclosed rig incident: one mis-paged
+sheet tap during leg 2 also vetoed the
+Clock app (package:com.google.android.
+deskclock / dont-suggest) — visible in
+the store during the legs, wiped with
+everything else by the restore below;
+it incidentally confirmed the app-card
+path drops a vetoed card from the
+stack. After the legs: the seed was
+cleared and the AVD restored from the
+pre-session shared_prefs snapshot
+(/data/local/tmp/rig243-prefs-backup) —
+book_sync verified seed-free and
+feedback-free after a cold relaunch,
+the expanded capsule showing only the
+two system notification cards; one
+safe-mode crash (Compose snapshot
+IllegalStateException at AppIcon)
+occurred on a force-stop relaunch
+during the restore and recovered via
+the app's own "Try normal launch";
+recorded on the rig only, not on any
+leg path. AVD left as found: v243
+installed, Boo(k) HOME, slab defaults.
+
+### S-FORCE-THEME — NOT INTEGRATED (escape hatch invoked)
+
+Barney's Material You force-theme
+commission (ruled 1C renders-first
+1 Jan 21:59, then A+B 22:02: silhouette
+force-tint by default, themed-container
+fallback where the silhouette would
+merge, as the user option "Force
+Material You for unthemed icons",
+applied everywhere Boo(k) draws icons)
+did NOT integrate into v243. Per the
+build-consolidation rule's escape hatch
+it is stated here explicitly rather
+than forced: v243 was already built and
+staged when the ruling landed, and the
+icon work touches every icon surface —
+it stands QUEUED FOR v244 as its own
+section. The approved renders are on
+record (main worktree):
+design-renders/material-you-force-A-silhouette.png
+and
+design-renders/material-you-force-B-container.png
+(composited on Barney's own home
+screenshot; prep findings with them:
+single solid glyphs survive
+silhouetting, colour-identity icons and
+tiny folder minis do not — hence the
+A+B split).
+
+### ARTEFACTS
+
+**APK: `book-launcher-v243.apk`,
+7,292,157 B, SHA-256
+`92a35b6853eb2501593a136e7377c820d5949e4ecd10df0d76c47b6742527ce4`
+— signer verified on the VM = the
+pinned sideload cert `b0421d87…25abc`
+(apksigner); vc249 / 0.243.0 (aapt).**
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,459,119 B, SHA-256
+`8868818b1b1fba14f3ce10b89db7594dc73bbb9c3e3f96b553483aa09acff8dd`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v243-play.aab`,
+7,478,539 B, SHA-256
+`2cbab29f4d1d34c025f906b059364abd0fa9023915c770775bc0f3c39316811f`;
+signer fingerprint printed from the
+signed file (`keytool -printcert
+-jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact; `jarsigner
+-verify`: jar verified.** GitHub release
+`v243` carries the APK + the signed AAB.
+Play submission is Release's, under the
+publish-all rule. Laptop: Gradle daemons
+stopped at seal; **laptop work complete**
+for this line.
+
+DEVICE VERDICT STILL OUTSTANDING:
+Barney's phone — dismiss a website with
+"Don't suggest this", allow it again in
+Settings › Intent Engine › Not
+suggested, and see the honesty line when
+the last candidate goes, on v243.
 
 ## v242 — S-PANCAKE-TARGET: THE SLIVER GETS A FENCED MARGIN
 

@@ -4775,6 +4775,15 @@ fun LauncherCapsule(prefs: Prefs, islandLeft: Boolean,
         onDriverSettled = { },
         onLandingFrame = { },
         onTouchStreamActive = { },
+        // v241: home does not consume the touch-
+        // stream report (the no-op above), so the
+        // surface attaches no observer in this
+        // host — its full-width hit node starved
+        // the Library header chips (Edit/Sort)
+        // beneath the capsule band. The overlay
+        // hosts keep the observer (their
+        // MotionEngine consumes the stream).
+        hostConsumesTouchStream = false,
         suspendTouch = suspendTouch,
         // v199 C: the stack's screen top = the
         // status-bar inset the root modifier adds

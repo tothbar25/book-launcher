@@ -3,7 +3,7 @@ android {
     namespace = "com.walhsys.foldduo"
     compileSdk = 36
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 246; versionName = "0.240.0" }
+    defaultConfig { applicationId = "com.walhsys.foldduo"; minSdk = 31; targetSdk = 36; versionCode = 247; versionName = "0.241.0" }
     // v196 (Step 5.1): the shared core is compiled INTO this
     // app from its single home outside this repo
     // (~/workspace/ecosystem/shared-core/kotlin — modules

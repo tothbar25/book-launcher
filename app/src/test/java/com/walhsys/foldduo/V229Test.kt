@@ -490,7 +490,7 @@ class V229Test {
     // precedent, disclosed in the v239 HANDOVER.
     // v240: renamed from versionIs239 — same
     // precedent, disclosed in the v240 HANDOVER.
-    @Test fun versionIs240() {
+    @Test fun versionIs241() {
         val roots = listOf(File("app"),
             File(System.getProperty("user.home") +
                 "/workspace/fold-duo-v202/app"))
@@ -499,9 +499,9 @@ class V229Test {
             val f = File(r, "build.gradle.kts")
             if (f.exists()) { gradle = f.readText(); break }
         }
-        assertTrue(gradle.contains("versionCode = 246"))
-        assertTrue(gradle.contains("versionName = \"0.240.0\""))
+        assertTrue(gradle.contains("versionCode = 247"))
+        assertTrue(gradle.contains("versionName = \"0.241.0\""))
         assertTrue(src("Changelog.kt")
-            .contains("CURRENT_VERSION_CODE = 246"))
+            .contains("CURRENT_VERSION_CODE = 247"))
     }
 }

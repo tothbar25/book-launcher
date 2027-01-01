@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * history lives in Settings only.
  * Body in English + Hungarian; chrome translated.
  */
-const val CURRENT_VERSION_CODE = 246
+const val CURRENT_VERSION_CODE = 247
 
 data class ChangelogEntry(val version: String,
                           val code: Int,
@@ -33,6 +33,11 @@ data class ChangelogEntry(val version: String,
                           val bodyHu: String)
 
 val changelogEntries = listOf(
+    ChangelogEntry("0.241.0", 247,
+        "The Library buttons answer again",
+        "• On the App Library, Edit and Sort could not be pressed while the capsule was showing — in any of its shapes. The cause sat in the capsule's own housekeeping: a touch watcher that spans the capsule's strip across the top of the screen was holding every tap that landed in that strip, including the ones meant for the buttons underneath, even though inside the launcher nothing ever used what it watched. The watcher now runs only where something actually listens to it — the capsule's floating windows; inside the launcher itself it is not attached at all, so nothing of the capsule sits between your tap and the page. • The capsule itself is unchanged: same summon, same squash, same behaviour while open, same tap-outside-to-close. • No new permissions.",
+        "A Könyvtár gombjai újra válaszolnak",
+        "• Az Alkalmazáskönyvtárban a Szerkesztés és a Rendezés nem volt megnyomható, amíg a kapszula látszott — egyik alakjában sem. Az ok a kapszula saját házvezetésében ült: egy érintésfigyelő, amely átíveli a kapszula sávját a képernyő tetején, minden oda érkező koppintást magánál tartott — azokat is, amelyek az alatta lévő gomboknak szóltak —, pedig magában az indítóban soha senki nem használta, amit figyelt. A figyelő mostantól csak ott fut, ahol tényleg figyel rá valami — a kapszula lebegő ablakainál; magában az indítóban egyáltalán nem csatlakozik, így semmi sem áll a kapszulából a koppintásod és az oldal közé. • Maga a kapszula változatlan: ugyanaz a hívás, ugyanaz az összenyomás, ugyanaz a viselkedés nyitva, ugyanaz a kívülre koppintásos bezárás. • Nincs új engedély."),
     ChangelogEntry("0.240.0", 246,
         "The pancake stops eating taps",
         "• With the capsule pancaked flat over the App Library, Edit and Sort could not be pressed. The sliver you see is 8×40dp, but its touch strip was still the old 36×72 — an invisible pad around the sliver swallowed every tap that landed on it, including the ones meant for the buttons underneath. The pancake now takes only presses that begin on the sliver itself; everywhere else, your tap goes straight through to the page, exactly as if the strip were not there. • Bringing the capsule back from the pancake is unchanged: same sliver, same tap and inward swipe, same motion. • No new permissions.",

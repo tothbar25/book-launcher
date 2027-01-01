@@ -5,6 +5,63 @@ adds an entry here AND in Changelog.kt (Settings
 history only — no What's new pop-up from v77),
 bumps CURRENT_VERSION_CODE.
 
+## 0.241.0 (247)
+
+One section, one defect. **S-CAPSULE-OBSERVER (the Library
+header-band fault, Barney on v240):** with the capsule shown, the
+App Library's Edit and Sort chips were dead in the launcher host
+in every morph state (pancaked, minimised, summoned); the taskbar
+host worked — v240's 1B strip fix was real but was not this cause.
+Rig conviction on the built v240 (placecard AVD, 1 Jan): the
+in-window island container kills the whole header band, reversibly
+(island off → chips live). Bisection inside the container (observer
+detached / CapsuleRoot root wraps width / children skipped /
+EdgePancake skipped) convicted **CapsuleSurface's touch-stream
+observer** — the Initial-pass `pointerInput` on the surface root
+Box (CapsuleSurface.kt), whose bounds follow CapsuleRoot: full
+window width × the capsule band in every non-expanded state. An
+instrumented run in the fault configuration logged the observer
+seeing the Edit tap's down at the chip's exact coordinates
+(555,383) while the chip's stock `clickable` never fired: a
+"never consumes" observer is not pointer-transparent in practice —
+its gesture coroutine holding the Initial pass over the band
+starves the Main-pass clickables beneath it. The observer's only
+product purpose is feeding `onTouchStreamActive`, which the
+in-window host's callback ignores by contract
+(`onTouchStreamActive = { }`); the overlay hosts consume it for
+their MotionEngine and their windows are capsule-sized, which is
+why the fault never appeared there. The fix, under ruling 1B
+generalised (the container's non-content area must not hold
+touches): CapsuleSurface gains `hostConsumesTouchStream`
+(default true); the observer attaches only when the pure gate
+`capsuleObserverParticipates(hostConsumes, suspendTouch)` allows;
+the in-window host passes false, so in that host the surface
+contributes no hit-test node outside the capsule's own content.
+CapsuleRoot's layout, the expanded tap-outside catcher
+(expanded-only, separately gated, acquitted), the squash, the
+summon and every settled capsule behaviour are untouched; the
+overlay hosts keep the observer byte-for-byte. V241Test executes
+the gate's truth table (incl. the recorded fault configuration)
+and pins the wiring by source. Disclosed re-oracles: the six
+standing version pins (V223/V229/V234/V235/V236/V237
+`versionIs240` → `versionIs241`, 246 → 247, same precedent) and
+V222Test.blockDGatePins pin 3, which now pins the observer's
+attach gate in its generalised form (suspendTouch still detaches
+it in every host — the property the pin protects; V241Test
+executes the truth table). Suite of record (JUnitCore harness
+from the laptop clone root): 1214 run / 12 failures = the named
+baseline verbatim, zero new; both message-bearing baseline
+failures read — LogicTest's untranslated list contains none of
+this build's strings (v241 adds no tr() strings) and V136's
+unclassified list is exactly the baseline six keys (v241 adds no
+pref keys). **Rig A/B on the BUILT v241 (placecard, island ON,
+real notification events seeded): Library Edit → "✓ Done" with
+the capsule pancaked AND minimised, Sort opens the ribbon, the
+sliver summon works, the taskbar-host Library's Edit works, and
+the expanded capsule still expands, answers its own content and
+retracts on tap-outside.** No new strings (changelog text aside),
+no new pref keys, no new permissions.
+
 ## 0.240.0 (246)
 
 One section, one defect. **S-PANCAKE-STRIP (Barney's ruling 1B):**

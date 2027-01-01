@@ -1169,9 +1169,19 @@ class V222Test {
         // 3. The two gated attachments: the root
         // observer is not attached, the expanded
         // catcher is not composed.
+        // v241 re-oracle: the observer's attach
+        // gate is now the pure
+        // capsuleObserverParticipates gate
+        // (hostConsumesTouchStream &&
+        // !suspendTouch) — suspendTouch still
+        // detaches it in every host, which is
+        // the property this pin protects;
+        // V241Test executes the truth table.
         val surface = mainSrc("CapsuleSurface.kt")
         assertTrue(surface.contains(
-            "Box(if (suspendTouch) Modifier else"))
+            "Box(if (!capsuleObserverParticipates("))
+        assertTrue(surface.contains(
+            "hostConsumesTouchStream, suspendTouch))"))
         assertTrue(surface.contains(
             "suspendTouch = suspendTouch)"))
         assertTrue(main.contains("!suspendTouch)"))

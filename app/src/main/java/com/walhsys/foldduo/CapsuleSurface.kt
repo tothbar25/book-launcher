@@ -76,6 +76,45 @@ import androidx.compose.ui.input.pointer.pointerInput
  * adds no layout (a wrap-content Box around a
  * root that sizes itself exactly as before).
  */
+/**
+ * v241: whether the surface root's touch-stream
+ * observer participates in hit-testing at all.
+ *
+ * The observer (an Initial-pass pointerInput on
+ * this surface's root Box, sizing itself to
+ * CapsuleRoot — full window width in every
+ * non-expanded state) exists to feed
+ * onTouchStreamActive. Rig-convicted on the
+ * built v240 (placecard AVD, 1 Jan): with the
+ * observer attached, a tap on the App Library's
+ * Edit chip — inside the observer's bounds, far
+ * outside any capsule content — reached the
+ * window and the observer's own log line, but
+ * the chip's stock clickable NEVER fired; with
+ * the observer detached (or its bounds shrunk
+ * off the chips) the same tap entered edit mode.
+ * A non-consuming observer is not pointer-
+ * transparent in practice: its gesture coroutine
+ * holding the Initial pass over the band starves
+ * the Main-pass clickables beneath it.
+ *
+ * Ruling 1B generalised: the container's
+ * non-content area must not consume — or hold —
+ * touches. A host that does not consume the
+ * touch-stream report (the in-window host's
+ * callback is a no-op by contract) must not
+ * attach the observer at all; hosts that do
+ * consume it (the overlay windows, whose
+ * MotionEngine gates on the stream) keep it,
+ * over windows sized to the capsule itself.
+ * suspendTouch (the v222 sheet-era exclusion)
+ * still detaches it in every host.
+ */
+fun capsuleObserverParticipates(
+        hostConsumesTouchStream: Boolean,
+        suspendTouch: Boolean): Boolean =
+    hostConsumesTouchStream && !suspendTouch
+
 @Composable
 fun CapsuleSurface(
         prefs: Prefs,
@@ -132,7 +171,18 @@ fun CapsuleSurface(
         // v209/v212 optional-param idiom). Only the
         // home host ever passes true, and only
         // while its search sheet is open over Home.
-        suspendTouch: Boolean = false) {
+        suspendTouch: Boolean = false,
+        // v241: whether this host consumes the
+        // touch-stream report. Default true (the
+        // overlay hosts' MotionEngine does). The
+        // in-window host passes false — its
+        // callback is a no-op — and the surface
+        // then attaches NO observer, so nothing
+        // of this surface sits in the hit path of
+        // the content beneath it (the Library
+        // header-band fault; see
+        // capsuleObserverParticipates).
+        hostConsumesTouchStream: Boolean = true) {
     // The morph-running falling edge -> the Morph
     // settle, derived once here (see the header).
     // Composition-local: a rebuilt window starts a
@@ -154,16 +204,21 @@ fun CapsuleSurface(
     // Box carries NO pointerInput at all — the
     // observer is not attached, so this surface
     // contributes no node to the hit test during
-    // the sheet era. The observer never consumed
-    // anything (Initial pass, requireUnconsumed =
-    // false), so removing it changes nothing the
-    // user can feel except that downs it was
-    // observing now reach the sheet beneath
-    // unimpeded; its only consumer is the touch-
-    // stream-active report, whose home-host
-    // callback is a no-op. When suspendTouch is
-    // false the modifier is exactly v221's.
-    Box(if (suspendTouch) Modifier else
+    // the sheet era. v241: the same detachment
+    // now applies in EVERY state of a host that
+    // does not consume the touch-stream report
+    // (capsuleObserverParticipates) — the v222
+    // reasoning ("the observer never consumed
+    // anything, so removing it changes nothing")
+    // was falsified on the rig for the in-window
+    // host: attached over its full-width bounds
+    // it starved the Library chips' clickables
+    // beneath it (see the function's doc). In a
+    // consuming host with touch live the modifier
+    // is exactly v221's.
+    Box(if (!capsuleObserverParticipates(
+            hostConsumesTouchStream, suspendTouch))
+        Modifier else
         Modifier.pointerInput(Unit) {
         awaitEachGesture {
             // Initial pass, requireUnconsumed =

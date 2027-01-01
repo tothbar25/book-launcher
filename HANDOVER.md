@@ -1,3 +1,297 @@
+# Boo(k) Launcher handover - v242 (0.242.0 / 248)
+
+## v242 — S-PANCAKE-TARGET: THE SLIVER GETS A FENCED MARGIN
+
+**✅ SEALED — laptop + VM route 3, 1 Jan**
+(Barney's re-granted laptop window to
+1 Jan 23:00; suite, assemble and unsigned
+bundle on the laptop clone — file-synced
+from the VM tree at the v241 tip `8aef8a0`,
+core untouched at 0.20.0; AAB signed on
+the VM via route 3, below). Baseline v241
+tip `8aef8a0`; build commits `7286271` +
+`4cb2f4e` (the seventh-pin re-oracle) on
+`v202`, pushed. ONE commissioned section:
+S-PANCAKE-TARGET — the pancake that would
+not answer Barney's tap. **Both gates ran
+before seal, the rig gate on the built
+v242 in the Fold class (below).**
+
+### THE CONVICTION (from the repro pass, not re-litigated here)
+
+v240's ruling-1B gate `pancakeConsumesPress`
+(HomeData.kt) tested exactly the visible
+sliver's rectangle — 8×40dp, strip-local
+x ∈ [28, 36] on a right island, y ∈
+[16, 56]. Faithful to the drawing and
+humanly untappable: a finger's reported
+centroid lands inward of the aim point at
+a bezel-flush target, so Barney's real
+sliver taps centred outside the 8dp band,
+the gate returned false, and the press
+was silently discarded — in both hosts
+(the detector is shared). Rig-measured
+(Fold class 1812×2176 @360, sliver centre
+(1803, 298)px): centre tap summons on
+v240/v241; −6dp inward DEAD on v240/v241
+but summoned on v239; −12dp dead; the
+measured boundary (between strip-local
+26.2 and 30.2) brackets the coded 28dp
+edge. Effective summon area fell from
+2592dp² (v239, the whole strip) to
+320dp² (the sliver alone). v241's
+observer change is cleared for this
+fault — v240 is equally dead — and
+Barney's Library chips are fine on v241.
+
+### THE FIX
+
+Keep the gate and the Library protection;
+redefine the tested target as the sliver
+PLUS a named, bounded margin, expressed
+as constants INDEPENDENT of the sliver
+constants (not derived from
+PANCAKE_WIDTH_DP / PANCAKE_HEIGHT_DP —
+the v240 test failed as a guard because
+gate and test derived from the same
+source and ratified each other):
+
+- `PANCAKE_TAP_REACH_DP = 20f` — a press
+  counts if it begins within 20dp of the
+  screen edge (12dp of inward margin
+  beyond the 8dp sliver).
+- `PANCAKE_TAP_TARGET_HEIGHT_DP = 56f` —
+  the target's vertical extent, centred
+  on the sliver (8dp above and below
+  its 40dp).
+- New pure helpers `pancakeTapTargetLeftDp`
+  / `pancakeTapTargetTopDp`; the gate's
+  body is written against the target
+  constants only.
+
+The margin is a DELIBERATE, BOUNDED
+EXCEPTION to "nothing invisible
+consumes" (ruling 1B): an invisible pad
+consumes again — this much and no more.
+Its size is set by the chips constraint,
+not by comfort: Sort's nearest point is
+26dp from the screen edge (v240 audit;
+re-grounded on this build's rig run at
+26.2dp), so the 20dp reach keeps exactly
+6dp of clearance — asserted
+arithmetically in V242Test. Summon area
+is now 20 × 56 = 1120dp². The strip box,
+the sliver, the squash, the gestures and
+the EdgePancake consultation are
+unchanged; the v241 observer fix is
+untouched.
+
+### JVM GATE (commission gate a)
+
+V242Test (6 tests, all passing): the
+target constants as literals; the gate
+executed exhaustively over the strip
+against the intended target stated as
+literals in the test (right island
+x ∈ [16, 36), left x ∈ [0, 20),
+y ∈ [8, 64)); boundary points just
+inside/outside every edge, both islands;
+the rig-measured summon points as JVM
+twins (centre, −6dp, −12dp, +6dp below
+the sliver's bottom — all consumed);
+the chips-clearance arithmetic (reach
+20 < Sort-nearest 26, clearance exactly
+6dp, and Sort's nearest coordinate
+executed across the target's whole
+height — never consumed); and a source
+pin that the shipped gate body uses the
+target constants and does NOT reference
+the sliver constants. V240Test's gate
+tests (2), (4), (5) re-oracled to the
+new target, with the failure mode
+disclosed in its header — its expected
+region is now derived from literals, not
+from the production constants.
+
+**Suite of record: 1220 run / 12
+failures = the named baseline verbatim,
+ZERO new** (JUnitCore harness via RunAll
+from the laptop clone root over the
+Gradle-compiled debug classes; 1220 =
+v241's 1214 + V242Test's 6). The 12:
+LogicTest.noUntranslatedTrKeysV60,
+V136ExportTest
+.sourceScanFindsNoUnclassifiedPrefKey,
+V160Test.pairedDeviceLastVerifiedRoundTrip,
+V163Test.visualWindowNeverTouchable,
+V164Test.dotsWindowed, V164Test
+.thresholdAndVersion, V166Test
+.capsuleFullyOpaque, V168Test
+.solidOpaqueEveryTheme, V170Test
+.solidArgbEveryTheme, V177Test
+.versionIs183, V178Test.versionIs184,
+V179Test.versionIs185. Both
+message-bearing failures read at seal:
+LogicTest's untranslated list is the
+standing set and contains NONE of this
+build's strings (v242 adds no tr()
+strings); V136's unclassified list is
+exactly the baseline six keys
+(batteryPromptAskedV219,
+briefingDismissedDay, briefingShownDay,
+capsuleBuiltVersionCode, categories,
+slice) — v242 adds no pref keys.
+
+DISCLOSED RE-ORACLES: the six standing
+version pins (V223/V229/V234/V235/V236/
+V237 `versionIs241` → `versionIs242`,
+247 → 248) — and a SEVENTH the first
+suite pass caught: V241Test
+.chipsAreStockClickables carried its own
+247 / 0.241.0 asserts outside the six
+standing files. First of-record attempt
+ran 1220 / 13 with exactly that one new
+failure; the pin was re-oracled
+(commit `4cb2f4e`, comment in the test)
+and the of-record run above is the
+result. The suite did its job; the miss
+is recorded, not smoothed.
+
+### RIG GATE (commission gate b) — RAN ON THE BUILT v242, ALL LEGS GREEN
+
+placecard AVD (emulator-5554), the
+sealed-candidate APK (SHA-256 below)
+installed over v241; Fold class set for
+the exercise (`wm size 1812x2176`,
+`wm density 360` → 805×967dp, 2.25
+px/dp); notification listener granted
+(it remained from the conviction),
+Boo(k) holding the HOME role, real
+events live (capsule pill with 3 events
+on Home). Every coordinate grounded
+from the current screenshot before it
+was tapped (sliver centre grounded at
+(1803, 298)px — the conviction's own
+figure; the Library chips grounded from
+the UI dump: Edit [1484,154][1608,237],
+Sort [1622,154][1753,237] — Sort's right
+edge 59px = 26.2dp from the edge,
+re-confirming the audit's 26dp):
+
+Pancake legs (capsule pancaked on Home;
+each tap followed by a screenshot
+state-diff and visual grounding of the
+returned pill):
+- sliver centre (1803, 298): SUMMONS.
+- −6dp inward (1789, 298): SUMMONS —
+  dead on v240/v241, alive here.
+- −12dp inward (1776, 298): SUMMONS.
+- +6dp below the sliver's bottom edge
+  (1803, 357): SUMMONS.
+
+Library legs (launcher host, capsule
+pancaked over the App Library — the
+'Live Capsule' strip node present in
+every dump, its band [1718,218][1812,380]
+overlapping the chips' lower band):
+- Tap at Sort's nearest coordinate
+  (1753, 227 — 26dp from the edge, inside
+  the strip's band): does NOT summon;
+  the capsule stays pancaked and the
+  Library is untouched by it (the press
+  falls to the page).
+- Sort tap at overlap height (1687, 227
+  — Sort's centre-x, inside the strip
+  band): the sort ribbon opens (Apps
+  ✓ A–Z / Recent / Most used / Recently
+  installed; Categories) — the tap
+  reached the chip through the strip.
+- Edit centre tap (1546, 195): edit
+  mode — "✓ Done" and the reorder hint
+  in the UI dump.
+
+Rig state restored afterwards: edit
+mode exited, `wm size/density reset`
+(slab 1080×2400 @420 as found), app left
+on Home, v242 installed. Evidence on
+the laptop under `C:\Users\toth2\
+rig242\` (t0–t11 screenshots + UI
+dumps). One sequencing note, mine not
+the build's: a BACK keyevent mid-run
+exited the Library to Home once; the
+Edit leg was re-run cleanly from a
+fresh Library open — recorded here so
+the evidence folder reads honestly.
+
+### LINT
+
+The seal build used the standing
+exclusion set (-x lintVitalAnalyzeRelease
+-x lintVitalReportRelease -x
+lintVitalRelease) — the v239 disclosure
+carried: lint crashes inside its own
+analysis on an untouched file,
+deterministic. Disclosed, not new.
+
+### ARTEFACTS
+
+**Sideload APK: `book-launcher-v242.apk`,
+7,292,157 B, SHA-256
+`4b7068d17fb5f0b97de210da92a172af7f0a7408107db24dd36662f473edada4`
+— signer verified on the VM after
+pull-back = the pinned sideload cert
+`b0421d8782db3a18c90b2b90ed657c576c070662a61ce9ed6bd0f718adf25abc`
+(apksigner); vc248 / 0.242.0 (aapt).**
+**AAB — route 3:** `:app:bundlePlayRelease`
+on the laptop, UNSIGNED (unsigned bundle
+7,451,646 B, SHA-256
+`93cfc87ebf64885dc581da5ee4e7c02f9624aa3f308756054a57b72069944465`);
+the VM signed it with the real upload
+key via `jarsigner` (passwords via
+environment only, never printed; the
+keystore never left the VM). **Signed
+AAB: `book-launcher-v242-play.aab`,
+7,471,069 B, SHA-256
+`bc8a5a2a0c0cec1bba447664f927831e7b714fd8c04b564d563e57f639262555`;
+signer fingerprint printed from the
+signed file (`keytool -printcert
+-jarfile`) =
+`7E:04:7E:DA:AF:EB:32:10:6C:D3:B9:D3:EB:23:28:1A:B9:B0:97:EC:5D:F2:70:7C:1E:1C:71:E3:83:14:0B:46`
+— the upload key, exact; `jarsigner
+-verify`: jar verified.** GitHub release
+`v242` carries the APK + the signed AAB.
+Play submission is Release's, under the
+publish-all rule. Laptop: Gradle daemons
+stopped at seal; **laptop work complete**
+for this line (the running emulators
+were left exactly as found — placecard's
+size/density overrides were reset after
+the rig gate; its notification-listener
+grant for Boo(k) remains — rig fixture
+state, as left by the conviction).
+DEVICE VERDICT STILL OUTSTANDING:
+Barney's phone — the pancake summon by
+a real finger, and Edit/Sort with the
+capsule pancaked, on v242. The rig gate
+above is the emulator exercise of the
+same paths, not a substitute for his
+verdict.
+
+### OWED RIG LEGS — STATUS
+
+- v238 geofence-removal leg and the
+  v238/v239 weather legs: NOT run in
+  this session and NOT touched by this
+  build — they remain outstanding,
+  named, at the head of the rig queue,
+  exactly as the v241 HANDOVER left
+  them. Nothing in v242 touches those
+  paths.
+- S-ICON-CRASH: untouched, per the
+  commission (its known trigger —
+  install-over while Home is live — is
+  noted, not this build's).
+
 # Boo(k) Launcher handover - v241 (0.241.0 / 247)
 
 ## v241 — S-CAPSULE-OBSERVER: THE CAPSULE'S WATCHER HELD THE LIBRARY'S TAPS

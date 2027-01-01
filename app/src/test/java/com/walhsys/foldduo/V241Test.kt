@@ -179,9 +179,14 @@ class V241Test {
             "DuoChip(\"Edit\", false)"))
         assertTrue(main.contains(
             ".clickable { onClick() }"))
-        assertEquals(247, CURRENT_VERSION_CODE)
-        assertEquals("0.241.0",
+        // v242: version asserts re-oracled
+        // 247 -> 248 — this test carries the
+        // seventh version pin, outside the six
+        // standing files; the suite caught it,
+        // disclosed in the v242 HANDOVER.
+        assertEquals(248, CURRENT_VERSION_CODE)
+        assertEquals("0.242.0",
             changelogEntries.first().version)
-        assertEquals(247, changelogEntries.first().code)
+        assertEquals(248, changelogEntries.first().code)
     }
 }
